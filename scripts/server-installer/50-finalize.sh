@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # 安装全部验证成功后，关闭自动回滚，保留当前新版本。
 ROLLBACK_READY=0
 trap - ERR
