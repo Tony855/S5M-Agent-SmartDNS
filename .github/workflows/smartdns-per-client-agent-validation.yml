@@ -8,12 +8,18 @@ on:
     paths:
       - "s5m-agent/**"
       - "scripts/host-ingress/**"
+      - "server/internal/app/agent_websocket.go"
+      - "server/internal/app/agent_websocket_test.go"
+      - "server/internal/app/handlers.go"
       - ".github/workflows/smartdns-per-client-agent-validation.yml"
   pull_request:
     branches: [main]
     paths:
       - "s5m-agent/**"
       - "scripts/host-ingress/**"
+      - "server/internal/app/agent_websocket.go"
+      - "server/internal/app/agent_websocket_test.go"
+      - "server/internal/app/handlers.go"
       - ".github/workflows/smartdns-per-client-agent-validation.yml"
 
 permissions:
