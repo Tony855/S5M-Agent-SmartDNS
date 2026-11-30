@@ -156,6 +156,11 @@ if [[ -z "$PORT_TO_USE" ]]; then
   fi
 fi
 
+if [[ ! "$PORT_TO_USE" =~ ^[0-9]{1,5}$ ]] || (( PORT_TO_USE < 1 || PORT_TO_USE > 65535 )); then
+  echo "❌ 后端端口配置无效：${PORT_TO_USE:-空值}；必须是 1–65535 的整数。" >&2
+  exit 1
+fi
+
 # 端口冲突检测，识别占用进程
 if ss -lntp 2>/dev/null | grep -Eq "[:.]${PORT_TO_USE}[[:space:]]"; then
     echo "⚠️ S5M 后端端口 ${PORT_TO_USE} 已被占用，正在识别进程..."
@@ -190,7 +195,7 @@ ensure_mihomo() {
     return 1
   fi
 
-  local arch="" asset_url="" release_tag="" asset_sha256="" release_info="" tmpdir="" archive="" candidate="" candidate_version="" installed_version=""
+  local arch="" asset_url="" release_tag="" asset_sha256="" release_info="" actual_sha256="" tmpdir="" archive="" candidate="" candidate_version="" installed_version=""
   # 识别 CPU 架构
   case "$(uname -m)" in
     x86_64|amd64) arch="amd64" ;;
