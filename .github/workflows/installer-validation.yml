@@ -121,7 +121,7 @@ jobs:
           assert "IFS=$'\\t' read -r release_tag asset_url asset_sha256" in installer
           assert 'parsed.netloc == "github.com"' in installer
           assert 're.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)' in installer
-          assert 'actual_sha256 != "$asset_sha256"' in installer
+          assert '"$actual_sha256" != "$asset_sha256"' in installer
           assert 'read -r release_tag asset_url < <(' not in installer
           assert "trap \'rm -rf \"${tmpdir:-}\"\' RETURN" not in installer
 
