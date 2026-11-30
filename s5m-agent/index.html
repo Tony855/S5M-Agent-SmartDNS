@@ -27,9 +27,17 @@
     .hostname-text { font-size: 14px; color: #e2e8f0; line-height: 1.5; text-align: left; overflow-wrap: anywhere; }
     .machine-label { color: #64748b; font-size: 11px; margin-bottom: 4px; text-align: left; }
     .btn-copy { width: 100%; padding: 10px; font-size: 14px; background: rgba(76,201,240,0.15); color: #4cc9f0; border: 1px solid rgba(76,201,240,0.3); border-radius: 6px; cursor: pointer; white-space: nowrap; }
-    .support-link { display: block; width: 100%; margin-top: 16px; padding: 11px 14px; border: 1px solid rgba(76,201,240,0.35); border-radius: 8px; background: rgba(76,201,240,0.10); color: #7dd3fc; text-align: center; text-decoration: none; font-size: 14px; font-weight: 600; }
-    .support-link:hover { background: rgba(76,201,240,0.18); }
-    .support-link[hidden] { display: none; }
+    .support-section { margin-top: 18px; padding-top: 15px; border-top: 1px solid rgba(255,255,255,0.09); }
+    .support-section[hidden] { display: none; }
+    .support-title { margin-bottom: 10px; color: #dbeafe; font-size: 13px; font-weight: 600; text-align: left; }
+    .support-links { display: grid; grid-template-columns: 1fr; gap: 8px; }
+    .support-link { display: flex; align-items: center; gap: 11px; width: 100%; padding: 11px 12px; border: 1px solid rgba(76,201,240,0.25); border-radius: 8px; background: rgba(76,201,240,0.07); color: #e0f2fe; text-align: left; text-decoration: none; }
+    .support-link:hover { background: rgba(76,201,240,0.14); }
+    .support-icon { display: grid; place-items: center; flex: 0 0 30px; height: 30px; border-radius: 7px; background: rgba(76,201,240,0.14); color: #7dd3fc; font-size: 16px; }
+    .support-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .support-copy strong { font-size: 13px; font-weight: 600; }
+    .support-copy small { color: #94a3b8; font-size: 11px; line-height: 1.4; }
+    .support-arrow { margin-left: auto; color: #7dd3fc; }
   </style>
 </head>
 <body>
@@ -49,7 +57,7 @@
     <div class="dot" id="statusDot"></div>
     <span id="statusText">正在检测状态...</span>
   </div>
-  <a id="telegramSupport" class="support-link" href="#" target="_blank" rel="noopener noreferrer" hidden>联系 Telegram 客服</a>
+  <section id="supportSection" class="support-section" hidden><div class="support-title">需要帮助？联系技术支持</div><div id="supportLinks" class="support-links"></div></section>
 </div>
 <script>
   // 修改此变量即可更换 Agent 默认连接的主控服务器地址。
@@ -65,25 +73,59 @@
   function fetchWithTimeout(url, options = {}, timeout = 3000) {
     return Promise.race([ fetch(url, options), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), timeout)) ]);
   }
-  async function loadTelegramSupport() {
-    const link = document.getElementById("telegramSupport");
+  async function loadSupportLinks() {
+    const section = document.getElementById('supportSection');
+    const container = document.getElementById('supportLinks');
     try {
-      const response = await fetchWithTimeout("/api/telegram-support", {}, 3000);
+      const response = await fetchWithTimeout('/api/support-links', {}, 3000);
       if (!response.ok) return;
       const data = await response.json();
-      const value = String(data.url || "").trim();
-      // The Agent API validates the configured destination; the browser also fails closed.
-      const parsed = new URL(value);
-      if (parsed.protocol !== "https:" || !["t.me", "telegram.me"].includes(parsed.hostname.toLowerCase()) || !parsed.pathname || parsed.pathname === "/") return;
-      link.href = parsed.href;
-      link.hidden = false;
+      const links = Array.isArray(data.links) ? data.links : [];
+      const icons = { telegram: '➤', whatsapp: '◉', website: '↗', docs: '▤' };
+      for (const item of links) {
+        if (!item || typeof item.title !== 'string' || typeof item.url !== 'string') continue;
+        let parsed;
+        try { parsed = new URL(item.url); } catch (_) { continue; }
+        const type = String(item.type || '');
+        const host = parsed.hostname.toLowerCase();
+        const allowed = parsed.protocol === 'https:' && (
+          (type === 'telegram' && ['t.me', 'telegram.me'].includes(host)) ||
+          (type === 'whatsapp' && ['wa.me', 'api.whatsapp.com'].includes(host)) ||
+          (['website', 'docs'].includes(type) && !!host)
+        );
+        if (!allowed || !parsed.pathname || parsed.pathname === '/') continue;
+        const link = document.createElement('a');
+        link.className = 'support-link';
+        link.href = parsed.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        const icon = document.createElement('span');
+        icon.className = 'support-icon';
+        icon.textContent = icons[type] || '↗';
+        const copy = document.createElement('span');
+        copy.className = 'support-copy';
+        const title = document.createElement('strong');
+        title.textContent = item.title;
+        copy.appendChild(title);
+        if (typeof item.description === 'string' && item.description.trim()) {
+          const description = document.createElement('small');
+          description.textContent = item.description;
+          copy.appendChild(description);
+        }
+        const arrow = document.createElement('span');
+        arrow.className = 'support-arrow';
+        arrow.textContent = '↗';
+        link.append(icon, copy, arrow);
+        container.appendChild(link);
+      }
+      section.hidden = container.childElementCount === 0;
     } catch (_) {
-      link.hidden = true;
+      section.hidden = true;
     }
   }
 
   window.onload = async () => {
-    void loadTelegramSupport();
+    void loadSupportLinks();
     try {
       try {
         const hostRes = await fetchWithTimeout('/api/hostname');
