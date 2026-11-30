@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"compress/gzip"
 	"context"
 	cryptorand "crypto/rand"
@@ -1595,6 +1596,104 @@ func validateKernelUpdateCommand(cmd agentCommand) error {
 	return nil
 }
 
+// isRetryableMihomoDownloadError identifies transient transport failures.
+func isRetryableMihomoDownloadError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNABORTED) ||
+		errors.Is(err, syscall.EPIPE) {
+		return true
+	}
+	var networkErr net.Error
+	return errors.As(err, &networkErr) && (networkErr.Timeout() || networkErr.Temporary())
+}
+
+func retryableMihomoHTTPStatus(status int) bool {
+	return status == http.StatusRequestTimeout || status == http.StatusTooManyRequests ||
+		status >= 500 && status <= 599
+}
+
+func mihomoRetryAfter(header string, now time.Time) time.Duration {
+	header = strings.TrimSpace(header)
+	if seconds, err := strconv.Atoi(header); err == nil && seconds > 0 {
+		delay := time.Duration(seconds) * time.Second
+		if delay > 10*time.Second {
+			return 10 * time.Second
+		}
+		return delay
+	}
+	if when, err := http.ParseTime(header); err == nil {
+		delay := when.Sub(now)
+		if delay > 10*time.Second {
+			return 10 * time.Second
+		}
+		if delay > 0 {
+			return delay
+		}
+	}
+	return 0
+}
+
+// downloadMihomoAsset retries the complete request+body read. A partial body is
+// discarded and fetched again; callers only receive bytes from a complete read.
+// Integrity verification remains a separate mandatory step before installation.
+func downloadMihomoAsset(client *http.Client, request *http.Request, attempts int, wait func(time.Duration)) ([]byte, error) {
+	if client == nil || request == nil || attempts < 1 {
+		return nil, fmt.Errorf("Mihomo 下载参数无效")
+	}
+	if wait == nil {
+		wait = time.Sleep
+	}
+	var lastErr error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		req := request.Clone(request.Context())
+		response, err := client.Do(req)
+		retry := false
+		retryAfter := time.Duration(0)
+		if err != nil {
+			lastErr = err
+			retry = isRetryableMihomoDownloadError(err)
+		} else {
+			if response.StatusCode != http.StatusOK {
+				lastErr = fmt.Errorf("官方 Mihomo 下载返回 HTTP %d", response.StatusCode)
+				retry = retryableMihomoHTTPStatus(response.StatusCode)
+				retryAfter = mihomoRetryAfter(response.Header.Get("Retry-After"), time.Now())
+				_ = response.Body.Close()
+			} else {
+				data, readErr := io.ReadAll(io.LimitReader(response.Body, 200<<20))
+				closeErr := response.Body.Close()
+				if readErr == nil && closeErr == nil {
+					if len(data) == 0 || len(data) >= 200<<20 {
+						return nil, fmt.Errorf("下载文件为空或超过 200 MiB 限制")
+					}
+					return data, nil
+				}
+				lastErr = readErr
+				if lastErr == nil {
+					lastErr = closeErr
+				}
+				retry = isRetryableMihomoDownloadError(lastErr)
+			}
+		}
+		if !retry || attempt == attempts {
+			break
+		}
+		delay := time.Duration(1<<(attempt-1)) * time.Second
+		if delay > 8*time.Second {
+			delay = 8 * time.Second
+		}
+		if retryAfter > delay {
+			delay = retryAfter
+		}
+		fmt.Printf("mihomo_update: download retry attempt=%d/%d delay=%s error=%q\n",
+			attempt+1, attempts, delay, safeMihomoValidationDiagnostic([]byte(lastErr.Error())))
+		wait(delay)
+	}
+	return nil, fmt.Errorf("下载官方 Mihomo 内核失败（已尝试 %d 次）: %w", attempts, lastErr)
+}
+
 func updateMihomoKernel(cmd agentCommand) (result string, retErr error) {
 	started := time.Now()
 	stage := "start"
@@ -1682,23 +1781,12 @@ func updateMihomoKernel(cmd agentCommand) (result string, retErr error) {
 		return "", err
 	}
 	client := &http.Client{Timeout: 3 * time.Minute}
-	response, err := client.Do(request)
-	if err != nil {
-		return "", fmt.Errorf("下载官方 Mihomo 内核失败: %w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("官方 Mihomo 下载返回 HTTP %d", response.StatusCode)
-	}
-	fmt.Printf("mihomo_update: download complete command_id=%q http_status=%d\n", cmd.ID, response.StatusCode)
-	stage = "read-download"
-	compressed, err := io.ReadAll(io.LimitReader(response.Body, 200<<20))
+	stage = "download"
+	compressed, err := downloadMihomoAsset(client, request, 4, time.Sleep)
 	if err != nil {
 		return "", err
 	}
-	if len(compressed) == 0 || len(compressed) >= 200<<20 {
-		return "", fmt.Errorf("下载文件为空或超过 200 MiB 限制")
-	}
+	fmt.Printf("mihomo_update: download complete command_id=%q bytes=%d\n", cmd.ID, len(compressed))
 	stage = "verify-sha256"
 	sum := sha256.Sum256(compressed)
 	if !strings.EqualFold(hex.EncodeToString(sum[:]), cmd.SHA256) {
