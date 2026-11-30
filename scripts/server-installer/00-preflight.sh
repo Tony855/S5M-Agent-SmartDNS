@@ -1,0 +1,182 @@
+
+APP="S5M-Server"
+UNIT="s5m-server"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# 定位源码目录
+if [[ -f "$ROOT/server/main.go" && -f "$ROOT/server/go.mod" ]]; then SRC="$ROOT/server"; elif [[ -f "$ROOT/main.go" && -f "$ROOT/go.mod" ]]; then SRC="$ROOT"; else echo "❌ 缺少 server/ 主控源码（main.go/go.mod）" >&2; exit 1; fi
+
+# 全局路径与变量
+ENV_FILE="/etc/s5m-server.env"
+OLD_ENV_FILE="/etc/s5m-server/server.env"
+DB_DIR="/var/lib/s5m-server"
+S5M_DOMAIN="${S5M_DOMAIN:-}"
+S5M_EMAIL="${S5M_EMAIL:-}"
+REQUESTED_DOMAIN="$S5M_DOMAIN"
+HTTPS_ALREADY_CONFIGURED=0
+NGINX_SITE="/etc/nginx/sites-available/s5m-server"
+NGINX_ENABLED="/etc/nginx/sites-enabled/s5m-server"
+if [[ -n "${1:-}" && -z "$REQUESTED_DOMAIN" ]]; then
+  REQUESTED_DOMAIN="$1"
+  S5M_DOMAIN="$REQUESTED_DOMAIN"
+fi
+
+[[ $EUID -eq 0 ]] || { echo "请使用 sudo bash scripts/install.sh" >&2; exit 1; }
+
+# 所有临时文件放入仅 root 可访问的私有目录，避免使用可预测的 /tmp 文件名。
+umask 077
+INSTALL_TMP_DIR="$(mktemp -d /tmp/s5m-server-install.XXXXXX)"
+trap 'rm -rf "$INSTALL_TMP_DIR"' EXIT
+
+# [修复 P1-7] 先补齐基础依赖，再检测现有 HTTPS
+# 原因：原脚本在 apt 安装前就用 python3/openssl，最小化系统会漏检现有证书
+export DEBIAN_FRONTEND=noninteractive
+_bootstrap_deps=()
+for c in curl python3 openssl; do
+  command -v "$c" >/dev/null 2>&1 || _bootstrap_deps+=("$c")
+done
+[[ -d /etc/ssl/certs ]] || _bootstrap_deps+=(ca-certificates)
+if [[ ${#_bootstrap_deps[@]} -gt 0 ]]; then
+  echo "ℹ️ 缺少基础依赖：${_bootstrap_deps[*]}，正在安装..."
+  if ! apt-get update -qq; then
+    echo "❌ apt-get update 失败，请检查网络或 apt 源配置" >&2
+    exit 1
+  fi
+  if ! apt-get install -y -qq "${_bootstrap_deps[@]}" >/dev/null; then
+    echo "❌ 基础依赖安装失败：${_bootstrap_deps[*]}" >&2
+    exit 1
+  fi
+fi
+
+# 解析 nginx -T 输出，查找已存在的 S5M HTTPS 虚拟主机
+# 只复用 443+ssl+proxy_pass 127.0.0.1:8080 且证书有效的 server 块
+if command -v nginx >/dev/null 2>&1; then
+  while IFS=$'\t' read -r detected_domain cert_path key_path source_file; do
+    [[ -n "$detected_domain" && -n "$cert_path" && -n "$key_path" ]] || continue
+    [[ "$detected_domain" != "_" && "$detected_domain" != *'*'* ]] || continue
+    [[ -z "$REQUESTED_DOMAIN" || "$REQUESTED_DOMAIN" == "$detected_domain" ]] || continue
+    [[ -s "$cert_path" && -s "$key_path" ]] || continue
+    command -v openssl >/dev/null 2>&1 || continue
+    # 校验证书是否匹配域名且未过期
+    openssl x509 -in "$cert_path" -noout -checkhost "$detected_domain" >/dev/null 2>&1 || continue
+    openssl x509 -in "$cert_path" -noout -checkend 0 >/dev/null 2>&1 || continue
+    if nginx -t >/dev/null 2>&1; then
+      S5M_DOMAIN="$detected_domain"
+      HTTPS_ALREADY_CONFIGURED=1
+      echo "🔐 检测到现有 S5M HTTPS 配置：$S5M_DOMAIN（$source_file），复用现有证书，不重新询问域名或签发证书。"
+      break
+    fi
+  done < <(nginx -T 2>/dev/null | python3 -c '
+import re, sys
+text = re.sub(r"(?m)^\s*#.*$", "", sys.stdin.read())
+# 按大括号切分 server 块
+for match in re.finditer(r"(?m)^\s*server\s*\{", text):
+    start = match.end()
+    depth = 1
+    i = start
+    while i < len(text) and depth:
+        if text[i] == "{": depth += 1
+        elif text[i] == "}": depth -= 1
+        i += 1
+    block = text[start:i-1]
+    listen = re.search(r"(?m)^\s*listen\s+(?:\[::\]:)?443\s+[^;]*\bssl\b[^;]*;", block)
+    proxy = re.search(r"(?m)^\s*proxy_pass\s+http://127\.0\.0\.1:8080(?:[/;\s]|$)", block)
+    cert = re.search(r"(?m)^\s*ssl_certificate\s+([^;]+);", block)
+    key = re.search(r"(?m)^\s*ssl_certificate_key\s+([^;]+);", block)
+    names = re.search(r"(?m)^\s*server_name\s+([^;]+);", block)
+    if not (listen and proxy and cert and key and names): continue
+    cert_path, key_path = cert.group(1).strip(), key.group(1).strip()
+    for domain in names.group(1).split():
+        if domain != "_" and "*" not in domain and not domain.startswith("$"):
+            print("\t".join((domain, cert_path, key_path, "nginx -T server block")))
+')
+fi
+
+# 未检测到现有 HTTPS 且是交互终端时，才询问域名
+if [[ -z "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 0 && -t 0 ]]; then
+  echo "尚未检测到可复用的 S5M HTTPS 配置。"
+  read -r -p "请输入面板域名（留空则暂不配置 HTTPS）: " S5M_DOMAIN
+  if [[ -n "$S5M_DOMAIN" ]]; then
+    read -r -p "Let's Encrypt 邮箱 [v2wallid@gmail.com]: " S5M_EMAIL
+    S5M_EMAIL="${S5M_EMAIL:-v2wallid@gmail.com}"
+  fi
+fi
+
+# 域名格式校验
+if [[ -n "$S5M_DOMAIN" && ! "$S5M_DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$ ]]; then
+  echo "❌ S5M_DOMAIN 格式无效：$S5M_DOMAIN" >&2
+  exit 1
+fi
+if [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 0 && -z "$S5M_EMAIL" ]]; then
+  S5M_EMAIL="v2wallid@gmail.com"
+fi
+BIN="/opt/S5M-Server/S5M-Server"
+
+# 检测是否已存在 S5M Next，避免覆盖
+if systemctl is-active --quiet s5m-next 2>/dev/null || [[ -x /opt/s5m-next/bin/s5m-next ]]; then
+  echo "检测到现有 S5M Next 部署。为防止覆盖数据库/服务，安装器已停止。" >&2
+  exit 2
+fi
+
+# 检查前端资源是否完整
+for f in web/index.html web/app.js web/vendor/vue.global.prod.js web/vendor/element-plus.full.js web/vendor/element-plus.css; do
+  if [[ ! -s "$SRC/$f" ]]; then echo "❌ 缺少前端资源: $SRC/$f" >&2; exit 1; fi
+done
+
+# 安装系统依赖（含可选的 nginx/certbot）
+apt_packages=(ca-certificates curl git build-essential golang-go sqlite3 libcap2-bin openssl python3 gzip iproute2)
+if [[ -n "$S5M_DOMAIN" ]]; then apt_packages+=(nginx certbot python3-certbot-nginx); fi
+# [修复 P2-8] apt 失败时给出明确提示
+if ! apt-get update -qq; then
+  echo "❌ apt-get update 失败，请检查网络或 apt 源配置" >&2
+  exit 1
+fi
+if ! apt-get install -y -qq "${apt_packages[@]}" > /dev/null; then
+  echo "❌ apt-get install 失败：${apt_packages[*]}" >&2
+  exit 1
+fi
+
+# 判断 S5M 后端监听端口
+PORT_TO_USE=""
+if [[ -n "$S5M_DOMAIN" ]]; then
+  # HTTPS 模式下固定走 127.0.0.1:8080
+  PORT_TO_USE=8080
+elif [[ -r "$ENV_FILE" ]]; then
+  # 无域名但已有 env：沿用原 S5M_ADDR 端口
+  EXISTING_ADDR="$(sed -n 's/^S5M_ADDR=//p' "$ENV_FILE" | tail -n1)"
+  if [[ "$EXISTING_ADDR" =~ :([0-9]+)$ ]]; then PORT_TO_USE="${BASH_REMATCH[1]}"; fi
+fi
+if [[ -z "$PORT_TO_USE" ]]; then
+  if command -v nginx >/dev/null 2>&1 && systemctl is-active --quiet nginx 2>/dev/null; then
+    PORT_TO_USE=8080
+  else
+    PORT_TO_USE=80
+  fi
+fi
+
+if [[ ! "$PORT_TO_USE" =~ ^[0-9]{1,5}$ ]] || (( PORT_TO_USE < 1 || PORT_TO_USE > 65535 )); then
+  echo "❌ 后端端口配置无效：${PORT_TO_USE:-空值}；必须是 1–65535 的整数。" >&2
+  exit 1
+fi
+
+# 端口冲突检测，识别占用进程
+if ss -lntp 2>/dev/null | grep -Eq "[:.]${PORT_TO_USE}[[:space:]]"; then
+    echo "⚠️ S5M 后端端口 ${PORT_TO_USE} 已被占用，正在识别进程..."
+    OLD_PID="$(ss -lntp 2>/dev/null | grep -E "[:.]${PORT_TO_USE}[[:space:]]" | grep -oP 'pid=\K[0-9]+' | head -n1 || true)"
+    OLD_CMD="$(ps -p "$OLD_PID" -o comm= 2>/dev/null || true)"
+    if [[ "$OLD_CMD" == *"S5M-Server"* ]]; then
+        echo "ℹ️ 检测到现有 S5M-Server（PID: $OLD_PID），保留进程，不强制停止。"
+    elif [[ "$OLD_CMD" == *"nginx"* && "$PORT_TO_USE" == "80" ]]; then
+        echo "ℹ️ 端口 80 是现有 Nginx 的公共入口；不将其误判为 S5M 后端冲突。"
+    else
+        echo "❌ S5M 后端端口 ${PORT_TO_USE} 被其他程序 ($OLD_CMD, PID: ${OLD_PID:-未知}) 占用！" >&2
+        echo "为避免中断现有服务，安装器停止操作；请先确认后端端口配置。" >&2
+        exit 1
+    fi
+fi
+
+# 确保主控 Mihomo 存在；已存在的正常版本直接复用
+MIHOMO_DIR="/opt/mihomo"
+MIHOMO_BIN="$MIHOMO_DIR/mihomo"
+MIHOMO_EXISTED_BEFORE_INSTALL=0
+[[ -e "$MIHOMO_BIN" ]] && MIHOMO_EXISTED_BEFORE_INSTALL=1
