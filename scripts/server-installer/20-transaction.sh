@@ -1,0 +1,147 @@
+# 先只创建缺失目录；快照完成并启用回滚后，再调整现有数据目录权限。
+if ! getent passwd s5m-server >/dev/null; then useradd --system --home-dir "$DB_DIR" --shell /usr/sbin/nologin s5m-server; fi
+mkdir -p "$DB_DIR/backups"
+
+# ===== 备份快照 =====
+STAMP="$(date +%Y%m%d-%H%M%S)"
+install -d -m 0755 /var/backups
+BACKUP="$(mktemp -d "/var/backups/s5m-server-install-${STAMP}.XXXXXX")"
+chmod 0700 "$BACKUP"
+if [[ -f "$DB_DIR/s5m.db" ]]; then
+  sqlite3 "$DB_DIR/s5m.db" ".backup '$BACKUP/s5m.db'"
+  [[ -s "$BACKUP/s5m.db" ]] || { echo "❌ 数据库备份未生成，停止安装。" >&2; exit 1; }
+  sqlite3 "$BACKUP/s5m.db" "PRAGMA quick_check;" | grep -qx "ok" || { echo "❌ 数据库备份完整性检查失败，停止安装。" >&2; exit 1; }
+else
+  : > "$BACKUP/database-absent"
+fi
+# 标记文件区分“原本不存在”和“存在但为空”
+if [[ -e "$ENV_FILE" ]]; then cp -a "$ENV_FILE" "$BACKUP/s5m-server.env"; else : > "$BACKUP/env-file-absent"; fi
+if [[ -e "$OLD_ENV_FILE" ]]; then cp -a "$OLD_ENV_FILE" "$BACKUP/legacy-server.env"; else : > "$BACKUP/legacy-env-absent"; fi
+if [[ -e /root/S5M-Server-credentials.txt ]]; then cp -a /root/S5M-Server-credentials.txt "$BACKUP/S5M-Server-credentials.txt"; else : > "$BACKUP/credentials-file-absent"; fi
+if [[ -e "$DB_DIR/config.yaml" ]]; then cp -a "$DB_DIR/config.yaml" "$BACKUP/config.yaml"; else : > "$BACKUP/config-file-absent"; fi
+if [[ -f "$BIN" ]]; then cp -a "$BIN" "$BACKUP/S5M-Server.bin"; else : > "$BACKUP/server-bin-absent"; fi
+if [[ -f /etc/systemd/system/s5m-server.service ]]; then
+  cp -a /etc/systemd/system/s5m-server.service "$BACKUP/s5m-server.service"
+else
+  : > "$BACKUP/server-service-absent"
+fi
+if [[ -f /etc/systemd/system/mihomo.service ]]; then cp -a /etc/systemd/system/mihomo.service "$BACKUP/mihomo.service"
+else
+  : > "$BACKUP/mihomo-service-absent"
+fi
+if [[ "$MIHOMO_EXISTED_BEFORE_INSTALL" -eq 1 ]]; then
+  cp -a "$MIHOMO_BIN" "$BACKUP/mihomo.bin"
+else
+  : > "$BACKUP/mihomo-bin-absent"
+fi
+MIHOMO_HASH_FILE="/opt/S5M-Server/.mihomo-config.md5"
+if [[ -f "$MIHOMO_HASH_FILE" ]]; then cp -a "$MIHOMO_HASH_FILE" "$BACKUP/mihomo-config.md5"; else : > "$BACKUP/mihomo-hash-absent"; fi
+if systemctl is-enabled --quiet mihomo 2>/dev/null; then : > "$BACKUP/mihomo-enabled"; else : > "$BACKUP/mihomo-disabled"; fi
+if systemctl is-enabled --quiet "$UNIT" 2>/dev/null; then : > "$BACKUP/server-enabled"; else : > "$BACKUP/server-disabled"; fi
+if systemctl is-active --quiet mihomo 2>/dev/null; then : > "$BACKUP/mihomo-active"; else : > "$BACKUP/mihomo-inactive"; fi
+if systemctl is-active --quiet "$UNIT" 2>/dev/null; then : > "$BACKUP/server-active"; else : > "$BACKUP/server-inactive"; fi
+
+# 首次配置 HTTPS 前也备份 nginx 站点文件
+if [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 0 ]]; then
+  if [[ -e "$NGINX_SITE" || -L "$NGINX_SITE" ]]; then
+    cp -a "$NGINX_SITE" "$BACKUP/nginx-s5m-server.conf"
+  else
+    : > "$BACKUP/nginx-site-absent"
+  fi
+  if [[ -e "$NGINX_ENABLED" || -L "$NGINX_ENABLED" ]]; then
+    cp -a "$NGINX_ENABLED" "$BACKUP/nginx-s5m-server.enabled"
+  else
+    : > "$BACKUP/nginx-enabled-absent"
+  fi
+fi
+
+# 回滚函数：快照存在后任何失败都调用它
+ROLLBACK_READY=0
+ROLLBACK_DONE=0
+rollback_install() {
+  [[ "$ROLLBACK_DONE" -eq 1 ]] && return 0
+  ROLLBACK_DONE=1
+  trap - ERR
+  local reason="${1:-unknown failure}"
+  echo "❌ 安装失败：${reason}，正在恢复安装前的文件和服务配置..." >&2
+  systemctl stop "$UNIT" 2>/dev/null || true
+  if [[ -f "$BACKUP/S5M-Server.bin" ]]; then
+    install -o root -g root -m 0755 "$BACKUP/S5M-Server.bin" "$BIN"
+    setcap cap_net_bind_service=+ep "$BIN" 2>/dev/null || true
+  elif [[ -f "$BACKUP/server-bin-absent" ]]; then
+    rm -f "$BIN"
+  fi
+  if [[ -f "$BACKUP/s5m-server.service" ]]; then
+    cp -a "$BACKUP/s5m-server.service" /etc/systemd/system/s5m-server.service
+  elif [[ -f "$BACKUP/server-service-absent" ]]; then
+    rm -f /etc/systemd/system/s5m-server.service
+  fi
+  if [[ -f "$BACKUP/mihomo.service" ]]; then
+    cp -a "$BACKUP/mihomo.service" /etc/systemd/system/mihomo.service
+  elif [[ -f "$BACKUP/mihomo-service-absent" ]]; then
+    rm -f /etc/systemd/system/mihomo.service
+  fi
+  if [[ -f "$BACKUP/mihomo.bin" ]]; then
+    install -o root -g root -m 0755 "$BACKUP/mihomo.bin" "$MIHOMO_BIN"
+  elif [[ -f "$BACKUP/mihomo-bin-absent" ]]; then
+    rm -f "$MIHOMO_BIN"
+    rmdir "$MIHOMO_DIR" 2>/dev/null || true
+  fi
+  if [[ -f "$BACKUP/mihomo-config.md5" ]]; then cp -a "$BACKUP/mihomo-config.md5" "$MIHOMO_HASH_FILE"; elif [[ -f "$BACKUP/mihomo-hash-absent" ]]; then rm -f "$MIHOMO_HASH_FILE"; fi
+  if [[ -f "$BACKUP/s5m.db" ]]; then
+    install -o s5m-server -g s5m-server -m 0600 "$BACKUP/s5m.db" "$DB_DIR/s5m.db"
+    rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
+  elif [[ -f "$BACKUP/database-absent" ]]; then
+    rm -f "$DB_DIR/s5m.db" "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
+  fi
+  if [[ -f "$BACKUP/s5m-server.env" ]]; then cp -a "$BACKUP/s5m-server.env" "$ENV_FILE"; elif [[ -f "$BACKUP/env-file-absent" ]]; then rm -f "$ENV_FILE"; fi
+  if [[ -f "$BACKUP/legacy-server.env" ]]; then install -d -m 0750 "$(dirname "$OLD_ENV_FILE")"; cp -a "$BACKUP/legacy-server.env" "$OLD_ENV_FILE"; elif [[ -f "$BACKUP/legacy-env-absent" ]]; then rm -f "$OLD_ENV_FILE"; fi
+  if [[ -f "$BACKUP/S5M-Server-credentials.txt" ]]; then cp -a "$BACKUP/S5M-Server-credentials.txt" /root/S5M-Server-credentials.txt; elif [[ -f "$BACKUP/credentials-file-absent" ]]; then rm -f /root/S5M-Server-credentials.txt; fi
+  if [[ -f "$BACKUP/config.yaml" ]]; then cp -a "$BACKUP/config.yaml" "$DB_DIR/config.yaml"; elif [[ -f "$BACKUP/config-file-absent" ]]; then rm -f "$DB_DIR/config.yaml"; fi
+  if [[ -n "$S5M_DOMAIN" ]]; then
+    if [[ -f "$BACKUP/nginx-s5m-server.conf" ]]; then
+      rm -f "$NGINX_SITE"
+      cp -a "$BACKUP/nginx-s5m-server.conf" "$NGINX_SITE"
+    elif [[ -f "$BACKUP/nginx-site-absent" ]]; then
+      rm -f "$NGINX_SITE"
+    fi
+    if [[ -e "$BACKUP/nginx-s5m-server.enabled" || -L "$BACKUP/nginx-s5m-server.enabled" ]]; then
+      rm -f "$NGINX_ENABLED"
+      cp -a "$BACKUP/nginx-s5m-server.enabled" "$NGINX_ENABLED"
+    elif [[ -f "$BACKUP/nginx-enabled-absent" ]]; then
+      rm -f "$NGINX_ENABLED"
+    fi
+    if command -v nginx >/dev/null 2>&1 && nginx -t; then
+      systemctl reload nginx 2>/dev/null || true
+    fi
+  fi
+  systemctl daemon-reload
+  if [[ -f "$BACKUP/mihomo-enabled" ]]; then systemctl enable mihomo 2>/dev/null || true; else systemctl disable mihomo 2>/dev/null || true; fi
+  if [[ -f "$BACKUP/server-enabled" ]]; then systemctl enable "$UNIT" 2>/dev/null || true; else systemctl disable "$UNIT" 2>/dev/null || true; fi
+  if [[ -f "$BACKUP/mihomo-active" && -f "$BACKUP/mihomo.service" ]]; then
+    systemctl restart mihomo || echo "❌ Mihomo 回滚启动失败，请检查 journalctl -u mihomo" >&2
+  else
+    systemctl stop mihomo 2>/dev/null || true
+  fi
+  if [[ -f "$BACKUP/server-active" && -f "$BACKUP/S5M-Server.bin" && -f "$BACKUP/s5m-server.service" ]]; then
+    systemctl start "$UNIT" || echo "❌ 旧版 S5M-Server 启动失败，请检查 journalctl -u $UNIT" >&2
+  else
+    systemctl stop "$UNIT" 2>/dev/null || true
+  fi
+  # 提示数据库备份位置，供人工恢复
+  echo "ℹ️ 安装前数据库备份保留在：$BACKUP/s5m.db（若存在），供人工恢复使用。" >&2
+}
+
+on_install_error() {
+  local status=$?
+  local line="${BASH_LINENO[0]:-unknown}"
+  if [[ "$ROLLBACK_READY" -eq 1 && "$ROLLBACK_DONE" -eq 0 ]]; then
+    trap - ERR
+    rollback_install "未处理的安装命令失败（退出码 $status，脚本行 $line）"
+  fi
+  exit "$status"
+}
+
+ROLLBACK_READY=1
+trap on_install_error ERR
+
