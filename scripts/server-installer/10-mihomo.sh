@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 ensure_mihomo() {
   if [[ -e "$MIHOMO_BIN" ]]; then
     local existing_version=""
