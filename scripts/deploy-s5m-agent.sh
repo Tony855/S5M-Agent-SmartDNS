@@ -450,7 +450,7 @@ do_pull_no_smartdns() {
   ENABLE_PER_CLIENT_INGRESS_IPV6="0"
   log "已切换当前部署镜像为：${IMAGE}；无 SmartDNS 镜像自动关闭 per-client DNS ingress"
   save_config
-  warn "当前运行中的容器不会被更改；如需使用无 SmartDNS 镜像，请执行“2) 重新部署”"
+  warn "当前运行中的容器不会被更改；如需使用无 SmartDNS 镜像，请执行“1) 重新部署”"
   warn "重新部署会保留 ${DATA_DIR} 中的数据"
 }
 
@@ -885,31 +885,32 @@ show_menu() {
   printf "  Per-client ingress: %s (IPv6: %s)\n" "${ENABLE_PER_CLIENT_INGRESS}" "${ENABLE_PER_CLIENT_INGRESS_IPV6}"
   printf "  状态     : %s\n" "$(container_status)"
   echo "────────────────────────────────────────────────────"
-  echo "  ── 部署 / 生命周期 ──"
-  echo "  1)  完整重建（删容器 + 删镜像 + 删数据 + 重拉 + 启动）"
-  echo "  2)  重新部署（删容器 + 保留数据 + 重拉 + 启动）"
-  echo "  3)  拉取最新镜像"
-  echo "  4)  启动容器"
+  echo "  ── 常用操作 ──"
+  echo "  1)  重新部署（更新镜像 + 重建容器，保留数据）"
+  echo "  2)  拉取最新镜像（不重启容器）"
+  echo "  3)  启动容器"
+  echo "  4)  重启容器"
   echo "  5)  停止容器"
-  echo "  6)  重启容器"
-  echo "  7)  删除容器（保留数据）"
-  echo "  ── 查看 ──"
-  echo "  8)  查看日志（实时，Ctrl+C 退出）"
-  echo "  9)  查看最近 200 行日志"
-  echo "  10) 显示当前容器详情（inspect）"
-  echo "  11) 查看本地镜像列表（含当前镜像详情）"
-  echo "  12) 查看全部容器列表（含已停止）"
-  echo "  ── 修改配置 ──"
-  echo "  13) 修改容器名称"
-  echo "  14) 修改镜像"
-  echo "  15) 修改数据目录"
-  echo "  16) 修改端口映射"
-  echo "  17) 修改时区"
-  echo "  18) 修改重启策略"
-  echo "  19) 保存配置到文件（${CONFIG_FILE}）"
-  echo "  20) 切换 TUN 映射（--device /dev/net/tun + NET_ADMIN/NET_RAW）"
-  echo "  21) 拉取并选择无 SmartDNS 镜像（ghcr.io/tony855/s5m-agent:dev）"
-  echo "  22) 切换 Per-client routed DNS ingress（默认关闭）"
+  echo "  6)  删除容器（保留数据目录）"
+  echo "  ── 运行状态 / 诊断 ──"
+  echo "  7)  查看实时日志（Ctrl+C 返回菜单）"
+  echo "  8)  查看最近 200 行日志"
+  echo "  9)  显示当前容器详情（inspect）"
+  echo "  10) 查看本地镜像列表（含当前镜像详情）"
+  echo "  11) 查看全部容器列表（含已停止）"
+  echo "  ── 部署配置 ──"
+  echo "  12) 修改容器名称"
+  echo "  13) 修改镜像"
+  echo "  14) 修改数据目录"
+  echo "  15) 修改端口映射"
+  echo "  16) 修改时区"
+  echo "  17) 修改重启策略"
+  echo "  18) 切换 TUN 映射（--device /dev/net/tun + NET_ADMIN/NET_RAW）"
+  echo "  19) 切换 Per-client routed DNS ingress（默认关闭）"
+  echo "  20) 拉取并选择无 SmartDNS 镜像（ghcr.io/tony855/s5m-agent:dev）"
+  echo "  21) 保存配置到文件（${CONFIG_FILE}）"
+  echo "  ── 高风险操作 ──"
+  echo "  22) 完整重建（删除容器、镜像和数据后重新部署；需要二次确认）"
   echo "  0)  退出"
   echo "════════════════════════════════════════════════════"
 }
@@ -920,28 +921,31 @@ main_menu() {
     show_menu
     read -rp "请选择操作: " choice || break
     case "${choice}" in
-      1)  do_recreate true true   || warn "操作失败" ;;
-      2)  do_recreate false false || warn "操作失败" ;;
-      3)  do_pull                 || warn "拉取失败" ;;
-      4)  do_start                || true ;;
+      1)  do_recreate false false || warn "操作失败" ;;
+      2)  do_pull                 || warn "拉取失败" ;;
+      3)  do_start                || true ;;
+      4)  do_restart              || true ;;
       5)  do_stop                 || true ;;
-      6)  do_restart              || true ;;
-      7)  do_remove               || true ;;
-      8)  do_logs_follow          || true ;;
-      9)  do_logs_tail            || true ;;
-      10) do_inspect              || true ;;
-      11) do_list_images          || true ;;
-      12) do_list_containers      || true ;;
-      13) change_name ;;
-      14) change_image ;;
-      15) change_data_dir ;;
-      16) change_ports ;;
-      17) change_tz ;;
-      18) change_restart_policy ;;
-      19) save_config ;;
-      20) toggle_tun ;;
-      21) do_pull_no_smartdns || warn "无 SmartDNS 镜像拉取/切换失败" ;;
-      22) toggle_per_client_ingress ;;
+      6)  do_remove               || true ;;
+      7)  do_logs_follow          || true ;;
+      8)  do_logs_tail            || true ;;
+      9)  do_inspect              || true ;;
+      10) do_list_images          || true ;;
+      11) do_list_containers      || true ;;
+      12) change_name ;;
+      13) change_image ;;
+      14) change_data_dir ;;
+      15) change_ports ;;
+      16) change_tz ;;
+      17) change_restart_policy ;;
+      18) toggle_tun ;;
+      19) toggle_per_client_ingress ;;
+      20) do_pull_no_smartdns || warn "无 SmartDNS 镜像拉取/切换失败" ;;
+      21) save_config ;;
+      22)
+        warn "高风险操作：将删除容器、镜像及持久化数据目录"
+        do_recreate true true || warn "完整重建失败"
+        ;;
       0|q|Q|exit) log "退出"; break ;;
       *) warn "无效选项，请重新选择" ;;
     esac
