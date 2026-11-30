@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 
 APP="S5M-Server"
 UNIT="s5m-server"
