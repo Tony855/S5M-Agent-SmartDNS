@@ -252,9 +252,14 @@ print(tag + "\t" + matches[0][0] + "\t" + matches[0][1])
     echo "❌ Mihomo Release 元数据解析失败，拒绝继续安装。" >&2
     return 1
   fi
-  # Avoid read/IFS assignment edge cases under nounset; split fields explicitly.
-  release_tag="${release_info%%
-
+  # Split the three fields explicitly; do not depend on read/IFS assignment under nounset.
+  release_tag="${release_info%%$'\t'*}"
+  release_fields_rest="${release_info#*$'\t'}"
+  asset_url="${release_fields_rest%%$'\t'*}"
+  asset_sha256="${release_fields_rest#*$'\t'}"
+  release_tag="${release_tag:-}"
+  asset_url="${asset_url:-}"
+  asset_sha256="${asset_sha256:-}"
   if [[ -z "$release_tag" || -z "$asset_url" || ! "$asset_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
     echo "❌ 最新稳定版中未找到名称与发行标签严格匹配的 Linux $arch 二进制包。" >&2
     echo "   请检查 GitHub Releases 资产命名；为避免下载错误架构或变体，安装器不会猜测资产。" >&2
