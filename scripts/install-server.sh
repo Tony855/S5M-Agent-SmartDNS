@@ -252,7 +252,10 @@ print(tag + "\t" + matches[0][0] + "\t" + matches[0][1])
     echo "❌ Mihomo Release 元数据解析失败，拒绝继续安装。" >&2
     return 1
   fi
-  IFS=$'\t' read -r release_tag asset_url asset_sha256 <<<"$release_info" || true
+  # Extract each tab-delimited field independently; each assignment initializes its target under set -u.
+  release_tag="$(printf '%s\n' "$release_info" | cut -f1)"
+  asset_url="$(printf '%s\n' "$release_info" | cut -f2)"
+  asset_sha256="$(printf '%s\n' "$release_info" | cut -f3)"
 
   if [[ -z "$release_tag" || -z "$asset_url" || ! "$asset_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
     echo "❌ 最新稳定版中未找到名称与发行标签严格匹配的 Linux $arch 二进制包。" >&2

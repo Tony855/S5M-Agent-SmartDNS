@@ -118,7 +118,10 @@ jobs:
 
           # Mihomo release metadata must be nounset-safe, fail closed, and checksum verified.
           assert 'local arch="" asset_url="" release_tag="" asset_sha256=""' in installer
-          assert "IFS=$'\\t' read -r release_tag asset_url asset_sha256" in installer
+          assert 'cut -f1' in installer
+          assert 'cut -f2' in installer
+          assert 'cut -f3' in installer
+          assert 'read -r release_tag asset_url asset_sha256' not in installer
           assert 'parsed.netloc == "github.com"' in installer
           assert 'parsed.path == expected_path' in installer
           assert 're.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)' in installer
