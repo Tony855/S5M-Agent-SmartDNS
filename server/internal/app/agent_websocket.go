@@ -511,7 +511,7 @@ type agentWSMessage struct {
 	Config        string         `json:"config,omitempty"`
 }
 
- // rejectDuplicateAgentJSONMembers rejects ambiguous object members before
+// rejectDuplicateAgentJSONMembers rejects ambiguous object members before
  // encoding/json can collapse duplicates or case-fold struct field names.
 func rejectDuplicateAgentJSONMembers(data []byte) error {
 	if !utf8.Valid(data) {
@@ -1080,17 +1080,17 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 		messageType, payload, readErr := conn.ReadMessage()
 		if readErr != nil {
 			if !websocket.IsCloseError(readErr, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
-				fmt.Printf("agent_ws: read failed machine_code=%q: %s\\n", machineCode, safeAgentWebSocketError("读取消息", readErr))
+				fmt.Printf("agent_ws: read failed machine_code=%q: %s\n", machineCode, safeAgentWebSocketError("读取消息", readErr))
 			}
 			return
 		}
 		if messageType != websocket.TextMessage {
-			fmt.Printf("agent_ws: rejected non-text message machine_code=%q\\n", machineCode)
+			fmt.Printf("agent_ws: rejected non-text message machine_code=%q\n", machineCode)
 			return
 		}
 		msg, decodeErr := decodeAgentWSMessage(payload)
 		if decodeErr != nil {
-			fmt.Printf("agent_ws: rejected ambiguous JSON machine_code=%q: %s\\n", machineCode, safeAgentWebSocketError("解析消息", decodeErr))
+			fmt.Printf("agent_ws: rejected ambiguous JSON machine_code=%q: %s\n", machineCode, safeAgentWebSocketError("解析消息", decodeErr))
 			return
 		}
 		if msg.Type == "telemetry" {
