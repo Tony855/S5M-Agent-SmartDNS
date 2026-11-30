@@ -2892,7 +2892,7 @@ func clearRevokedAgentBinding() error {
 // An empty or invalid environment value keeps the optional UI entry hidden.
 func telegramSupportURL() string {
 	raw := strings.TrimSpace(os.Getenv("S5M_TELEGRAM_SUPPORT_URL"))
-	if raw == "" || strings.ContainsAny(raw, "\\r\\n") {
+	if raw == "" || strings.ContainsAny(raw, "\r\n") {
 		return ""
 	}
 	parsed, err := url.Parse(raw)
