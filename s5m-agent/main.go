@@ -2904,9 +2904,14 @@ func validateSupportLink(link supportLink) (supportLink, bool) {
 	link.Type = strings.ToLower(strings.TrimSpace(link.Type))
 	link.Title = strings.TrimSpace(link.Title)
 	link.Description = strings.TrimSpace(link.Description)
+	// Reject raw line breaks before trimming; trimming first would silently
+	// normalize an unsafe/malformed destination into an accepted URL.
+	if strings.ContainsAny(link.URL, "\r\n") {
+		return supportLink{}, false
+	}
 	link.URL = strings.TrimSpace(link.URL)
 	if link.ID == "" || len(link.ID) > 40 || link.Title == "" || len([]rune(link.Title)) > 32 ||
-		len([]rune(link.Description)) > 80 || len(link.URL) > 2048 || strings.ContainsAny(link.URL, "\r\n") {
+		len([]rune(link.Description)) > 80 || len(link.URL) > 2048 {
 		return supportLink{}, false
 	}
 	for _, ch := range link.ID {
