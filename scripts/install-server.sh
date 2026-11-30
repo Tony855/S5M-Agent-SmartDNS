@@ -184,7 +184,7 @@ ensure_mihomo() {
     return 1
   fi
 
-  local arch asset_url release_tag tmpdir archive candidate
+  local arch="" asset_url="" release_tag="" tmpdir="" archive="" candidate=""
   # 识别 CPU 架构
   case "$(uname -m)" in
     x86_64|amd64) arch="amd64" ;;
