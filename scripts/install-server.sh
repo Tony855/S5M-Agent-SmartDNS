@@ -310,14 +310,9 @@ for a in d.get("assets", []):
   rm -rf "$tmpdir"
   echo "✅ 已安装主控 Mihomo：${installed_version%%$'\n'*}"
 }
-ensure_mihomo
-
-# 创建 s5m-server 系统用户和私有目录
+# 先只创建缺失目录；快照完成并启用回滚后，再调整现有数据目录权限。
 if ! getent passwd s5m-server >/dev/null; then useradd --system --home-dir "$DB_DIR" --shell /usr/sbin/nologin s5m-server; fi
-install -d -o s5m-server -g s5m-server -m 0750 "$DB_DIR" "$DB_DIR/backups"
-install -d -m 0755 /opt/S5M-Server
-chown -R s5m-server:s5m-server "$DB_DIR"
-chmod -R go-rwx "$DB_DIR"
+mkdir -p "$DB_DIR/backups"
 
 # ===== 备份快照 =====
 STAMP="$(date +%Y%m%d-%H%M%S)"
@@ -334,6 +329,7 @@ fi
 # 标记文件区分“原本不存在”和“存在但为空”
 if [[ -e "$ENV_FILE" ]]; then cp -a "$ENV_FILE" "$BACKUP/s5m-server.env"; else : > "$BACKUP/env-file-absent"; fi
 if [[ -e "$OLD_ENV_FILE" ]]; then cp -a "$OLD_ENV_FILE" "$BACKUP/legacy-server.env"; else : > "$BACKUP/legacy-env-absent"; fi
+if [[ -e /root/S5M-Server-credentials.txt ]]; then cp -a /root/S5M-Server-credentials.txt "$BACKUP/S5M-Server-credentials.txt"; else : > "$BACKUP/credentials-file-absent"; fi
 if [[ -e "$DB_DIR/config.yaml" ]]; then cp -a "$DB_DIR/config.yaml" "$BACKUP/config.yaml"; else : > "$BACKUP/config-file-absent"; fi
 if [[ -f "$BIN" ]]; then cp -a "$BIN" "$BACKUP/S5M-Server.bin"; else : > "$BACKUP/server-bin-absent"; fi
 if [[ -f /etc/systemd/system/s5m-server.service ]]; then
@@ -412,6 +408,7 @@ rollback_install() {
   fi
   if [[ -f "$BACKUP/s5m-server.env" ]]; then cp -a "$BACKUP/s5m-server.env" "$ENV_FILE"; elif [[ -f "$BACKUP/env-file-absent" ]]; then rm -f "$ENV_FILE"; fi
   if [[ -f "$BACKUP/legacy-server.env" ]]; then install -d -m 0750 "$(dirname "$OLD_ENV_FILE")"; cp -a "$BACKUP/legacy-server.env" "$OLD_ENV_FILE"; elif [[ -f "$BACKUP/legacy-env-absent" ]]; then rm -f "$OLD_ENV_FILE"; fi
+  if [[ -f "$BACKUP/S5M-Server-credentials.txt" ]]; then cp -a "$BACKUP/S5M-Server-credentials.txt" /root/S5M-Server-credentials.txt; elif [[ -f "$BACKUP/credentials-file-absent" ]]; then rm -f /root/S5M-Server-credentials.txt; fi
   if [[ -f "$BACKUP/config.yaml" ]]; then cp -a "$BACKUP/config.yaml" "$DB_DIR/config.yaml"; elif [[ -f "$BACKUP/config-file-absent" ]]; then rm -f "$DB_DIR/config.yaml"; fi
   if [[ -n "$S5M_DOMAIN" ]]; then
     if [[ -f "$BACKUP/nginx-s5m-server.conf" ]]; then
@@ -459,6 +456,13 @@ on_install_error() {
 
 ROLLBACK_READY=1
 trap on_install_error ERR
+
+# 现在已有可用快照和 ERR 回滚；可安全修改现有数据目录及安装 Mihomo。
+install -d -o s5m-server -g s5m-server -m 0750 "$DB_DIR" "$DB_DIR/backups"
+chown -R s5m-server:s5m-server "$DB_DIR"
+chmod -R go-rwx "$DB_DIR"
+install -d -m 0755 /opt/S5M-Server
+ensure_mihomo
 
 # 迁移旧路径 env 文件
 if [[ -f "$OLD_ENV_FILE" && ! -f "$ENV_FILE" ]]; then mv "$OLD_ENV_FILE" "$ENV_FILE"
