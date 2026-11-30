@@ -2122,3 +2122,82 @@ func TestAgentWebSocketManagedSmartDNSRequiresBothHashes(t *testing.T) {
 		t.Fatalf("both matching hashes should be unchanged: %#v", third)
 	}
 }
+
+
+func TestDecodeAgentWSMessageRejectsAmbiguousJSONMembers(t *testing.T) {
+	valid := []byte(`{"type":"heartbeat","status":{"nested":[{"name":"one"},{"name":"two"}]}}`)
+	if _, err := decodeAgentWSMessage(valid); err != nil {
+		t.Fatalf("same member names in separate nested objects must be accepted: %v", err)
+	}
+	cases := []struct {
+		name string
+		data string
+	}{
+		{name: "duplicate root member", data: `{"type":"heartbeat","type":"heartbeat","status":{}}`},
+		{name: "duplicate nested status member", data: `{"type":"heartbeat","status":{"mihomo_healthy":true,"mihomo_healthy":false}}`},
+		{name: "case-fold alias", data: `{"type":"heartbeat","TYPE":"heartbeat","status":{}}`},
+		{name: "non snake case member", data: `{"type":"heartbeat","status":{"MihomoHealthy":true}}`},
+		{name: "multiple JSON values", data: `{"type":"heartbeat","status":{}} {"type":"heartbeat","status":{}}`},
+		{name: "non object root", data: `[]`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := decodeAgentWSMessage([]byte(tc.data)); err == nil {
+				t.Fatal("ambiguous or non-contract JSON was accepted")
+			}
+		})
+	}
+}
+
+func TestAgentWebSocketRejectsDuplicateHeartbeatMembersBeforePersistence(t *testing.T) {
+	app, code, token := websocketTestApp(t)
+	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
+	defer server.Close()
+
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):], header)
+	if err != nil {
+		t.Fatalf("dial authenticated WebSocket: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var welcome map[string]any
+	if err := conn.ReadJSON(&welcome); err != nil {
+		t.Fatalf("read welcome: %v", err)
+	}
+	payload := []byte(`{"type":"heartbeat","id":"hb-duplicate","status":{"mihomo_version":"v1.19.3","mihomo_healthy":true,"mihomo_healthy":false,"upload_total":12,"download_total":34,"upload_speed":1,"download_speed":2,"connections":3,"config_sha256":"","last_error":""}}`)
+	if err := conn.WriteMessage(websocket.TextMessage, payload); err != nil {
+		t.Fatalf("send duplicate-key heartbeat: %v", err)
+	}
+	_, _, readErr := conn.ReadMessage()
+	if readErr == nil {
+		t.Fatal("server must close a WebSocket carrying duplicate JSON members")
+	}
+	settings, err := app.store.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	if settings["agent_status_"+code] != "" || settings["agent_lastseen_"+code] != "" {
+		t.Fatal("ambiguous heartbeat must not be persisted")
+	}
+}
+
+func TestHTTPAgentHeartbeatRejectsDuplicateMembersBeforePersistence(t *testing.T) {
+	app, code, token := websocketTestApp(t)
+	payload := `{"mihomo_version":"v1.19.3","mihomo_healthy":true,"mihomo_healthy":false,"upload_total":12,"download_total":34,"upload_speed":1,"download_speed":2,"connections":3,"config_sha256":"","last_error":""}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/heartbeat", strings.NewReader(payload))
+	req.Header.Set("Authorization", "Bearer "+token)
+	recorder := httptest.NewRecorder()
+	app.handleAgentHeartbeat(recorder, req)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("HTTP heartbeat status = %d, want 400; body=%s", recorder.Code, recorder.Body.String())
+	}
+	settings, err := app.store.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	if settings["agent_status_"+code] != "" || settings["agent_lastseen_"+code] != "" {
+		t.Fatal("ambiguous HTTP heartbeat must not be persisted")
+	}
+}
