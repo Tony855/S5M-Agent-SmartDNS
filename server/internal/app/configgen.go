@@ -1762,7 +1762,8 @@ func mergeManagedProxyGroupValues(customValue, generatedValue any) ([]any, error
 				}
 			}
 		}
-	}for _, raw := range custom {
+	}
+	for _, raw := range custom {
 		group, ok := raw.(map[string]any)
 		if !ok { return nil, fmt.Errorf("自定义 proxy-groups 项必须是对象") }
 		name, ok := group["name"].(string)
