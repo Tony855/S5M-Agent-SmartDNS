@@ -2754,3 +2754,42 @@ func TestBuildConfigForMachineSmartDNSStateOverride(t *testing.T) {
 		t.Fatalf("disable target config must not route SmartDNS process through proxy group:\\n%s", got)
 	}
 }
+
+func TestMergeManagedProxyGroupValuesPrunesDeletedProxyFromExistingPROXYGroup(t *testing.T) {
+	custom := []any{
+		map[string]any{
+			"name": "PROXY", "type": "select",
+			"proxies": []any{"deleted-node", "current-node", "CUSTOM-CHAIN", "DIRECT"},
+			"disable-udp": true,
+		},
+		map[string]any{
+			"name": "CUSTOM-CHAIN", "type": "select",
+			"proxies": []any{"PROXY"},
+		},
+	}
+	generated := []any{
+		map[string]any{
+			"name": "PROXY", "type": "select",
+			"proxies": []any{"current-node", "new-node"},
+		},
+	}
+	got, err := mergeManagedProxyGroupValues(custom, generated)
+	if err != nil { t.Fatalf("mergeManagedProxyGroupValues: %v", err) }
+	if len(got) != 2 { t.Fatalf("groups = %#v, want PROXY and CUSTOM-CHAIN", got) }
+	proxyGroup := got[0].(map[string]any)
+	members, ok := proxyGroup["proxies"].([]any)
+	if !ok { t.Fatalf("PROXY members = %#v", proxyGroup["proxies"]) }
+	want := []any{"current-node", "new-node", "CUSTOM-CHAIN"}
+	if len(members) != len(want) {
+		t.Fatalf("PROXY members = %#v, want %#v", members, want)
+	}
+	for i := range want {
+		if members[i] != want[i] {
+			t.Fatalf("PROXY members = %#v, want %#v", members, want)
+		}
+	}
+	if proxyGroup["disable-udp"] != true {
+		t.Fatalf("custom PROXY options should be preserved: %#v", proxyGroup)
+	}
+}
+
