@@ -130,7 +130,7 @@ jobs:
           assert 'BACKUP="$(mktemp -d "/var/backups/s5m-server-install-${STAMP}.XXXXXX")"' in installer
           assert 'iproute2)' in installer
           assert 'server-health.json' in installer
-          assert 'json.load(open(sys.argv[1]))' in installer
+          assert '"status"[[:space:]]*:[[:space:]]*"ok"' in installer
           print("Native S5M-Server installer and rollback contract verified.")
           agent = Path("scripts/deploy-agent.sh").read_text(encoding="utf-8")
           for required in (
