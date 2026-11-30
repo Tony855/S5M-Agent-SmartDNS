@@ -2805,7 +2805,7 @@ func TestDownloadMihomoAssetRetriesEOF(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("complete-asset")), Request: req}, nil
 	})}
 	var delays []time.Duration
-	data, err := downloadMihomoAsset(client, httptest.NewRequest(http.MethodGet, "https://example.invalid/asset", nil), 3, func(d time.Duration) { delays = append(delays, d) })
+	data, err := downloadMihomoAsset(client, newMihomoDownloadTestRequest(t), 3, func(d time.Duration) { delays = append(delays, d) })
 	if err != nil {
 		t.Fatalf("downloadMihomoAsset() error = %v", err)
 	}
@@ -2825,7 +2825,7 @@ func TestDownloadMihomoAssetRetriesPartialBodyEOF(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("complete")), Request: req}, nil
 	})}
-	data, err := downloadMihomoAsset(client, httptest.NewRequest(http.MethodGet, "https://example.invalid/asset", nil), 2, func(time.Duration) {})
+	data, err := downloadMihomoAsset(client, newMihomoDownloadTestRequest(t), 2, func(time.Duration) {})
 	if err != nil {
 		t.Fatalf("downloadMihomoAsset() error = %v", err)
 	}
@@ -2845,7 +2845,7 @@ func TestDownloadMihomoAssetRetries429AndHonorsRetryAfter(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("asset")), Request: req}, nil
 	})}
 	var delay time.Duration
-	data, err := downloadMihomoAsset(client, httptest.NewRequest(http.MethodGet, "https://example.invalid/asset", nil), 2, func(d time.Duration) { delay = d })
+	data, err := downloadMihomoAsset(client, newMihomoDownloadTestRequest(t), 2, func(d time.Duration) { delay = d })
 	if err != nil {
 		t.Fatalf("downloadMihomoAsset() error = %v", err)
 	}
@@ -2860,7 +2860,7 @@ func TestDownloadMihomoAssetDoesNotRetryPermanentHTTPError(t *testing.T) {
 		calls.Add(1)
 		return &http.Response{StatusCode: http.StatusNotFound, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("not found")), Request: req}, nil
 	})}
-	_, err := downloadMihomoAsset(client, httptest.NewRequest(http.MethodGet, "https://example.invalid/asset", nil), 4, func(time.Duration) {})
+	_, err := downloadMihomoAsset(client, newMihomoDownloadTestRequest(t), 4, func(time.Duration) {})
 	if err == nil || calls.Load() != 1 {
 		t.Fatalf("error=%v calls=%d, want permanent HTTP error without retry", err, calls.Load())
 	}
@@ -2884,3 +2884,12 @@ func (r *errorAfterReader) Read(p []byte) (int, error) {
 }
 
 func (r *errorAfterReader) Close() error { return nil }
+
+func newMihomoDownloadTestRequest(t *testing.T) *http.Request {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, "https://example.invalid/asset", nil)
+	if err != nil {
+		t.Fatalf("create Mihomo download test request: %v", err)
+	}
+	return req
+}
