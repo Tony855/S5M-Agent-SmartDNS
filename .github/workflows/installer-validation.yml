@@ -6,6 +6,7 @@ on:
     paths:
       - "scripts/install.sh"
       - "scripts/install-server.sh"
+      - "scripts/server-installer/**"
       - "scripts/lib/mihomo-release.py"
       - "scripts/tests/test_mihomo_release.py"
       - "scripts/deploy-agent.sh"
@@ -28,6 +29,7 @@ on:
     paths:
       - "scripts/install.sh"
       - "scripts/install-server.sh"
+      - "scripts/server-installer/**"
       - "scripts/lib/mihomo-release.py"
       - "scripts/tests/test_mihomo_release.py"
       - "scripts/deploy-agent.sh"
@@ -59,7 +61,7 @@ jobs:
       - name: Check Bash syntax
         run: |
           bash -n scripts/install.sh
-          bash -n scripts/install-server.sh
+          for script in scripts/install-server.sh scripts/server-installer/*.sh; do bash -n "$script"; done
           bash -n scripts/deploy-agent.sh
           bash -n scripts/deploy-s5m-agent.sh
           bash -n scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh
@@ -72,7 +74,17 @@ jobs:
           from pathlib import Path
 
           entry = Path("scripts/install.sh").read_text(encoding="utf-8")
-          installer = Path("scripts/install-server.sh").read_text(encoding="utf-8")
+          installer_entry = Path("scripts/install-server.sh").read_text(encoding="utf-8")
+          phase_paths = sorted(Path("scripts/server-installer").glob("*.sh"))
+          expected_phases = [
+              "00-preflight.sh", "10-mihomo.sh", "20-transaction.sh",
+              "30-runtime.sh", "40-https.sh", "50-finalize.sh",
+          ]
+          assert [path.name for path in phase_paths] == expected_phases
+          installer = installer_entry + "\\n" + "\\n".join(
+              path.read_text(encoding="utf-8") for path in phase_paths
+          )
+          assert 'source "$phase_file"' in installer_entry
 
           assert "https://github.com/Tony855/S5M-Agent-SmartDNS.git" in entry
           assert 'REPO_BRANCH="main"' in entry
@@ -176,7 +188,7 @@ jobs:
           sudo apt-get install -y shellcheck
 
       - name: Run ShellCheck errors
-        run: shellcheck --severity=error scripts/install.sh scripts/install-server.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh
+        run: shellcheck --severity=error scripts/install.sh scripts/install-server.sh scripts/server-installer/*.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh
 
       - name: Verify immutable GitHub Action references
         run: bash scripts/tests/verify-workflow-action-pins.sh
