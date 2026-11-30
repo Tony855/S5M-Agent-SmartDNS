@@ -131,7 +131,7 @@ jobs:
           assert 'BACKUP="$(mktemp -d "/var/backups/s5m-server-install-${STAMP}.XXXXXX")"' in installer
           assert 'if [[ -e /root/S5M-Server-credentials.txt ]]; then cp -a /root/S5M-Server-credentials.txt' in installer
           assert 'cp -a "$BACKUP/S5M-Server-credentials.txt" /root/S5M-Server-credentials.txt' in installer
-          assert installer.index('ROLLBACK_READY=1') < installer.index('ensure_mihomo\\n')
+          assert installer.index('ROLLBACK_READY=1') < installer.index('ensure_mihomo\n')
           assert installer.index('ROLLBACK_READY=1') < installer.index('chown -R s5m-server:s5m-server "$DB_DIR"')
           assert 'iproute2)' in installer
           assert 'server-health.json' in installer
