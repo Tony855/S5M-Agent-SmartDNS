@@ -115,6 +115,23 @@ jobs:
           assert 'ROLLBACK_READY=1' in installer
           assert 'ROLLBACK_READY=0' in installer
           assert 'trap - ERR' in installer
+
+          # Mihomo release metadata must be nounset-safe, fail closed, and checksum verified.
+          assert 'local arch="" asset_url="" release_tag="" asset_sha256=""' in installer
+          assert 'IFS=$\\'\\t\\' read -r release_tag asset_url asset_sha256' in installer
+          assert 'parsed.netloc == "github.com"' in installer
+          assert 're.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)' in installer
+          assert 'actual_sha256 != "$asset_sha256"' in installer
+          assert 'read -r release_tag asset_url < <(' not in installer
+          assert 'trap \'rm -rf "${tmpdir:-}"\' RETURN' not in installer
+
+          # Installer scratch files and backup directories must not use predictable paths.
+          assert 'INSTALL_TMP_DIR="$(mktemp -d /tmp/s5m-server-install.XXXXXX)"' in installer
+          assert 'BACKUP="$(mktemp -d "/var/backups/s5m-server-install-${STAMP}.XXXXXX")"' in installer
+          assert 'iproute2)' not in installer
+          assert 'iproute2)' in installer or 'iproute2)' in installer
+          assert 'server-health.json' in installer
+          assert 'json.load(open(sys.argv[1]))' in installer
           print("Native S5M-Server installer and rollback contract verified.")
           agent = Path("scripts/deploy-agent.sh").read_text(encoding="utf-8")
           for required in (
