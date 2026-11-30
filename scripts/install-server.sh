@@ -239,8 +239,9 @@ for asset in d.get("assets", []):
     url = asset.get("browser_download_url", "")
     digest = asset.get("digest", "")
     parsed = urlparse(url)
+    expected_path = f"/MetaCubeX/mihomo/releases/download/{tag}/{expected}"
     if (parsed.scheme == "https" and parsed.netloc == "github.com"
-            and parsed.path.startswith("/MetaCubeX/mihomo/releases/download/")
+            and parsed.path == expected_path
             and re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)):
         matches.append((url, digest.removeprefix("sha256:")))
 
