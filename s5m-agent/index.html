@@ -27,6 +27,9 @@
     .hostname-text { font-size: 14px; color: #e2e8f0; line-height: 1.5; text-align: left; overflow-wrap: anywhere; }
     .machine-label { color: #64748b; font-size: 11px; margin-bottom: 4px; text-align: left; }
     .btn-copy { width: 100%; padding: 10px; font-size: 14px; background: rgba(76,201,240,0.15); color: #4cc9f0; border: 1px solid rgba(76,201,240,0.3); border-radius: 6px; cursor: pointer; white-space: nowrap; }
+    .support-link { display: block; width: 100%; margin-top: 16px; padding: 11px 14px; border: 1px solid rgba(76,201,240,0.35); border-radius: 8px; background: rgba(76,201,240,0.10); color: #7dd3fc; text-align: center; text-decoration: none; font-size: 14px; font-weight: 600; }
+    .support-link:hover { background: rgba(76,201,240,0.18); }
+    .support-link[hidden] { display: none; }
   </style>
 </head>
 <body>
@@ -46,6 +49,7 @@
     <div class="dot" id="statusDot"></div>
     <span id="statusText">正在检测状态...</span>
   </div>
+  <a id="telegramSupport" class="support-link" href="#" target="_blank" rel="noopener noreferrer" hidden>联系 Telegram 客服</a>
 </div>
 <script>
   // 修改此变量即可更换 Agent 默认连接的主控服务器地址。
@@ -61,7 +65,25 @@
   function fetchWithTimeout(url, options = {}, timeout = 3000) {
     return Promise.race([ fetch(url, options), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), timeout)) ]);
   }
+  async function loadTelegramSupport() {
+    const link = document.getElementById("telegramSupport");
+    try {
+      const response = await fetchWithTimeout("/api/telegram-support", {}, 3000);
+      if (!response.ok) return;
+      const data = await response.json();
+      const value = String(data.url || "").trim();
+      // The Agent API validates the configured destination; the browser also fails closed.
+      const parsed = new URL(value);
+      if (parsed.protocol !== "https:" || !["t.me", "telegram.me"].includes(parsed.hostname.toLowerCase()) || !parsed.pathname || parsed.pathname === "/") return;
+      link.href = parsed.href;
+      link.hidden = false;
+    } catch (_) {
+      link.hidden = true;
+    }
+  }
+
   window.onload = async () => {
+    void loadTelegramSupport();
     try {
       try {
         const hostRes = await fetchWithTimeout('/api/hostname');
