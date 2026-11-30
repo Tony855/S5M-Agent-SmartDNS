@@ -2163,7 +2163,6 @@ proxy-groups:
     proxies:
       - Mihomo-IPv6-24587
       - Mihomo-IPv6-24588
-      - DIRECT
 rules:
   - DOMAIN-SUFFIX,example.com,PROXY
   - MATCH,REJECT
@@ -2793,3 +2792,39 @@ func TestMergeManagedProxyGroupValuesPrunesDeletedProxyFromExistingPROXYGroup(t 
 	}
 }
 
+
+
+func TestPruneDanglingProxyReferencesCleansNestedGroupsAndRules(t *testing.T) {
+	proxies := []any{
+		map[string]any{"name": "current-node"},
+	}
+	groups := []any{
+		map[string]any{"name": "PROXY", "proxies": []any{"current-node", "deleted-node"}},
+		map[string]any{"name": "CUSTOM-CHAIN", "proxies": []any{"deleted-node", "PROXY", "DIRECT"}},
+		map[string]any{"name": "EMPTY-CHAIN", "proxies": []any{"deleted-node"}},
+		map[string]any{"name": "PROVIDER-CHAIN", "proxies": []any{}, "use": []any{"remote-provider"}},
+	}
+	rules := []any{
+		"DOMAIN-SUFFIX,current.example,current-node",
+		"DOMAIN-SUFFIX,deleted.example,deleted-node",
+		"DOMAIN-SUFFIX,chain.example,CUSTOM-CHAIN",
+		"MATCH,PROXY",
+	}
+	gotGroups, gotRules, err := pruneDanglingProxyReferences(proxies, groups, rules)
+	if err != nil { t.Fatalf("pruneDanglingProxyReferences: %v", err) }
+	members := gotGroups[1].(map[string]any)["proxies"].([]any)
+	if len(members) != 2 || members[0] != "PROXY" || members[1] != "DIRECT" {
+		t.Fatalf("nested group retained invalid members: %#v", members)
+	}
+	emptyMembers := gotGroups[2].(map[string]any)["proxies"].([]any)
+	if len(emptyMembers) != 1 || emptyMembers[0] != "REJECT" {
+		t.Fatalf("empty static group must fail closed: %#v", emptyMembers)
+	}
+	providerMembers := gotGroups[3].(map[string]any)["proxies"].([]any)
+	if len(providerMembers) != 0 {
+		t.Fatalf("provider-backed group should retain dynamic membership: %#v", providerMembers)
+	}
+	if gotRules[0] != "DOMAIN-SUFFIX,current.example,current-node" || gotRules[1] != "DOMAIN-SUFFIX,deleted.example,REJECT" || gotRules[2] != "DOMAIN-SUFFIX,chain.example,CUSTOM-CHAIN" || gotRules[3] != "MATCH,PROXY" {
+		t.Fatalf("rule targets were not safely pruned: %#v", gotRules)
+	}
+}
