@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -13,22 +15,25 @@ func TestValidateSupportLink(t *testing.T) {
 		link supportLink
 		want bool
 	}{
-		{name: "telegram", link: supportLink{ID:"tg", Type:"telegram", Title:"Telegram 客服", URL:"https://t.me/example", Enabled:true}, want:true},
-		{name: "whatsapp", link: supportLink{ID:"wa", Type:"whatsapp", Title:"WhatsApp", URL:"https://wa.me/85512345678", Enabled:true}, want:true},
-		{name: "documentation", link: supportLink{ID:"docs", Type:"docs", Title:"使用帮助", URL:"https://docs.example.com/guide", Enabled:true}, want:true},
-		{name: "reject http", link: supportLink{ID:"tg", Type:"telegram", Title:"客服", URL:"http://t.me/example", Enabled:true}},
-		{name: "reject fake telegram domain", link: supportLink{ID:"tg", Type:"telegram", Title:"客服", URL:"https://t.me.example.org/example", Enabled:true}},
-		{name: "reject wrong whatsapp domain", link: supportLink{ID:"wa", Type:"whatsapp", Title:"客服", URL:"https://example.com/wa", Enabled:true}},
-		{name: "reject credentials", link: supportLink{ID:"web", Type:"website", Title:"官网", URL:"https://user@example.com", Enabled:true}},
-		{name: "reject unknown type", link: supportLink{ID:"x", Type:"custom", Title:"链接", URL:"https://example.com", Enabled:true}},
-		{name: "reject empty path", link: supportLink{ID:"tg", Type:"telegram", Title:"客服", URL:"https://t.me", Enabled:true}},
-		{name: "reject newline", link: supportLink{ID:"web", Type:"website", Title:"官网", URL:"https://example.com/" + "\n", Enabled:true}},
-		{name: "reject invalid id", link: supportLink{ID:"bad id", Type:"website", Title:"官网", URL:"https://example.com", Enabled:true}},
+		{name: "telegram", link: supportLink{ID: "tg", Type: "telegram", Title: "Telegram 客服", URL: "https://t.me/example", Enabled: true}, want: true},
+		{name: "whatsapp", link: supportLink{ID: "wa", Type: "whatsapp", Title: "WhatsApp", URL: "https://wa.me/85512345678", Enabled: true}, want: true},
+		{name: "documentation", link: supportLink{ID: "docs", Type: "docs", Title: "使用帮助", URL: "https://docs.example.com/guide", Enabled: true}, want: true},
+		{name: "website", link: supportLink{ID: "web", Type: "website", Title: "官网", URL: "https://example.com", Enabled: true}, want: true},
+		{name: "reject http", link: supportLink{ID: "tg", Type: "telegram", Title: "客服", URL: "http://t.me/example", Enabled: true}},
+		{name: "reject fake telegram domain", link: supportLink{ID: "tg", Type: "telegram", Title: "客服", URL: "https://t.me.example.org/example", Enabled: true}},
+		{name: "reject wrong whatsapp domain", link: supportLink{ID: "wa", Type: "whatsapp", Title: "客服", URL: "https://example.com/wa", Enabled: true}},
+		{name: "reject credentials", link: supportLink{ID: "web", Type: "website", Title: "官网", URL: "https://user@example.com", Enabled: true}},
+		{name: "reject unknown type", link: supportLink{ID: "x", Type: "custom", Title: "链接", URL: "https://example.com", Enabled: true}},
+		{name: "reject empty path", link: supportLink{ID: "tg", Type: "telegram", Title: "客服", URL: "https://t.me", Enabled: true}},
+		{name: "reject newline", link: supportLink{ID: "web", Type: "website", Title: "官网", URL: "https://example.com/" + "\n", Enabled: true}},
+		{name: "reject invalid id", link: supportLink{ID: "bad id", Type: "website", Title: "官网", URL: "https://example.com", Enabled: true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, got := validateSupportLink(tc.link)
-			if got != tc.want { t.Fatalf("valid = %v, want %v", got, tc.want) }
+			if got != tc.want {
+				t.Fatalf("valid = %v, want %v", got, tc.want)
+			}
 		})
 	}
 }
@@ -42,11 +47,68 @@ func TestConfiguredSupportLinks(t *testing.T) {
 		{"id":"tg","type":"telegram","title":"重复 ID","url":"https://t.me/another","enabled":true}
 	]`)
 	links := configuredSupportLinks()
-	if len(links) != 2 { t.Fatalf("got %d links, want 2: %#v", len(links), links) }
-	if links[0].ID != "tg" || links[1].ID != "wa" { t.Fatalf("unexpected order/content: %#v", links) }
+	if len(links) != 2 {
+		t.Fatalf("got %d links, want 2: %#v", len(links), links)
+	}
+	if links[0].ID != "tg" || links[1].ID != "wa" {
+		t.Fatalf("unexpected order/content: %#v", links)
+	}
 
 	t.Setenv("S5M_SUPPORT_LINKS", "{invalid")
-	if got := configuredSupportLinks(); len(got) != 0 { t.Fatalf("malformed config should fail closed: %#v", got) }
+	if got := configuredSupportLinks(); len(got) != 0 {
+		t.Fatalf("malformed config should fail closed: %#v", got)
+	}
+}
+
+func TestConfiguredSupportLinksEnforcesLimits(t *testing.T) {
+	t.Run("accept twelve entries", func(t *testing.T) {
+		links := make([]supportLink, 12)
+		for i := range links {
+			links[i] = supportLink{
+				ID:      fmt.Sprintf("link-%d", i),
+				Type:    "website",
+				Title:   "Help",
+				URL:     "https://example.com/help",
+				Enabled: true,
+			}
+		}
+		raw, err := json.Marshal(links)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("S5M_SUPPORT_LINKS", string(raw))
+		if got := configuredSupportLinks(); len(got) != 12 {
+			t.Fatalf("got %d links, want 12", len(got))
+		}
+	})
+
+	t.Run("reject thirteen entries", func(t *testing.T) {
+		links := make([]supportLink, 13)
+		for i := range links {
+			links[i] = supportLink{
+				ID:      fmt.Sprintf("link-%d", i),
+				Type:    "website",
+				Title:   "Help",
+				URL:     "https://example.com/help",
+				Enabled: true,
+			}
+		}
+		raw, err := json.Marshal(links)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("S5M_SUPPORT_LINKS", string(raw))
+		if got := configuredSupportLinks(); len(got) != 0 {
+			t.Fatalf("configuration over the 12-entry limit returned %d links", len(got))
+		}
+	})
+
+	t.Run("reject oversized JSON", func(t *testing.T) {
+		t.Setenv("S5M_SUPPORT_LINKS", strings.Repeat("x", (32<<10)+1))
+		if got := configuredSupportLinks(); len(got) != 0 {
+			t.Fatalf("oversized configuration returned links: %#v", got)
+		}
+	})
 }
 
 func TestSupportLinksHandler(t *testing.T) {
@@ -54,14 +116,26 @@ func TestSupportLinksHandler(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/support-links", nil)
 	rec := httptest.NewRecorder()
 	supportLinksHandler(rec, req)
-	if rec.Code != http.StatusOK { t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK) }
-	var payload struct { Links []supportLink `json:"links"` }
-	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil { t.Fatalf("decode response: %v", err) }
-	if len(payload.Links) != 1 || payload.Links[0].URL != "https://t.me/example" { t.Fatalf("unexpected payload: %#v", payload) }
-	if rec.Header().Get("Cache-Control") != "no-store" { t.Fatalf("Cache-Control = %q", rec.Header().Get("Cache-Control")) }
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	var payload struct {
+		Links []supportLink `json:"links"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(payload.Links) != 1 || payload.Links[0].URL != "https://t.me/example" {
+		t.Fatalf("unexpected payload: %#v", payload)
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
+	}
 
 	req = httptest.NewRequest(http.MethodPost, "/api/support-links", nil)
 	rec = httptest.NewRecorder()
 	supportLinksHandler(rec, req)
-	if rec.Code != http.StatusMethodNotAllowed { t.Fatalf("POST status = %d, want %d", rec.Code, http.StatusMethodNotAllowed) }
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST status = %d, want %d", rec.Code, http.StatusMethodNotAllowed)
+	}
 }
