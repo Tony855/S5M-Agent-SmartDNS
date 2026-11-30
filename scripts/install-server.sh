@@ -195,7 +195,7 @@ ensure_mihomo() {
     return 1
   fi
 
-  local arch="" asset_url="" release_tag="" asset_sha256="" release_info="" actual_sha256="" tmpdir="" archive="" candidate="" candidate_version="" installed_version=""
+  local arch="" candidate="" candidate_version="" installed_version="" tmpdir="" release_json_file=""
   # 识别 CPU 架构
   case "$(uname -m)" in
     x86_64|amd64) arch="amd64" ;;
@@ -207,90 +207,23 @@ ensure_mihomo() {
   esac
 
   echo "ℹ️ 未检测到主控 Mihomo，正在查询 GitHub 最新稳定版..."
-  # 拉取 GitHub 最新 release 信息
-  local release_json=""
-  release_json="$(curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+  release_json_file="$INSTALL_TMP_DIR/mihomo-release.json"
+  if ! curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
     -H 'Accept: application/vnd.github+json' \
     -H 'X-GitHub-Api-Version: 2022-11-28' \
-    https://api.github.com/repos/MetaCubeX/mihomo/releases/latest)" || {
-      echo "❌ 无法读取 Mihomo 最新稳定版发布信息。" >&2
-      return 1
-    }
-
-  # 解析 Release 元数据；不用进程替换，确保 Python/JSON 解析失败可被当前 shell 捕获。
-  if ! release_info="$(python3 -c '
-import json, re, sys
-from urllib.parse import urlparse
-
-d = json.load(sys.stdin)
-tag = d.get("tag_name", "")
-arch = sys.argv[1]
-if arch == "amd64":
-    expected = f"mihomo-linux-amd64-v1-{tag}.gz" if tag else ""
-elif arch == "arm64":
-    expected = f"mihomo-linux-arm64-{tag}.gz" if tag else ""
-else:
-    expected = ""
-
-matches = []
-for asset in d.get("assets", []):
-    if asset.get("name") != expected:
-        continue
-    url = asset.get("browser_download_url", "")
-    digest = asset.get("digest", "")
-    parsed = urlparse(url)
-    expected_path = f"/MetaCubeX/mihomo/releases/download/{tag}/{expected}"
-    if (parsed.scheme == "https" and parsed.netloc == "github.com"
-            and parsed.path == expected_path
-            and re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)):
-        matches.append((url, digest.removeprefix("sha256:")))
-
-if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) or len(matches) != 1:
-    sys.exit(0)
-print(tag + "\t" + matches[0][0] + "\t" + matches[0][1])
-' "$arch" <<<"$release_json")"; then
-    echo "❌ Mihomo Release 元数据解析失败，拒绝继续安装。" >&2
-    return 1
-  fi
-  # Extract each tab-delimited field independently; each assignment initializes its target under set -u.
-  release_tag="$(printf '%s\n' "$release_info" | cut -f1)"
-  asset_url="$(printf '%s\n' "$release_info" | cut -f2)"
-  asset_sha256="$(printf '%s\n' "$release_info" | cut -f3)"
-
-  if [[ -z "$release_tag" || -z "$asset_url" || ! "$asset_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
-    echo "❌ 最新稳定版中未找到名称与发行标签严格匹配的 Linux $arch 二进制包。" >&2
-    echo "   请检查 GitHub Releases 资产命名；为避免下载错误架构或变体，安装器不会猜测资产。" >&2
-    python3 -c '
-import json, sys
-d=json.load(sys.stdin)
-print("   发行标签:", d.get("tag_name", "(缺失)"))
-print("   可用 Linux 资产:")
-for a in d.get("assets", []):
-    n=a.get("name", "")
-    if n.startswith("mihomo-linux-"):
-        print("    -", n)
-' <<<"$release_json" >&2
+    https://api.github.com/repos/MetaCubeX/mihomo/releases/latest \
+    -o "$release_json_file"; then
+    echo "❌ 无法读取 Mihomo 最新稳定版发布信息。" >&2
     return 1
   fi
 
   tmpdir="$(mktemp -d "$INSTALL_TMP_DIR/mihomo.XXXXXX")"
-  archive="$tmpdir/mihomo.gz"
   candidate="$tmpdir/mihomo"
-  echo "⬇️ 正在下载 Mihomo $release_tag（linux/$arch）..."
-  if ! curl -fL --retry 3 --connect-timeout 10 --max-time 180 "$asset_url" -o "$archive"; then
-    echo "❌ Mihomo 下载失败。" >&2
-    rm -rf "$tmpdir"
-    return 1
-  fi
-  # 先校验 GitHub Release 提供的 SHA-256，再验证 gzip 数据流。
-  actual_sha256="$(sha256sum "$archive" | awk '{print $1}')"
-  if [[ "$actual_sha256" != "$asset_sha256" ]]; then
-    echo "❌ Mihomo SHA-256 校验失败，拒绝安装。" >&2
-    rm -rf "$tmpdir"
-    return 1
-  fi
-  if ! gzip -t "$archive" || ! gzip -dc "$archive" > "$candidate"; then
-    echo "❌ Mihomo 压缩包校验或解压失败。" >&2
+  if ! python3 "$ROOT/scripts/lib/mihomo-release.py" \
+    --arch "$arch" \
+    --metadata "$release_json_file" \
+    --output "$candidate"; then
+    echo "❌ Mihomo Release 解析、下载或完整性校验失败；拒绝安装。" >&2
     rm -rf "$tmpdir"
     return 1
   fi
