@@ -25,6 +25,11 @@ fi
 
 [[ $EUID -eq 0 ]] || { echo "请使用 sudo bash scripts/install.sh" >&2; exit 1; }
 
+# 所有临时文件放入仅 root 可访问的私有目录，避免使用可预测的 /tmp 文件名。
+umask 077
+INSTALL_TMP_DIR="$(mktemp -d /tmp/s5m-server-install.XXXXXX)"
+trap 'rm -rf "$INSTALL_TMP_DIR"' EXIT
+
 # [修复 P1-7] 先补齐基础依赖，再检测现有 HTTPS
 # 原因：原脚本在 apt 安装前就用 python3/openssl，最小化系统会漏检现有证书
 export DEBIAN_FRONTEND=noninteractive
@@ -121,7 +126,7 @@ for f in web/index.html web/app.js web/vendor/vue.global.prod.js web/vendor/elem
 done
 
 # 安装系统依赖（含可选的 nginx/certbot）
-apt_packages=(ca-certificates curl git build-essential golang-go sqlite3 libcap2-bin openssl python3 gzip)
+apt_packages=(ca-certificates curl git build-essential golang-go sqlite3 libcap2-bin openssl python3 gzip iproute2)
 if [[ -n "$S5M_DOMAIN" ]]; then apt_packages+=(nginx certbot python3-certbot-nginx); fi
 # [修复 P2-8] apt 失败时给出明确提示
 if ! apt-get update -qq; then
@@ -174,8 +179,9 @@ MIHOMO_EXISTED_BEFORE_INSTALL=0
 [[ -e "$MIHOMO_BIN" ]] && MIHOMO_EXISTED_BEFORE_INSTALL=1
 ensure_mihomo() {
   if [[ -e "$MIHOMO_BIN" ]]; then
-    if [[ -x "$MIHOMO_BIN" ]] && "$MIHOMO_BIN" -v >/tmp/s5m-mihomo-version.txt 2>&1; then
-      echo "✅ 检测到主控 Mihomo 已安装：$(head -n 1 /tmp/s5m-mihomo-version.txt)"
+    local existing_version=""
+    if [[ -x "$MIHOMO_BIN" ]] && existing_version="$("$MIHOMO_BIN" -v 2>&1)"; then
+      echo "✅ 检测到主控 Mihomo 已安装：${existing_version%%$'\n'*}"
       echo "   按要求跳过内核下载与替换。"
       return 0
     fi
@@ -184,7 +190,7 @@ ensure_mihomo() {
     return 1
   fi
 
-  local arch="" asset_url="" release_tag="" tmpdir="" archive="" candidate=""
+  local arch="" asset_url="" release_tag="" asset_sha256="" release_info="" tmpdir="" archive="" candidate="" candidate_version="" installed_version=""
   # 识别 CPU 架构
   case "$(uname -m)" in
     x86_64|amd64) arch="amd64" ;;
@@ -197,7 +203,7 @@ ensure_mihomo() {
 
   echo "ℹ️ 未检测到主控 Mihomo，正在查询 GitHub 最新稳定版..."
   # 拉取 GitHub 最新 release 信息
-  local release_json
+  local release_json=""
   release_json="$(curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
     -H 'Accept: application/vnd.github+json' \
     -H 'X-GitHub-Api-Version: 2022-11-28' \
@@ -206,28 +212,43 @@ ensure_mihomo() {
       return 1
     }
 
-  # 按发行标签严格匹配资产名，不猜测
-  read -r release_tag asset_url < <(python3 -c '
+  # 解析 Release 元数据；不用进程替换，确保 Python/JSON 解析失败可被当前 shell 捕获。
+  if ! release_info="$(python3 -c '
 import json, re, sys
-d=json.load(sys.stdin)
-tag=d.get("tag_name", "")
-assets=d.get("assets", [])
-arch=sys.argv[1]
+from urllib.parse import urlparse
+
+d = json.load(sys.stdin)
+tag = d.get("tag_name", "")
+arch = sys.argv[1]
 if arch == "amd64":
     expected = f"mihomo-linux-amd64-v1-{tag}.gz" if tag else ""
 elif arch == "arm64":
     expected = f"mihomo-linux-arm64-{tag}.gz" if tag else ""
 else:
     expected = ""
-matches=[a.get("browser_download_url", "") for a in assets
-         if a.get("name", "") == expected and a.get("browser_download_url", "").startswith("https://github.com/")]
-if not tag or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) or len(matches) != 1:
-    print("", "")
-else:
-    print(tag, matches[0])
-' "$arch" <<<"$release_json")
 
-  if [[ -z "$release_tag" || -z "$asset_url" ]]; then
+matches = []
+for asset in d.get("assets", []):
+    if asset.get("name") != expected:
+        continue
+    url = asset.get("browser_download_url", "")
+    digest = asset.get("digest", "")
+    parsed = urlparse(url)
+    if (parsed.scheme == "https" and parsed.netloc == "github.com"
+            and parsed.path.startswith("/MetaCubeX/mihomo/releases/download/")
+            and re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)):
+        matches.append((url, digest.removeprefix("sha256:")))
+
+if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) or len(matches) != 1:
+    sys.exit(0)
+print(tag + "\t" + matches[0][0] + "\t" + matches[0][1])
+' "$arch" <<<"$release_json")"; then
+    echo "❌ Mihomo Release 元数据解析失败，拒绝继续安装。" >&2
+    return 1
+  fi
+  IFS=$'\t' read -r release_tag asset_url asset_sha256 <<<"$release_info" || true
+
+  if [[ -z "$release_tag" || -z "$asset_url" || ! "$asset_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
     echo "❌ 最新稳定版中未找到名称与发行标签严格匹配的 Linux $arch 二进制包。" >&2
     echo "   请检查 GitHub Releases 资产命名；为避免下载错误架构或变体，安装器不会猜测资产。" >&2
     python3 -c '
@@ -243,36 +264,46 @@ for a in d.get("assets", []):
     return 1
   fi
 
-  tmpdir="$(mktemp -d)"
-  trap 'rm -rf "${tmpdir:-}"' RETURN
+  tmpdir="$(mktemp -d "$INSTALL_TMP_DIR/mihomo.XXXXXX")
   archive="$tmpdir/mihomo.gz"
   candidate="$tmpdir/mihomo"
   echo "⬇️ 正在下载 Mihomo $release_tag（linux/$arch）..."
   if ! curl -fL --retry 3 --connect-timeout 10 --max-time 180 "$asset_url" -o "$archive"; then
     echo "❌ Mihomo 下载失败。" >&2
+    rm -rf "$tmpdir"
     return 1
   fi
-  # 校验并解压
+  # 先校验 GitHub Release 提供的 SHA-256，再验证 gzip 数据流。
+  actual_sha256="$(sha256sum "$archive" | awk '{print $1}')"
+  if [[ "$actual_sha256" != "$asset_sha256" ]]; then
+    echo "❌ Mihomo SHA-256 校验失败，拒绝安装。" >&2
+    rm -rf "$tmpdir"
+    return 1
+  fi
   if ! gzip -t "$archive" || ! gzip -dc "$archive" > "$candidate"; then
     echo "❌ Mihomo 压缩包校验或解压失败。" >&2
+    rm -rf "$tmpdir"
     return 1
   fi
   chmod 0755 "$candidate"
   # 试运行确认可执行
-  if ! "$candidate" -v >/tmp/s5m-mihomo-candidate-version.txt 2>&1; then
+  if ! candidate_version="$("$candidate" -v 2>&1)"; then
     echo "❌ 下载的 Mihomo 二进制无法运行，拒绝安装。" >&2
-    cat /tmp/s5m-mihomo-candidate-version.txt >&2 || true
+    printf '%s\n' "$candidate_version" >&2
+    rm -rf "$tmpdir"
     return 1
   fi
 
   install -d -o root -g root -m 0755 "$MIHOMO_DIR"
   install -o root -g root -m 0755 "$candidate" "$MIHOMO_BIN"
-  if ! "$MIHOMO_BIN" -v >/tmp/s5m-mihomo-version.txt 2>&1; then
+  if ! installed_version="$("$MIHOMO_BIN" -v 2>&1)"; then
     echo "❌ Mihomo 安装后版本检查失败。" >&2
     rm -f "$MIHOMO_BIN"
+    rm -rf "$tmpdir"
     return 1
   fi
-  echo "✅ 已安装主控 Mihomo：$(head -n 1 /tmp/s5m-mihomo-version.txt)"
+  rm -rf "$tmpdir"
+  echo "✅ 已安装主控 Mihomo：${installed_version%%$'\n'*}"
 }
 ensure_mihomo
 
@@ -285,8 +316,9 @@ chmod -R go-rwx "$DB_DIR"
 
 # ===== 备份快照 =====
 STAMP="$(date +%Y%m%d-%H%M%S)"
-BACKUP="/var/backups/s5m-server-install-$STAMP"
-install -d -m 0700 "$BACKUP"
+install -d -m 0755 /var/backups
+BACKUP="$(mktemp -d "/var/backups/s5m-server-install-${STAMP}.XXXXXX")"
+chmod 0700 "$BACKUP"
 if [[ -f "$DB_DIR/s5m.db" ]]; then
   sqlite3 "$DB_DIR/s5m.db" ".backup '$BACKUP/s5m.db'"
   [[ -s "$BACKUP/s5m.db" ]] || { echo "❌ 数据库备份未生成，停止安装。" >&2; exit 1; }
@@ -571,8 +603,7 @@ MIHOMO_SERVICE_EOF
 
 # 只在临时构建目录准备源码；/opt/S5M-Server 仅保留运行所需的主控二进制。
 # source/main.go 使用 go:embed 将 web 资源编入二进制，运行时不需要源码或前端文件。
-BUILD_DIR="$(mktemp -d /tmp/s5m-server-build.XXXXXX)"
-trap 'rm -rf "$BUILD_DIR"' EXIT
+BUILD_DIR="$(mktemp -d "$INSTALL_TMP_DIR/build.XXXXXX")"
 cp -a "$SRC/." "$BUILD_DIR/"
 
 # 拉依赖、完整测试并编译；任何一步失败都不触碰现有主控二进制。
@@ -666,11 +697,11 @@ PORT="${ADDR##*:}"
 
 HEALTH_OK=0
 for _ in $(seq 1 20); do
-  if curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/api/v1/health" >/tmp/s5m-server-health.json 2>/dev/null; then HEALTH_OK=1; break; fi
+  if curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/api/v1/health" >"$INSTALL_TMP_DIR/server-health.json" 2>/dev/null; then HEALTH_OK=1; break; fi
   sleep 1
 done
 
-if [[ "$HEALTH_OK" -ne 1 ]] || ! grep -q '"status":"ok"' /tmp/s5m-server-health.json 2>/dev/null; then
+if [[ "$HEALTH_OK" -ne 1 ]] || ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" else 1)' "$INSTALL_TMP_DIR/server-health.json" 2>/dev/null; then
   echo "❌ 健康检查失败（端口 $PORT），正在恢复安装前状态..." >&2
   rollback_install "健康检查失败（端口 $PORT）"
   exit 1
@@ -720,14 +751,14 @@ NGINXEOF
     rollback_install "HTTPS 证书登记校验失败"
     exit 1
   fi
-  if ! curl -fsS --max-time 10 "https://$S5M_DOMAIN/api/v1/health" >/tmp/s5m-server-https-health.json; then
+  if ! curl -fsS --max-time 10 "https://$S5M_DOMAIN/api/v1/health" >"$INSTALL_TMP_DIR/server-https-health.json" || ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" else 1)' "$INSTALL_TMP_DIR/server-https-health.json" 2>/dev/null; then
     rollback_install "HTTPS 端点健康检查失败"
     exit 1
   fi
   echo "🔐 HTTPS 证书已签发并配置自动续期： https://$S5M_DOMAIN"
 elif [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 1 ]]; then
   # 已有 HTTPS：只做健康检查，不改配置
-  if ! curl -fsS --max-time 10 "https://$S5M_DOMAIN/api/v1/health" >/tmp/s5m-server-https-health.json; then
+  if ! curl -fsS --max-time 10 "https://$S5M_DOMAIN/api/v1/health" >"$INSTALL_TMP_DIR/server-https-health.json" || ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" else 1)' "$INSTALL_TMP_DIR/server-https-health.json" 2>/dev/null; then
     echo "❌ 检测到现有 HTTPS 配置，但 HTTPS 健康检查失败；正在回滚本次主控升级。请检查 Nginx/证书/服务状态。" >&2
     rollback_install "现有 HTTPS 端点健康检查失败"
     exit 1
@@ -742,5 +773,5 @@ trap - ERR
 # 成功输出
 echo "✅ S5M-Server 安装成功"
 echo "   服务: $UNIT（端口 $PORT）"
-echo "   健康: $(cat /tmp/s5m-server-health.json)"
+echo "   健康: $(cat "$INSTALL_TMP_DIR/server-health.json")"
 if [[ -n "$S5M_DOMAIN" ]]; then echo "   HTTPS: https://$S5M_DOMAIN"; else echo "   HTTPS: 未配置（设置 S5M_DOMAIN 与 S5M_EMAIL 可启用 Let's Encrypt）"; fi
