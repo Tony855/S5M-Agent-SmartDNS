@@ -6,6 +6,8 @@ on:
     paths:
       - "scripts/install.sh"
       - "scripts/install-server.sh"
+      - "scripts/lib/mihomo-release.py"
+      - "scripts/tests/test_mihomo_release.py"
       - "scripts/deploy-agent.sh"
       - "scripts/tests/deploy-agent-rollback.sh"
       - "scripts/tests/deploy-agent-dns-ingress-guard.sh"
@@ -26,6 +28,8 @@ on:
     paths:
       - "scripts/install.sh"
       - "scripts/install-server.sh"
+      - "scripts/lib/mihomo-release.py"
+      - "scripts/tests/test_mihomo_release.py"
       - "scripts/deploy-agent.sh"
       - "scripts/tests/deploy-agent-rollback.sh"
       - "scripts/tests/deploy-agent-dns-ingress-guard.sh"
@@ -116,19 +120,14 @@ jobs:
           assert 'ROLLBACK_READY=0' in installer
           assert 'trap - ERR' in installer
 
-          # Mihomo release metadata must be nounset-safe, fail closed, and checksum verified.
-          assert 'local arch="" asset_url="" release_tag="" asset_sha256=""' in installer
-          assert 'cut -f1' in installer
-          assert 'cut -f2' in installer
-          assert 'cut -f3' in installer
-          assert 'read -r release_tag asset_url asset_sha256' not in installer
-          assert 'parsed.netloc == "github.com"' in installer
-          assert 'parsed.path == expected_path' in installer
-          assert 're.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)' in installer
-          assert '"$actual_sha256" != "$asset_sha256"' in installer
-          assert 'read -r release_tag asset_url < <(' not in installer
-          assert "trap \'rm -rf \"${tmpdir:-}\"\' RETURN" not in installer
-
+          # Mihomo release parsing/download is isolated from Bash nounset state.
+          assert 'local arch="" candidate=""' in installer
+          assert 'scripts/lib/mihomo-release.py' in installer
+          assert '--metadata "$release_json_file"' in installer
+          assert '--output "$candidate"' in installer
+          assert 'release_tag' not in installer
+          assert 'asset_sha256' not in installer
+          assert 'read -r release_tag' not in installer
           # Installer scratch files and backup directories must not use predictable paths.
           assert 'INSTALL_TMP_DIR="$(mktemp -d /tmp/s5m-server-install.XXXXXX)"' in installer
           assert 'BACKUP="$(mktemp -d "/var/backups/s5m-server-install-${STAMP}.XXXXXX")"' in installer
@@ -167,6 +166,9 @@ jobs:
           print("Agent deployment security and rollback contract verified.")
 
           PY
+
+      - name: Test Mihomo release resolver and verified downloader
+        run: python3 -m unittest discover -s scripts/tests -p 'test_mihomo_release.py'
 
       - name: Install ShellCheck
         run: |
