@@ -10,12 +10,14 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
@@ -89,47 +91,73 @@ def resolve_asset(document: object, arch: str) -> tuple[str, str, str]:
 def download_verified(asset: tuple[str, str, str], output: Path) -> str:
     tag, url, expected_digest = asset
     output.parent.mkdir(parents=True, exist_ok=True)
-    archive_path: str | None = None
-    binary_path: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            prefix=".mihomo-archive-", dir=output.parent, delete=False
-        ) as archive:
-            archive_path = archive.name
-            request = urllib.request.Request(
-                url,
-                headers={"User-Agent": "S5M-Server-Installer", "Accept": "application/octet-stream"},
-            )
-            with urllib.request.urlopen(request, timeout=180) as response:
-                shutil.copyfileobj(response, archive)
-        digest = hashlib.sha256()
-        with open(archive_path, "rb") as archive:
-            for chunk in iter(lambda: archive.read(1024 * 1024), b""):
-                digest.update(chunk)
-        if digest.hexdigest().lower() != expected_digest:
-            raise ReleaseError("Mihomo archive SHA-256 mismatch; refusing installation.")
+    max_attempts = 4
+    retryable_errors = (
+        OSError,
+        EOFError,
+        http.client.IncompleteRead,
+        urllib.error.URLError,
+        TimeoutError,
+        gzip.BadGzipFile,
+    )
 
-        with tempfile.NamedTemporaryFile(
-            prefix=".mihomo-binary-", dir=output.parent, delete=False
-        ) as binary:
-            binary_path = binary.name
-            with gzip.open(archive_path, "rb") as compressed:
-                shutil.copyfileobj(compressed, binary)
-            binary.flush()
-            os.fsync(binary.fileno())
-        os.chmod(binary_path, 0o755)
-        os.replace(binary_path, output)
-        binary_path = None
-        return tag
-    except (OSError, EOFError, gzip.BadGzipFile) as exc:
-        raise ReleaseError(f"Mihomo download or gzip validation failed: {exc}") from exc
-    finally:
-        for path in (archive_path, binary_path):
-            if path:
-                try:
-                    os.unlink(path)
-                except FileNotFoundError:
-                    pass
+    for attempt in range(1, max_attempts + 1):
+        archive_path: str | None = None
+        binary_path: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                prefix=".mihomo-archive-", dir=output.parent, delete=False
+            ) as archive:
+                archive_path = archive.name
+                request = urllib.request.Request(
+                    url,
+                    headers={"User-Agent": "S5M-Server-Installer", "Accept": "application/octet-stream"},
+                )
+                with urllib.request.urlopen(request, timeout=180) as response:
+                    shutil.copyfileobj(response, archive)
+                archive.flush()
+                os.fsync(archive.fileno())
+
+            digest = hashlib.sha256()
+            with open(archive_path, "rb") as archive:
+                for chunk in iter(lambda: archive.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            if digest.hexdigest().lower() != expected_digest:
+                raise ReleaseError("Mihomo archive SHA-256 mismatch; refusing installation.")
+
+            with tempfile.NamedTemporaryFile(
+                prefix=".mihomo-binary-", dir=output.parent, delete=False
+            ) as binary:
+                binary_path = binary.name
+                with gzip.open(archive_path, "rb") as compressed:
+                    shutil.copyfileobj(compressed, binary)
+                binary.flush()
+                os.fsync(binary.fileno())
+            os.chmod(binary_path, 0o755)
+            os.replace(binary_path, output)
+            binary_path = None
+            return tag
+        except retryable_errors as exc:
+            if attempt >= max_attempts:
+                raise ReleaseError(
+                    f"Mihomo download failed after {max_attempts} attempts: {exc}"
+                ) from exc
+            delay = min(2 ** attempt, 8)
+            print(
+                f"WARNING: Mihomo download interrupted (attempt {attempt}/{max_attempts}): "
+                f"{exc}; retrying in {delay}s.",
+                file=sys.stderr,
+            )
+            time.sleep(delay)
+        finally:
+            for path in (archive_path, binary_path):
+                if path:
+                    try:
+                        os.unlink(path)
+                    except FileNotFoundError:
+                        pass
+
+    raise ReleaseError(f"Mihomo download failed after {max_attempts} attempts.")
 
 
 def main() -> int:
