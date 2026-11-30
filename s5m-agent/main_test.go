@@ -2794,3 +2794,91 @@ func TestDecodeAgentWSJSONStrictRejectsUnknownCommandInstructionFields(t *testin
 	}
 }
 
+
+
+func TestDownloadMihomoAssetRetriesEOF(t *testing.T) {
+	var calls atomic.Int32
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if calls.Add(1) == 1 {
+			return nil, io.EOF
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("complete-asset")), Request: req}, nil
+	})}
+	var delays []time.Duration
+	data, err := downloadMihomoAsset(client, httptest.NewRequest(http.MethodGet, "https://example.invalid/asset", nil), 3, func(d time.Duration) { delays = append(delays, d) })
+	if err != nil {
+		t.Fatalf("downloadMihomoAsset() error = %v", err)
+	}
+	if string(data) != "complete-asset" {
+		t.Fatalf("downloaded bytes = %q", data)
+	}
+	if calls.Load() != 2 || len(delays) != 1 || delays[0] != time.Second {
+		t.Fatalf("calls=%d delays=%v, want 2 calls and 1s backoff", calls.Load(), delays)
+	}
+}
+
+func TestDownloadMihomoAssetRetriesPartialBodyEOF(t *testing.T) {
+	var calls atomic.Int32
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if calls.Add(1) == 1 {
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: &errorAfterReader{reader: strings.NewReader("partial"), err: io.ErrUnexpectedEOF}, Request: req}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("complete")), Request: req}, nil
+	})}
+	data, err := downloadMihomoAsset(client, httptest.NewRequest(http.MethodGet, "https://example.invalid/asset", nil), 2, func(time.Duration) {})
+	if err != nil {
+		t.Fatalf("downloadMihomoAsset() error = %v", err)
+	}
+	if string(data) != "complete" || calls.Load() != 2 {
+		t.Fatalf("data=%q calls=%d, want complete body after retry", data, calls.Load())
+	}
+}
+
+func TestDownloadMihomoAssetRetries429AndHonorsRetryAfter(t *testing.T) {
+	var calls atomic.Int32
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if calls.Add(1) == 1 {
+			header := make(http.Header)
+			header.Set("Retry-After", "3")
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Header: header, Body: io.NopCloser(strings.NewReader("rate limited")), Request: req}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("asset")), Request: req}, nil
+	})}
+	var delay time.Duration
+	data, err := downloadMihomoAsset(client, httptest.NewRequest(http.MethodGet, "https://example.invalid/asset", nil), 2, func(d time.Duration) { delay = d })
+	if err != nil {
+		t.Fatalf("downloadMihomoAsset() error = %v", err)
+	}
+	if string(data) != "asset" || calls.Load() != 2 || delay != 3*time.Second {
+		t.Fatalf("data=%q calls=%d delay=%s", data, calls.Load(), delay)
+	}
+}
+
+func TestDownloadMihomoAssetDoesNotRetryPermanentHTTPError(t *testing.T) {
+	var calls atomic.Int32
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return &http.Response{StatusCode: http.StatusNotFound, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("not found")), Request: req}, nil
+	})}
+	_, err := downloadMihomoAsset(client, httptest.NewRequest(http.MethodGet, "https://example.invalid/asset", nil), 4, func(time.Duration) {})
+	if err == nil || calls.Load() != 1 {
+		t.Fatalf("error=%v calls=%d, want permanent HTTP error without retry", err, calls.Load())
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+type errorAfterReader struct {
+	reader io.Reader
+	err error
+}
+
+func (r *errorAfterReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if err == io.EOF {
+		return 0, r.err
+	}
+	return n, err
+}
