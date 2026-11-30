@@ -706,7 +706,7 @@ for _ in $(seq 1 20); do
   sleep 1
 done
 
-if [[ "$HEALTH_OK" -ne 1 ]] || ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" else 1)' "$INSTALL_TMP_DIR/server-health.json" 2>/dev/null; then
+if [[ "$HEALTH_OK" -ne 1 ]] || ! grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$INSTALL_TMP_DIR/server-health.json" 2>/dev/null; then
   echo "❌ 健康检查失败（端口 $PORT），正在恢复安装前状态..." >&2
   rollback_install "健康检查失败（端口 $PORT）"
   exit 1
@@ -758,7 +758,7 @@ NGINXEOF
   fi
   HTTPS_HEALTH_OK=0
   if curl -fsS --max-time 10 "https://$S5M_DOMAIN/api/v1/health" >"$INSTALL_TMP_DIR/server-https-health.json"; then
-    if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" else 1)' "$INSTALL_TMP_DIR/server-https-health.json" 2>/dev/null; then
+    if grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$INSTALL_TMP_DIR/server-https-health.json" 2>/dev/null; then
       HTTPS_HEALTH_OK=1
     fi
   fi
@@ -771,7 +771,7 @@ elif [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 1 ]]; then
   # 已有 HTTPS：只做健康检查，不改配置
   HTTPS_HEALTH_OK=0
   if curl -fsS --max-time 10 "https://$S5M_DOMAIN/api/v1/health" >"$INSTALL_TMP_DIR/server-https-health.json"; then
-    if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" else 1)' "$INSTALL_TMP_DIR/server-https-health.json" 2>/dev/null; then
+    if grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$INSTALL_TMP_DIR/server-https-health.json" 2>/dev/null; then
       HTTPS_HEALTH_OK=1
     fi
   fi
