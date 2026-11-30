@@ -252,7 +252,7 @@ print(tag + "\t" + matches[0][0] + "\t" + matches[0][1])
     echo "❌ Mihomo Release 元数据解析失败，拒绝继续安装。" >&2
     return 1
   fi
-  # Extract each field independently; assignments always initialize variables under set -u.
+  # Extract each tab-delimited field independently; each assignment initializes its target under set -u.
   release_tag="$(printf '%s\n' "$release_info" | cut -f1)"
   asset_url="$(printf '%s\n' "$release_info" | cut -f2)"
   asset_sha256="$(printf '%s\n' "$release_info" | cut -f3)"
