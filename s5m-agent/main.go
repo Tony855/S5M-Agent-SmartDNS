@@ -1619,11 +1619,10 @@ func retryableMihomoHTTPStatus(status int) bool {
 func mihomoRetryAfter(header string, now time.Time) time.Duration {
 	header = strings.TrimSpace(header)
 	if seconds, err := strconv.Atoi(header); err == nil && seconds > 0 {
-		delay := time.Duration(seconds) * time.Second
-		if delay > 10*time.Second {
+		if seconds > 10 {
 			return 10 * time.Second
 		}
-		return delay
+		return time.Duration(seconds) * time.Second
 	}
 	if when, err := http.ParseTime(header); err == nil {
 		delay := when.Sub(now)
@@ -1681,9 +1680,9 @@ func downloadMihomoAsset(client *http.Client, request *http.Request, attempts in
 		if !retry || attempt == attempts {
 			break
 		}
-		delay := time.Duration(1<<(attempt-1)) * time.Second
-		if delay > 8*time.Second {
-			delay = 8 * time.Second
+		delay := 8 * time.Second
+		if attempt <= 4 {
+			delay = time.Duration(1<<(attempt-1)) * time.Second
 		}
 		if retryAfter > delay {
 			delay = retryAfter
