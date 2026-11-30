@@ -180,4 +180,9 @@ fi
 MIHOMO_DIR="/opt/mihomo"
 MIHOMO_BIN="$MIHOMO_DIR/mihomo"
 MIHOMO_EXISTED_BEFORE_INSTALL=0
-[[ -e "$MIHOMO_BIN" ]] && MIHOMO_EXISTED_BEFORE_INSTALL=1
+if [[ -e "$MIHOMO_BIN" ]]; then
+  MIHOMO_EXISTED_BEFORE_INSTALL=1
+fi
+
+# A sourced phase must finish successfully when Mihomo is absent; with set -e,
+# a bare false && assignment would terminate the entire installer here.
