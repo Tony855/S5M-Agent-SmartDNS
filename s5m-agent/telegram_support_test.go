@@ -22,7 +22,7 @@ func TestValidateSupportLink(t *testing.T) {
 		{name: "reject credentials", link: supportLink{ID:"web", Type:"website", Title:"官网", URL:"https://user@example.com", Enabled:true}},
 		{name: "reject unknown type", link: supportLink{ID:"x", Type:"custom", Title:"链接", URL:"https://example.com", Enabled:true}},
 		{name: "reject empty path", link: supportLink{ID:"tg", Type:"telegram", Title:"客服", URL:"https://t.me", Enabled:true}},
-		{name: "reject newline", link: supportLink{ID:"web", Type:"website", Title:"官网", URL:"https://example.com/\\n", Enabled:true}},
+		{name: "reject newline", link: supportLink{ID:"web", Type:"website", Title:"官网", URL:"https://example.com/" + "\n", Enabled:true}},
 		{name: "reject invalid id", link: supportLink{ID:"bad id", Type:"website", Title:"官网", URL:"https://example.com", Enabled:true}},
 	}
 	for _, tc := range cases {
