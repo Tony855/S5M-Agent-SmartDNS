@@ -269,7 +269,7 @@ for a in d.get("assets", []):
     return 1
   fi
 
-  tmpdir="$(mktemp -d "$INSTALL_TMP_DIR/mihomo.XXXXXX")
+  tmpdir="$(mktemp -d "$INSTALL_TMP_DIR/mihomo.XXXXXX")"
   archive="$tmpdir/mihomo.gz"
   candidate="$tmpdir/mihomo"
   echo "⬇️ 正在下载 Mihomo $release_tag（linux/$arch）..."
