@@ -128,8 +128,7 @@ jobs:
           # Installer scratch files and backup directories must not use predictable paths.
           assert 'INSTALL_TMP_DIR="$(mktemp -d /tmp/s5m-server-install.XXXXXX)"' in installer
           assert 'BACKUP="$(mktemp -d "/var/backups/s5m-server-install-${STAMP}.XXXXXX")"' in installer
-          assert 'iproute2)' not in installer
-          assert 'iproute2)' in installer or 'iproute2)' in installer
+          assert 'iproute2)' in installer
           assert 'server-health.json' in installer
           assert 'json.load(open(sys.argv[1]))' in installer
           print("Native S5M-Server installer and rollback contract verified.")
