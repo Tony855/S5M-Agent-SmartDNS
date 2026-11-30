@@ -44,8 +44,15 @@ func validateSmartDNSIngressState(settings map[string]string, machineCode string
 		return fmt.Errorf("Agent DNS ingress 就绪状态已过期")
 	}
 
+	rawStatus := strings.TrimSpace(settings["agent_status_"+machineCode])
+	if rawStatus == "" {
+		return fmt.Errorf("Agent DNS ingress 状态缺失或格式无效")
+	}
+	if err := rejectDuplicateAgentJSONMembers([]byte(rawStatus)); err != nil {
+		return fmt.Errorf("Agent DNS ingress 状态包含重复或非规范 JSON 字段: %w", err)
+	}
 	var status map[string]any
-	if err := json.Unmarshal([]byte(settings["agent_status_"+machineCode]), &status); err != nil || status == nil {
+	if err := json.Unmarshal([]byte(rawStatus), &status); err != nil || status == nil {
 		return fmt.Errorf("Agent DNS ingress 状态缺失或格式无效")
 	}
 	if version, ok := status["dns_ingress_contract_version"].(float64); !ok || version != smartDNSIngressReadinessContractVersion {

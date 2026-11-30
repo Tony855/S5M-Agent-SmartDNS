@@ -2675,11 +2675,21 @@ func (a *App) handleAgentCommandAck(w http.ResponseWriter, r *http.Request) {
 
 // handleAgentHeartbeat stores authenticated per-Agent runtime telemetry.
 func (a *App) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
-	var in map[string]any
-	if err := decodeLimited(r, 16<<10, "16 KiB", &in); err != nil {
-		writeErr(w, decodeErrorStatus(err), "心跳 JSON 格式错误")
+	body, err := io.ReadAll(io.LimitReader(r.Body, (16<<10)+1))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "心跳 JSON 格式错误")
 		return
-	} else if in == nil {
+	}
+	if len(body) > 16<<10 {
+		writeErr(w, http.StatusRequestEntityTooLarge, "心跳 JSON 超过 16 KiB 限制")
+		return
+	}
+	if err := rejectDuplicateAgentJSONMembers(body); err != nil {
+		writeErr(w, http.StatusBadRequest, "心跳 JSON 包含重复或非规范字段")
+		return
+	}
+	var in map[string]any
+	if err := json.Unmarshal(body, &in); err != nil || in == nil {
 		writeErr(w, http.StatusBadRequest, "心跳 JSON 格式错误")
 		return
 	}
