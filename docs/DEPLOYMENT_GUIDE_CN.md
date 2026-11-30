@@ -131,6 +131,63 @@ docker compose up -d
 
 如果用 systemd、面板或其他自动化工具启动 Compose，请在其环境配置中显式设置 `S5M_HOSTNAME` 为宿主机的真实 hostname。
 
+#### 5.4 注册页面多渠道客服入口（可选）
+
+Agent 注册页面支持最多 12 个客服/帮助入口。通过容器环境变量 `S5M_SUPPORT_LINKS` 配置 JSON 数组；每项可独立启用/停用、设置显示名称和说明。未配置或没有有效启用项时，页面自动隐藏客服区域，不会显示虚构的客服账号。
+
+支持类型及 HTTPS 地址规则：
+
+- `telegram`：`https://t.me/用户名` 或 `https://telegram.me/用户名`
+- `whatsapp`：`https://wa.me/号码` 或 `https://api.whatsapp.com/...`
+- `website`、`docs`：你自己的 HTTPS 官网或帮助文档地址
+
+示例（请将链接替换成自己的真实地址；不需要的项目设为 `"enabled": false` 或删除）：
+
+```json
+[
+  {
+    "id": "telegram-main",
+    "type": "telegram",
+    "title": "Telegram 在线客服",
+    "description": "咨询安装、注册和节点问题",
+    "url": "https://t.me/your_support",
+    "enabled": true
+  },
+  {
+    "id": "whatsapp-main",
+    "type": "whatsapp",
+    "title": "WhatsApp 客服",
+    "description": "工作时间内联系",
+    "url": "https://wa.me/85512345678",
+    "enabled": false
+  },
+  {
+    "id": "help-center",
+    "type": "docs",
+    "title": "帮助中心",
+    "description": "查看安装与故障排查文档",
+    "url": "https://example.com/help",
+    "enabled": true
+  }
+]
+```
+
+使用 `docker run` 时，在启动参数中添加（JSON 必须作为一个完整的 shell 参数传入）：
+
+```bash
+-e 'S5M_SUPPORT_LINKS=[{"id":"telegram-main","type":"telegram","title":"Telegram 在线客服","description":"联系技术支持","url":"https://t.me/your_support","enabled":true}]' \\
+```
+
+使用仓库 Compose 时，在 `s5m-agent/docker-compose.yml` 对应服务的 `environment:` 下增加：
+
+```yaml
+S5M_SUPPORT_LINKS: >-
+  [{"id":"telegram-main","type":"telegram","title":"Telegram 在线客服","description":"联系技术支持","url":"https://t.me/your_support","enabled":true}]
+```
+
+配置修改后需要重建容器使新环境变量生效；不需要改页面源码，也不需要重新构建镜像。客服链接是公开信息，不要把 Bot Token、密码或其他凭据放进该配置。服务端会再次校验类型、协议和域名；页面使用文本节点渲染标题/说明，并以新标签页打开链接。
+
+
 迁移注意：已有节点的 `/data/config.yaml` 会保留，不会自动关闭 TUN。若其中 `tun.enable: true`，升级时必须保留 `NET_ADMIN` 与 `/dev/net/tun` 权限映射；仓库默认 Compose 已包含这两项，部署脚本默认 `ENABLE_TUN=1`，若显式设置为 0 则会拒绝保留启用 TUN 的旧配置，避免容器重启后透明代理静默失效。
 
 迁移注意：已有节点的 `/data/config.yaml` 会保留，不会自动关闭 TUN。若其中 `tun.enable: true`，升级时必须保留 `NET_ADMIN` 与 `/dev/net/tun` 权限映射；默认 Compose 已包含这两项，`scripts/s5m-deploy.sh` 和 `scripts/deploy-agent.sh` 默认 `ENABLE_TUN=1`，若显式设置为 0 则会拒绝保留启用 TUN 的旧配置，避免容器重启后透明代理静默失效。
