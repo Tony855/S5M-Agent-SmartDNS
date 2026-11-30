@@ -2888,6 +2888,38 @@ func clearRevokedAgentBinding() error {
 	return nil
 }
 
+// telegramSupportURL returns only HTTPS links to Telegram's official public domains.
+// An empty or invalid environment value keeps the optional UI entry hidden.
+func telegramSupportURL() string {
+	raw := strings.TrimSpace(os.Getenv("S5M_TELEGRAM_SUPPORT_URL"))
+	if raw == "" || strings.ContainsAny(raw, "\\r\\n") {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.User != nil || parsed.Port() != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host != "t.me" && host != "telegram.me" {
+		return ""
+	}
+	if strings.Trim(parsed.EscapedPath(), "/") == "" {
+		return ""
+	}
+	return parsed.String()
+}
+
+func telegramSupportHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "仅允许 GET", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]string{"url": telegramSupportURL()})
+}
+
 func agentConfigHandler(w http.ResponseWriter, r *http.Request) {
 	configPath := filepath.Join(mihomoHome(), "agent.json")
 	data, readErr := os.ReadFile(configPath)
@@ -3026,6 +3058,7 @@ func main() {
 		http.HandleFunc("/api/hostname", hostnameHandler)
 
 		http.HandleFunc("/api/config", agentConfigHandler)
+		http.HandleFunc("/api/telegram-support", telegramSupportHandler)
 
 		http.HandleFunc("/api/bind", func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPost {
