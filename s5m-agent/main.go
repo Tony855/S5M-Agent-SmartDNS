@@ -2906,7 +2906,7 @@ func validateSupportLink(link supportLink) (supportLink, bool) {
 	link.Description = strings.TrimSpace(link.Description)
 	link.URL = strings.TrimSpace(link.URL)
 	if link.ID == "" || len(link.ID) > 40 || link.Title == "" || len([]rune(link.Title)) > 32 ||
-		len([]rune(link.Description)) > 80 || len(link.URL) > 2048 || strings.ContainsAny(link.URL, "\\r\\n") {
+		len([]rune(link.Description)) > 80 || len(link.URL) > 2048 || strings.ContainsAny(link.URL, "\r\n") {
 		return supportLink{}, false
 	}
 	for _, ch := range link.ID {
