@@ -1741,14 +1741,28 @@ func mergeManagedProxyGroupValues(customValue, generatedValue any) ([]any, error
 	}
 	merged := make([]any, 0, len(custom)+len(generated))
 	seen := make(map[string]bool, len(custom)+len(generated))
-	generatedHasProxyGroup := false
-	for _, raw := range generated {
-		if group, ok := raw.(map[string]any); ok && group["name"] == "PROXY" {
-			generatedHasProxyGroup = true
-			break
+	customGroupNames := make(map[string]bool, len(custom))
+	for _, raw := range custom {
+		if group, ok := raw.(map[string]any); ok {
+			if name, ok := group["name"].(string); ok {
+				customGroupNames[strings.TrimSpace(name)] = true
+			}
 		}
 	}
-	for _, raw := range custom {
+	generatedProxyNames := make(map[string]bool)
+	generatedHasProxyGroup := false
+	for _, raw := range generated {
+		group, ok := raw.(map[string]any)
+		if !ok { continue }
+		if group["name"] == "PROXY" { generatedHasProxyGroup = true }
+		if members, ok := group["proxies"].([]any); ok {
+			for _, member := range members {
+				if name, ok := member.(string); ok && strings.TrimSpace(name) != "" {
+					generatedProxyNames[name] = true
+				}
+			}
+		}
+	}for _, raw := range custom {
 		group, ok := raw.(map[string]any)
 		if !ok { return nil, fmt.Errorf("自定义 proxy-groups 项必须是对象") }
 		name, ok := group["name"].(string)
@@ -1791,26 +1805,37 @@ func mergeManagedProxyGroupValues(customValue, generatedValue any) ([]any, error
 					}
 					members := make([]any, 0, len(generatedMembers)+len(customMembers))
 					memberSeen := make(map[string]bool, len(generatedMembers)+len(customMembers))
-					for _, member := range append(append([]any(nil), generatedMembers...), customMembers...) {
+					// Generated proxy inventory is authoritative. Retain custom members
+					// only when they still resolve to a generated proxy or a declared
+					// custom group; otherwise deleted node names survive the merge and
+					// Mihomo rejects the complete Agent configuration.
+					for _, member := range generatedMembers {
+						value, ok := member.(string)
+						if !ok || strings.TrimSpace(value) == "" {
+							return nil, fmt.Errorf("生成的 PROXY 分组成员必须是非空字符串")
+						}
+						if !memberSeen[value] {
+							memberSeen[value] = true
+							members = append(members, value)
+						}
+					}
+					for _, member := range customMembers {
 						value, ok := member.(string)
 						if !ok || strings.TrimSpace(value) == "" {
 							return nil, fmt.Errorf("PROXY 分组成员必须是非空字符串")
 						}
-					if strings.EqualFold(strings.TrimSpace(value), "DIRECT") {
-
-						continue
-
+						if strings.EqualFold(strings.TrimSpace(value), "DIRECT") {
+							continue
+						}
+						if !generatedProxyNames[value] && !customGroupNames[value] {
+							continue
+						}
+						if !memberSeen[value] {
+							memberSeen[value] = true
+							members = append(members, value)
+						}
 					}
-
-					if !memberSeen[value] {
-
-						memberSeen[value] = true
-
-						members = append(members, value)
-
-					}
-				}
-				current["proxies"] = members
+					current["proxies"] = members
 				merged[i] = current
 				break
 				}
