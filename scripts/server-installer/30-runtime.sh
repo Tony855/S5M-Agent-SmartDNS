@@ -157,22 +157,38 @@ MIHOMO_SERVICE_EOF
 BUILD_DIR="$(mktemp -d "$INSTALL_TMP_DIR/build.XXXXXX")"
 cp -a "$SRC/." "$BUILD_DIR/"
 
+# 小内存主机限制 Go 并行度，避免 vet/编译并发耗尽 RAM。
+# 可通过 S5M_GO_PARALLELISM / S5M_GO_MAX_PROCS / S5M_GO_GC 显式覆盖。
+GO_BUILD_PARALLELISM="${S5M_GO_PARALLELISM:-1}"
+GO_MAX_PROCS="${S5M_GO_MAX_PROCS:-1}"
+GO_GC_PERCENT="${S5M_GO_GC:-50}"
+if [[ ! "$GO_BUILD_PARALLELISM" =~ ^[1-9][0-9]*$ || ! "$GO_MAX_PROCS" =~ ^[1-9][0-9]*$ || ! "$GO_GC_PERCENT" =~ ^[1-9][0-9]*$ ]]; then
+  echo "❌ Go 资源参数必须为正整数（S5M_GO_PARALLELISM / S5M_GO_MAX_PROCS / S5M_GO_GC）。" >&2
+  rollback_install "Go 资源参数无效"
+  exit 1
+fi
+
 # 拉依赖、完整测试并编译；任何一步失败都不触碰现有主控二进制。
 cd "$BUILD_DIR"
-if ! go mod download; then
+echo "ℹ️ [Go 1/3] 下载依赖..."
+if ! GOMAXPROCS="$GO_MAX_PROCS" GOGC="$GO_GC_PERCENT" go mod download; then
   rollback_install "Go 依赖下载失败"
   echo "❌ go mod download 失败，已尝试恢复安装前状态；备份在 $BACKUP" >&2
   exit 1
 fi
 if [[ "${SKIP_TEST:-0}" != "1" ]]; then
-  if ! go test ./...; then
+  echo "ℹ️ [Go 2/3] 运行完整测试（含 go vet，包并行度=$GO_BUILD_PARALLELISM，GOMAXPROCS=$GO_MAX_PROCS，GOGC=$GO_GC_PERCENT）..."
+  if ! GOMAXPROCS="$GO_MAX_PROCS" GOGC="$GO_GC_PERCENT" go test -p "$GO_BUILD_PARALLELISM" ./...; then
     rollback_install "Go 单元测试失败"
     echo "❌ go test 失败，已尝试恢复安装前状态；备份在 $BACKUP" >&2
-    echo "   如需跳过测试重新安装，可使用：SKIP_TEST=1 sudo -E bash scripts/install.sh" >&2
+    echo "   注意：生产安装不建议跳过测试；请先检查内存/OOM 日志。" >&2
     exit 1
   fi
+else
+  echo "⚠️ [Go 2/3] 按显式设置跳过测试（SKIP_TEST=1）。"
 fi
-if ! go build -trimpath -ldflags='-s -w' -o "$BUILD_DIR/S5M-Server.new" .; then
+echo "ℹ️ [Go 3/3] 编译 S5M-Server（包并行度=$GO_BUILD_PARALLELISM，GOMAXPROCS=$GO_MAX_PROCS，GOGC=$GO_GC_PERCENT）..."
+if ! GOMAXPROCS="$GO_MAX_PROCS" GOGC="$GO_GC_PERCENT" go build -p "$GO_BUILD_PARALLELISM" -trimpath -ldflags='-s -w' -o "$BUILD_DIR/S5M-Server.new" .; then
   rollback_install "S5M-Server 编译失败"
   echo "❌ go build 失败，已尝试恢复安装前状态；备份在 $BACKUP" >&2
   exit 1
