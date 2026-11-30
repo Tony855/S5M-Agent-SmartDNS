@@ -95,7 +95,9 @@ jobs:
           assert "MASTER_DIR" not in entry
 
           assert 'SRC="$ROOT/server"' in installer
-          assert 'go test ./...' in installer
+          assert 'go test -p "$GO_BUILD_PARALLELISM" ./...' in installer
+          assert 'GOMAXPROCS="$GO_MAX_PROCS" GOGC="$GO_GC_PERCENT"' in installer
+          assert 'go build -p "$GO_BUILD_PARALLELISM"' in installer
           assert 'go build -trimpath' in installer
           assert 'BIN="/opt/S5M-Server/S5M-Server"' in installer
           assert 'BUILD_DIR="$(mktemp -d "$INSTALL_TMP_DIR/build.' in installer
