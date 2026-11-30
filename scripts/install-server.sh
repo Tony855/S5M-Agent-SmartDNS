@@ -252,14 +252,9 @@ print(tag + "\t" + matches[0][0] + "\t" + matches[0][1])
     echo "❌ Mihomo Release 元数据解析失败，拒绝继续安装。" >&2
     return 1
   fi
-  # Split the three fields explicitly; do not depend on read/IFS assignment under nounset.
-  release_tag="${release_info%%$'\t'*}"
-  release_fields_rest="${release_info#*$'\t'}"
-  asset_url="${release_fields_rest%%$'\t'*}"
-  asset_sha256="${release_fields_rest#*$'\t'}"
-  release_tag="${release_tag:-}"
-  asset_url="${asset_url:-}"
-  asset_sha256="${asset_sha256:-}"
+  # Split fields explicitly so malformed metadata cannot leave variables unset.
+  release_tag="${release_info%%
+
   if [[ -z "$release_tag" || -z "$asset_url" || ! "$asset_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
     echo "❌ 最新稳定版中未找到名称与发行标签严格匹配的 Linux $arch 二进制包。" >&2
     echo "   请检查 GitHub Releases 资产命名；为避免下载错误架构或变体，安装器不会猜测资产。" >&2
@@ -2438,7 +2433,6 @@ echo "✅ S5M-Server 安装成功"
 echo "   服务: $UNIT（端口 $PORT）"
 echo "   健康: $(cat "$INSTALL_TMP_DIR/server-health.json")"
 if [[ -n "$S5M_DOMAIN" ]]; then echo "   HTTPS: https://$S5M_DOMAIN"; else echo "   HTTPS: 未配置（设置 S5M_DOMAIN 与 S5M_EMAIL 可启用 Let's Encrypt）"; fi\t'}"
-  # Keep every variable defined even if malformed metadata omitted a delimiter.
   release_tag="${release_tag:-}"
   asset_url="${asset_url:-}"
   asset_sha256="${asset_sha256:-}"
