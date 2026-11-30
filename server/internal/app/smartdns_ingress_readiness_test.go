@@ -340,3 +340,25 @@ func TestSmartDNSAgentIngressMappingsFromRuntimePreservesExactAssignments(t *tes
 		t.Fatalf("runtime mapping was not preserved in the Agent contract: %#v", got)
 	}
 }
+
+
+func TestValidateSmartDNSIngressReadinessRejectsDuplicatePersistedStatusMembers(t *testing.T) {
+	now := time.Unix(1794560000, 0)
+	routing := SmartDNSRoutingConfig{Mode: SmartDNSProxyModePerClient, Clients: []SmartDNSClientRoute{
+		{ClientCIDR: "192.168.50.0/24", ProxyName: "proxy-a"},
+	}}
+	settings := readySmartDNSIngressSettings(now, "192.168.50.0/24")
+	const member = `"dns_ingress_source_ip_preserved":true`
+	if !strings.Contains(settings["agent_status_node-a"], member) {
+		t.Fatal("valid readiness fixture is missing the source-preservation member")
+	}
+	settings["agent_status_node-a"] = strings.Replace(
+		settings["agent_status_node-a"],
+		member,
+		member+`, "dns_ingress_source_ip_preserved":false`,
+		1,
+	)
+	if err := validateSmartDNSIngressReadiness(settings, "node-a", routing, now); err == nil || !strings.Contains(err.Error(), "重复") {
+		t.Fatalf("duplicate persisted readiness member must fail closed, got %v", err)
+	}
+}
