@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # 首次配置 HTTPS：写 nginx 站点 + certbot 签发
 if [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 0 ]]; then
 
