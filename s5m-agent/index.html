@@ -93,7 +93,7 @@
           (type === 'whatsapp' && ['wa.me', 'api.whatsapp.com'].includes(host)) ||
           (['website', 'docs'].includes(type) && !!host)
         );
-        if (!allowed || !parsed.pathname || parsed.pathname === '/') continue;
+        if (!allowed || ((type === 'telegram' || type === 'whatsapp') && (!parsed.pathname || parsed.pathname === '/'))) continue;
         const link = document.createElement('a');
         link.className = 'support-link';
         link.href = parsed.href;
