@@ -192,7 +192,9 @@ docker compose up -d --force-recreate
 
 ```bash
 sudo install -d -m 0700 /etc/s5m-agent
-sudo sh -c 'printf "%s\\n" '\''S5M_SUPPORT_LINKS=[{"id":"telegram-main","type":"telegram","title":"Telegram 在线客服","description":"联系技术支持","url":"https://t.me/your_support","enabled":true}]'\'' > /etc/s5m-agent/support.env'
+sudo tee /etc/s5m-agent/support.env >/dev/null <<'EOF'
+S5M_SUPPORT_LINKS=[{"id":"telegram-main","type":"telegram","title":"Telegram 在线客服","description":"联系技术支持","url":"https://t.me/your_support","enabled":true}]
+EOF
 sudo chmod 0600 /etc/s5m-agent/support.env
 ```
 
