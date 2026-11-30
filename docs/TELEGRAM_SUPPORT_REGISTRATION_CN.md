@@ -1,25 +1,76 @@
-# 注册页面 Telegram 客服入口配置
+# Agent 注册页面：多入口客服与帮助配置
 
-Agent 注册页面支持可选的 Telegram 客服入口。未配置或配置值无效时，页面不会显示该入口。
+注册页面支持多个客服和帮助入口。入口由 Agent 容器环境变量统一配置；没有配置、JSON 无效或所有入口均不可用时，页面自动隐藏整个帮助区域。
 
-## 配置
+## 配置环境变量
 
-在 Agent 容器环境中设置：
+设置 `S5M_SUPPORT_LINKS` 为 JSON 数组，例如：
 
-```env
-S5M_TELEGRAM_SUPPORT_URL=https://t.me/your_support_username
+```json
+[
+  {
+    "id": "telegram-support",
+    "type": "telegram",
+    "title": "Telegram 客服",
+    "description": "技术问题与设备注册咨询",
+    "url": "https://t.me/your_support_username",
+    "enabled": true
+  },
+  {
+    "id": "whatsapp-support",
+    "type": "whatsapp",
+    "title": "WhatsApp 客服",
+    "description": "人工客服",
+    "url": "https://wa.me/85512345678",
+    "enabled": true
+  },
+  {
+    "id": "help-center",
+    "type": "docs",
+    "title": "使用帮助",
+    "description": "安装教程和常见问题",
+    "url": "https://docs.example.com/agent",
+    "enabled": false
+  }
+]
 ```
 
-仅接受 HTTPS 的官方 `t.me` 或 `telegram.me` 域名，并要求路径非空；不接受 HTTP、其他域名、用户信息、查询参数或 URL 片段。
+### 字段说明
 
-修改容器环境变量后，需要按部署方式重建/重启 Agent 容器使配置生效。无需修改注册页面，也无需重新构建前端资源。
+- `id`：唯一标识，只允许英文字母、数字、连字符和下划线，最多 40 字符。
+- `type`：`telegram`、`whatsapp`、`website` 或 `docs`。
+- `title`：入口名称，最多 32 字符。
+- `description`：可选说明，最多 80 字符。
+- `url`：目标链接，最长 2048 字符。
+- `enabled`：是否显示该入口；必须为 `true` 才显示。
+
+最多配置 12 个入口，按 JSON 数组顺序显示。重复 ID、无效链接和未启用的项目会被跳过；JSON 格式错误或总长度超过 32 KiB 时不显示任何入口。
+
+## 链接安全规则
+
+- Telegram：仅允许 HTTPS 的 `t.me` 或 `telegram.me`，且必须有路径。
+- WhatsApp：仅允许 HTTPS 的 `wa.me` 或 `api.whatsapp.com`，且必须有路径。
+- Website / Docs：允许 HTTPS 网站地址。
+- 所有类型均拒绝 URL 用户凭据和非 HTTPS 协议。
+- 页面通过 DOM `textContent` 创建标题与说明，不把配置内容作为 HTML 执行；链接在新标签页打开并设置 `noopener noreferrer`。
 
 ## API
 
-`GET /api/telegram-support` 返回：
+`GET /api/support-links` 返回：
 
 ```json
-{"url":""}
+{
+  "links": [
+    {
+      "id": "telegram-support",
+      "type": "telegram",
+      "title": "Telegram 客服",
+      "description": "技术问题与设备注册咨询",
+      "url": "https://t.me/your_support_username",
+      "enabled": true
+    }
+  ]
+}
 ```
 
-未配置时 `url` 为空。配置有效时返回经过校验的 Telegram HTTPS 链接。接口设置 `Cache-Control: no-store`，避免客服入口配置被缓存。
+未配置时返回空数组。接口设置 `Cache-Control: no-store`。修改容器环境变量后，按当前部署方式重启或重建 Agent 容器即可生效，不需要修改注册页面代码。
