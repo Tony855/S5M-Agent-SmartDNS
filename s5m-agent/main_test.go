@@ -2882,3 +2882,5 @@ func (r *errorAfterReader) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
+
+func (r *errorAfterReader) Close() error { return nil }
