@@ -756,14 +756,26 @@ NGINXEOF
     rollback_install "HTTPS 证书登记校验失败"
     exit 1
   fi
-  if ! curl -fsS --max-time 10 "https://$S5M_DOMAIN/api/v1/health" >"$INSTALL_TMP_DIR/server-https-health.json" || ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" else 1)' "$INSTALL_TMP_DIR/server-https-health.json" 2>/dev/null; then
+  HTTPS_HEALTH_OK=0
+  if curl -fsS --max-time 10 "https://$S5M_DOMAIN/api/v1/health" >"$INSTALL_TMP_DIR/server-https-health.json"; then
+    if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" else 1)' "$INSTALL_TMP_DIR/server-https-health.json" 2>/dev/null; then
+      HTTPS_HEALTH_OK=1
+    fi
+  fi
+  if [[ "$HTTPS_HEALTH_OK" -ne 1 ]]; then
     rollback_install "HTTPS 端点健康检查失败"
     exit 1
   fi
   echo "🔐 HTTPS 证书已签发并配置自动续期： https://$S5M_DOMAIN"
 elif [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 1 ]]; then
   # 已有 HTTPS：只做健康检查，不改配置
-  if ! curl -fsS --max-time 10 "https://$S5M_DOMAIN/api/v1/health" >"$INSTALL_TMP_DIR/server-https-health.json" || ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" else 1)' "$INSTALL_TMP_DIR/server-https-health.json" 2>/dev/null; then
+  HTTPS_HEALTH_OK=0
+  if curl -fsS --max-time 10 "https://$S5M_DOMAIN/api/v1/health" >"$INSTALL_TMP_DIR/server-https-health.json"; then
+    if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" else 1)' "$INSTALL_TMP_DIR/server-https-health.json" 2>/dev/null; then
+      HTTPS_HEALTH_OK=1
+    fi
+  fi
+  if [[ "$HTTPS_HEALTH_OK" -ne 1 ]]; then
     echo "❌ 检测到现有 HTTPS 配置，但 HTTPS 健康检查失败；正在回滚本次主控升级。请检查 Nginx/证书/服务状态。" >&2
     rollback_install "现有 HTTPS 端点健康检查失败"
     exit 1
