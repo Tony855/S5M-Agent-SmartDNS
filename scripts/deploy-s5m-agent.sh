@@ -450,7 +450,7 @@ do_pull_no_smartdns() {
   ENABLE_PER_CLIENT_INGRESS_IPV6="0"
   log "已切换当前部署镜像为：${IMAGE}；无 SmartDNS 镜像自动关闭 per-client DNS ingress"
   save_config
-  warn "当前运行中的容器不会被更改；如需使用无 SmartDNS 镜像，请执行“2) 重新部署”"
+  warn "当前运行中的容器不会被更改；如需使用无 SmartDNS 镜像，请执行“1) 重新部署”"
   warn "重新部署会保留 ${DATA_DIR} 中的数据"
 }
 
