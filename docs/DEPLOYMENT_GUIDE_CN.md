@@ -188,6 +188,22 @@ docker compose up -d --force-recreate
 
 也可以将同一行 `S5M_SUPPORT_LINKS='[...]'` 放入 `s5m-agent/.env`，再执行 `docker compose up -d --force-recreate`。
 
+如果通过仓库的 `scripts/deploy-agent.sh` 一键部署，可使用它已经支持的 `EXTRA_ENV_FILE`，不用修改部署脚本：
+
+```bash
+sudo install -d -m 0700 /etc/s5m-agent
+sudo sh -c 'printf "%s\\n" '\''S5M_SUPPORT_LINKS=[{"id":"telegram-main","type":"telegram","title":"Telegram 在线客服","description":"联系技术支持","url":"https://t.me/your_support","enabled":true}]'\'' > /etc/s5m-agent/support.env'
+sudo chmod 0600 /etc/s5m-agent/support.env
+```
+
+然后编辑部署配置 `/etc/default/s5m-agent-smartdns`，设置：
+
+```bash
+EXTRA_ENV_FILE="/etc/s5m-agent/support.env"
+```
+
+再次运行 `scripts/deploy-agent.sh` 重建容器后生效。该 env 文件由部署脚本以 `--env-file` 传给 Docker，并限制为 root 可读写。
+
 配置修改后需要重建容器使新环境变量生效；不需要改页面源码，也不需要重新构建镜像。客服链接是公开信息，不要把 Bot Token、密码或其他凭据放进该配置。服务端会再次校验类型、协议和域名；页面使用文本节点渲染标题/说明，并以新标签页打开链接。
 
 
