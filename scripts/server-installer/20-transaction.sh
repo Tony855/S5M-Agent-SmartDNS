@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # 先只创建缺失目录；快照完成并启用回滚后，再调整现有数据目录权限。
 if ! getent passwd s5m-server >/dev/null; then useradd --system --home-dir "$DB_DIR" --shell /usr/sbin/nologin s5m-server; fi
 mkdir -p "$DB_DIR/backups"
