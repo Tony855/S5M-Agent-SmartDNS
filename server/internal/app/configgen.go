@@ -1741,11 +1741,26 @@ func mergeManagedProxyGroupValues(customValue, generatedValue any) ([]any, error
 	}
 	merged := make([]any, 0, len(custom)+len(generated))
 	seen := make(map[string]bool, len(custom)+len(generated))
+	customGroupNames := make(map[string]bool, len(custom))
+	for _, raw := range custom {
+		if group, ok := raw.(map[string]any); ok {
+			if name, ok := group["name"].(string); ok {
+				customGroupNames[strings.TrimSpace(name)] = true
+			}
+		}
+	}
+	generatedProxyNames := make(map[string]bool)
 	generatedHasProxyGroup := false
 	for _, raw := range generated {
-		if group, ok := raw.(map[string]any); ok && group["name"] == "PROXY" {
-			generatedHasProxyGroup = true
-			break
+		group, ok := raw.(map[string]any)
+		if !ok { continue }
+		if group["name"] == "PROXY" { generatedHasProxyGroup = true }
+		if members, ok := group["proxies"].([]any); ok {
+			for _, member := range members {
+				if name, ok := member.(string); ok && strings.TrimSpace(name) != "" {
+					generatedProxyNames[name] = true
+				}
+			}
 		}
 	}
 	for _, raw := range custom {
@@ -1791,26 +1806,37 @@ func mergeManagedProxyGroupValues(customValue, generatedValue any) ([]any, error
 					}
 					members := make([]any, 0, len(generatedMembers)+len(customMembers))
 					memberSeen := make(map[string]bool, len(generatedMembers)+len(customMembers))
-					for _, member := range append(append([]any(nil), generatedMembers...), customMembers...) {
+					// Generated proxy inventory is authoritative. Retain custom members
+					// only when they still resolve to a generated proxy or a declared
+					// custom group; otherwise deleted node names survive the merge and
+					// Mihomo rejects the complete Agent configuration.
+					for _, member := range generatedMembers {
+						value, ok := member.(string)
+						if !ok || strings.TrimSpace(value) == "" {
+							return nil, fmt.Errorf("生成的 PROXY 分组成员必须是非空字符串")
+						}
+						if !memberSeen[value] {
+							memberSeen[value] = true
+							members = append(members, value)
+						}
+					}
+					for _, member := range customMembers {
 						value, ok := member.(string)
 						if !ok || strings.TrimSpace(value) == "" {
 							return nil, fmt.Errorf("PROXY 分组成员必须是非空字符串")
 						}
-					if strings.EqualFold(strings.TrimSpace(value), "DIRECT") {
-
-						continue
-
+						if strings.EqualFold(strings.TrimSpace(value), "DIRECT") {
+							continue
+						}
+						if !generatedProxyNames[value] && !customGroupNames[value] {
+							continue
+						}
+						if !memberSeen[value] {
+							memberSeen[value] = true
+							members = append(members, value)
+						}
 					}
-
-					if !memberSeen[value] {
-
-						memberSeen[value] = true
-
-						members = append(members, value)
-
-					}
-				}
-				current["proxies"] = members
+					current["proxies"] = members
 				merged[i] = current
 				break
 				}
@@ -1838,6 +1864,78 @@ func mergeManagedProxyGroupValues(customValue, generatedValue any) ([]any, error
 		merged = append(merged, raw)
 	}
 	return merged, nil
+}
+
+// pruneDanglingProxyReferences removes references to nodes that are no longer
+// present in the generated database inventory. Unknown group members are
+// removed, empty static groups become REJECT-only, and rule targets fail closed.
+func pruneDanglingProxyReferences(proxiesValue, groupsValue, rulesValue any) ([]any, []any, error) {
+	proxies, ok := proxiesValue.([]any)
+	if !ok && proxiesValue != nil { return nil, nil, fmt.Errorf("生成的 proxies 必须是数组") }
+	groups, ok := groupsValue.([]any)
+	if !ok && groupsValue != nil { return nil, nil, fmt.Errorf("合并后的 proxy-groups 必须是数组") }
+	rules, ok := rulesValue.([]any)
+	if !ok && rulesValue != nil { return nil, nil, fmt.Errorf("合并后的 rules 必须是数组") }
+	valid := map[string]bool{
+		"DIRECT": true, "REJECT": true, "REJECT-DROP": true,
+		"PASS": true, "COMPATIBLE": true, "GLOBAL": true,
+	}
+	for _, raw := range proxies {
+		proxy, ok := raw.(map[string]any)
+		if !ok { return nil, nil, fmt.Errorf("生成的 proxy 项必须是对象") }
+		name, ok := proxy["name"].(string)
+		if !ok || strings.TrimSpace(name) == "" { return nil, nil, fmt.Errorf("生成的 proxy 名称无效") }
+		valid[name] = true
+	}
+	for _, raw := range groups {
+		group, ok := raw.(map[string]any)
+		if !ok { return nil, nil, fmt.Errorf("合并后的 proxy-group 项必须是对象") }
+		name, ok := group["name"].(string)
+		if !ok || strings.TrimSpace(name) == "" { return nil, nil, fmt.Errorf("合并后的 proxy-group 名称无效") }
+		valid[name] = true
+	}
+	for _, raw := range groups {
+		group := raw.(map[string]any)
+		membersValue, exists := group["proxies"]
+		if !exists { continue }
+		members, ok := membersValue.([]any)
+		if !ok { return nil, nil, fmt.Errorf("proxy-group %q 的 proxies 必须是数组", group["name"]) }
+		kept := make([]any, 0, len(members))
+		seen := make(map[string]bool, len(members))
+		for _, member := range members {
+			name, ok := member.(string)
+			if !ok || strings.TrimSpace(name) == "" { return nil, nil, fmt.Errorf("proxy-group %q 包含无效成员", group["name"]) }
+			name = strings.TrimSpace(name)
+			if valid[name] && !seen[name] {
+				seen[name] = true
+				kept = append(kept, name)
+			}
+		}
+		if len(kept) == 0 {
+			// Provider-backed and include-all groups can obtain members dynamically.
+			dynamic := false
+			if use, ok := group["use"].([]any); ok && len(use) > 0 { dynamic = true }
+			for _, key := range []string{"include-all", "include-all-proxies", "include-all-proxy-providers"} {
+				if enabled, ok := group[key].(bool); ok && enabled { dynamic = true }
+			}
+			if !dynamic { kept = []any{"REJECT"} }
+		}
+		group["proxies"] = kept
+	}
+	for i, raw := range rules {
+		rule, ok := raw.(string)
+		if !ok || strings.TrimSpace(rule) == "" { return nil, nil, fmt.Errorf("合并后的规则必须是非空字符串") }
+		parts := strings.Split(rule, ",")
+		targetIndex := 2
+		if len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") { targetIndex = 1 }
+		if len(parts) <= targetIndex { continue }
+		target := strings.TrimSpace(parts[targetIndex])
+		if !valid[target] {
+			parts[targetIndex] = "REJECT"
+			rules[i] = strings.Join(parts, ",")
+		}
+	}
+	return groups, rules, nil
 }
 
 func mergeManagedProxySections(customYAML, generatedYAML string) (string, error) {
@@ -1919,6 +2017,11 @@ func mergeManagedProxySections(customYAML, generatedYAML string) (string, error)
 			}
 		}
 	}
+	mergedGroups, mergedRules, err = pruneDanglingProxyReferences(customDoc["proxies"], mergedGroups, mergedRules)
+	if err != nil {
+		return "", fmt.Errorf("清理失效代理引用失败: %w", err)
+	}
+	if len(mergedGroups) > 0 { customDoc["proxy-groups"] = mergedGroups }
 	customDoc["rules"] = mergedRules
 	merged, err := yaml.Marshal(customDoc)
 	if err != nil {

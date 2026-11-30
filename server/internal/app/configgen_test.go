@@ -2163,7 +2163,6 @@ proxy-groups:
     proxies:
       - Mihomo-IPv6-24587
       - Mihomo-IPv6-24588
-      - DIRECT
 rules:
   - DOMAIN-SUFFIX,example.com,PROXY
   - MATCH,REJECT
@@ -2752,5 +2751,80 @@ func TestBuildConfigForMachineSmartDNSStateOverride(t *testing.T) {
 	if err != nil { t.Fatalf("build disabled target config: %v", err) }
 	if strings.Contains(got, "PROCESS-NAME,smartdns,"+SmartDNSGroupName) {
 		t.Fatalf("disable target config must not route SmartDNS process through proxy group:\\n%s", got)
+	}
+}
+
+func TestMergeManagedProxyGroupValuesPrunesDeletedProxyFromExistingPROXYGroup(t *testing.T) {
+	custom := []any{
+		map[string]any{
+			"name": "PROXY", "type": "select",
+			"proxies": []any{"deleted-node", "current-node", "CUSTOM-CHAIN", "DIRECT"},
+			"disable-udp": true,
+		},
+		map[string]any{
+			"name": "CUSTOM-CHAIN", "type": "select",
+			"proxies": []any{"PROXY"},
+		},
+	}
+	generated := []any{
+		map[string]any{
+			"name": "PROXY", "type": "select",
+			"proxies": []any{"current-node", "new-node"},
+		},
+	}
+	got, err := mergeManagedProxyGroupValues(custom, generated)
+	if err != nil { t.Fatalf("mergeManagedProxyGroupValues: %v", err) }
+	if len(got) != 2 { t.Fatalf("groups = %#v, want PROXY and CUSTOM-CHAIN", got) }
+	proxyGroup := got[0].(map[string]any)
+	members, ok := proxyGroup["proxies"].([]any)
+	if !ok { t.Fatalf("PROXY members = %#v", proxyGroup["proxies"]) }
+	want := []any{"current-node", "new-node", "CUSTOM-CHAIN"}
+	if len(members) != len(want) {
+		t.Fatalf("PROXY members = %#v, want %#v", members, want)
+	}
+	for i := range want {
+		if members[i] != want[i] {
+			t.Fatalf("PROXY members = %#v, want %#v", members, want)
+		}
+	}
+	if proxyGroup["disable-udp"] != true {
+		t.Fatalf("custom PROXY options should be preserved: %#v", proxyGroup)
+	}
+}
+
+
+
+func TestPruneDanglingProxyReferencesCleansNestedGroupsAndRules(t *testing.T) {
+	proxies := []any{
+		map[string]any{"name": "current-node"},
+	}
+	groups := []any{
+		map[string]any{"name": "PROXY", "proxies": []any{"current-node", "deleted-node"}},
+		map[string]any{"name": "CUSTOM-CHAIN", "proxies": []any{"deleted-node", "PROXY", "DIRECT"}},
+		map[string]any{"name": "EMPTY-CHAIN", "proxies": []any{"deleted-node"}},
+		map[string]any{"name": "PROVIDER-CHAIN", "proxies": []any{}, "use": []any{"remote-provider"}},
+	}
+	rules := []any{
+		"DOMAIN-SUFFIX,current.example,current-node",
+		"DOMAIN-SUFFIX,deleted.example,deleted-node",
+		"DOMAIN-SUFFIX,chain.example,CUSTOM-CHAIN",
+		"MATCH,PROXY",
+	}
+	gotGroups, gotRules, err := pruneDanglingProxyReferences(proxies, groups, rules)
+	if err != nil { t.Fatalf("pruneDanglingProxyReferences: %v", err) }
+	members := gotGroups[1].(map[string]any)["proxies"].([]any)
+	if len(members) != 2 || members[0] != "PROXY" || members[1] != "DIRECT" {
+		t.Fatalf("nested group retained invalid members: %#v", members)
+	}
+	emptyMembers := gotGroups[2].(map[string]any)["proxies"].([]any)
+	if len(emptyMembers) != 1 || emptyMembers[0] != "REJECT" {
+		t.Fatalf("empty static group must fail closed: %#v", emptyMembers)
+	}
+	providerMembers := gotGroups[3].(map[string]any)["proxies"].([]any)
+	if len(providerMembers) != 0 {
+		t.Fatalf("provider-backed group should retain dynamic membership: %#v", providerMembers)
+	}
+	if gotRules[0] != "DOMAIN-SUFFIX,current.example,current-node" || gotRules[1] != "DOMAIN-SUFFIX,deleted.example,REJECT" || gotRules[2] != "DOMAIN-SUFFIX,chain.example,CUSTOM-CHAIN" || gotRules[3] != "MATCH,PROXY" {
+		t.Fatalf("rule targets were not safely pruned: %#v", gotRules)
 	}
 }
