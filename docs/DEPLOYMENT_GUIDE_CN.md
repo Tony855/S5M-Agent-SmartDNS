@@ -178,12 +178,15 @@ Agent 注册页面支持最多 12 个客服/帮助入口。通过容器环境变
 -e 'S5M_SUPPORT_LINKS=[{"id":"telegram-main","type":"telegram","title":"Telegram 在线客服","description":"联系技术支持","url":"https://t.me/your_support","enabled":true}]' \\
 ```
 
-使用仓库 Compose 时，在 `s5m-agent/docker-compose.yml` 对应服务的 `environment:` 下增加：
+使用仓库 Compose 时，文件已预留 `S5M_SUPPORT_LINKS` 环境变量。可在启动 Compose 的 Shell 中导出，或写入 `s5m-agent/.env`（一行 JSON，不要提交真实客服账号到公开仓库）：
 
-```yaml
-S5M_SUPPORT_LINKS: >-
-  [{"id":"telegram-main","type":"telegram","title":"Telegram 在线客服","description":"联系技术支持","url":"https://t.me/your_support","enabled":true}]
+```bash
+export S5M_SUPPORT_LINKS='[{"id":"telegram-main","type":"telegram","title":"Telegram 在线客服","description":"联系技术支持","url":"https://t.me/your_support","enabled":true}]'
+cd s5m-agent
+docker compose up -d --force-recreate
 ```
+
+也可以将同一行 `S5M_SUPPORT_LINKS='[...]'` 放入 `s5m-agent/.env`，再执行 `docker compose up -d --force-recreate`。
 
 配置修改后需要重建容器使新环境变量生效；不需要改页面源码，也不需要重新构建镜像。客服链接是公开信息，不要把 Bot Token、密码或其他凭据放进该配置。服务端会再次校验类型、协议和域名；页面使用文本节点渲染标题/说明，并以新标签页打开链接。
 
