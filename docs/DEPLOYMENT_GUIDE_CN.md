@@ -172,12 +172,11 @@ Agent 注册页面支持最多 12 个客服/帮助入口。通过容器环境变
 ]
 ```
 
-使用 `docker run` 时，在启动参数中添加（JSON 必须作为一个完整的 shell 参数传入）：
+使用 `docker run` 时，在现有启动命令中追加以下参数（JSON 必须作为一个完整的 shell 参数传入）：
 
 ```bash
--e 'S5M_SUPPORT_LINKS=[{"id":"telegram-main","type":"telegram","title":"Telegram 在线客服","description":"联系技术支持","url":"https://t.me/your_support","enabled":true}]' \\
+-e 'S5M_SUPPORT_LINKS=[{"id":"telegram-main","type":"telegram","title":"Telegram 在线客服","description":"联系技术支持","url":"https://t.me/your_support","enabled":true}]'
 ```
-
 使用仓库 Compose 时，文件已预留 `S5M_SUPPORT_LINKS` 环境变量。可在启动 Compose 的 Shell 中导出，或写入 `s5m-agent/.env`（一行 JSON，不要提交真实客服账号到公开仓库）：
 
 ```bash
