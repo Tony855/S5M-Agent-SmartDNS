@@ -31,6 +31,11 @@ assert.match(source, /if \(eventAtMs < previousAtMs[\s\S]*previous\.lastCommandS
   'older command events and duplicate queued events must not downgrade a terminal command result');
 assert.match(source, /lastCommandAtMs: eventAtMs/,
   'dashboard retains millisecond server event ordering metadata');
+const websocketSource = fs.readFileSync('server/internal/app/agent_websocket.go', 'utf8');
+assert.match(websocketSource, /"command_id": commandID, "command_type": "read_smartdns_config"/,
+  'SmartDNS read queue events must carry the command ID');
+assert.equal((websocketSource.match(/"at_ms": now\.UnixMilli\(\)/g) || []).length >= 3, true,
+  'queued and completed command events must include millisecond server timestamps');
 
 
 const staleAgentStart = source.indexOf('if (item.online && (age < 0 || age >= 90)) {');
