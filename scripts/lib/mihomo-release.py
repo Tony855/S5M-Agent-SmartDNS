@@ -103,7 +103,8 @@ def download_verified(asset: tuple[str, str, str], output: Path) -> str:
                 headers={"User-Agent": "S5M-Server-Installer", "Accept": "application/octet-stream"},
             )
             with urllib.request.urlopen(request, timeout=180) as response:
-                content_length = response.headers.get("Content-Length") if response.headers else None
+                response_headers = getattr(response, "headers", None)
+                content_length = response_headers.get("Content-Length") if response_headers else None
                 if content_length is not None:
                     try:
                         declared_length = int(content_length)
