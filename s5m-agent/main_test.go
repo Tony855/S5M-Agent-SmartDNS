@@ -1595,6 +1595,7 @@ func TestReportHeartbeatWebSocketSuccess(t *testing.T) {
 		"mihomo_version": "test-version",
 		"smartdns_image_included": true,
 		"smartdns_available": true,
+		"smartdns_running": true,
 		"smartdns_dns_healthy": true,
 		"smartdns_version": "SmartDNS 1.2026.01",
 		"smartdns_config_sha256": "abc123",
