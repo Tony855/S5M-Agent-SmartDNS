@@ -71,7 +71,7 @@ if [[ ! -e "$CONFIG_FILE" ]]; then
   install -d -m 0755 "$(dirname "$CONFIG_FILE")"
   cat >"$CONFIG_FILE" <<'CONFIG'
 # S5M-Agent-SmartDNS 一键部署配置
-IMAGE="ghcr.io/tony855/s5m-agent-smartdns:dev"
+IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"
 CONTAINER_NAME="s5m-agent"
 S5M_HOSTNAME=""
 BIND_IP="0.0.0.0"
@@ -100,8 +100,47 @@ chmod 600 "$CONFIG_FILE"
 
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
+# shellcheck disable=SC1091
+# Shared OCI identity checks for both supported Agent deployment entry points.
+# This intentionally accepts only the two canonical GHCR packages from this repo.
+S5M_OFFICIAL_IMAGE_SOURCE="https://github.com/Tony855/S5M-Agent-SmartDNS"
 
-IMAGE="${IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:dev}"
+s5m_validate_image_identity() {
+  local image_ref="${1:-}" variant="${2:-any}" metadata source revision repository
+  case "$image_ref" in
+    ghcr.io/tony855/s5m-agent-smartdns:*) repository="smartdns" ;;
+    ghcr.io/tony855/s5m-agent-no-smartdns:*) repository="no-smartdns" ;;
+    *)
+      printf '[S5M-Agent][ERROR] 拒绝非官方镜像仓库：%s\n' "$image_ref" >&2
+      return 1
+      ;;
+  esac
+  if [[ "$image_ref" == *"@"* || ! "$image_ref" =~ ^ghcr\.io/tony855/s5m-agent-(smartdns|no-smartdns):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+    printf '[S5M-Agent][ERROR] 镜像引用格式不合法：%s\n' "$image_ref" >&2
+    return 1
+  fi
+  if [[ "$variant" != "any" && "$repository" != "$variant" ]]; then
+    printf '[S5M-Agent][ERROR] 镜像类型不匹配：要求 %s，实际 %s\n' "$variant" "$repository" >&2
+    return 1
+  fi
+  metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image_ref" 2>/dev/null)" || {
+    printf '[S5M-Agent][ERROR] 无法读取镜像 OCI 身份标签：%s\n' "$image_ref" >&2
+    return 1
+  }
+  source="${metadata%%|*}"
+  revision="${metadata#*|}"
+  if [[ "$source" != "$S5M_OFFICIAL_IMAGE_SOURCE" ]]; then
+    printf '[S5M-Agent][ERROR] 镜像来源不匹配：%s（source=%s）\n' "$image_ref" "$source" >&2
+    return 1
+  fi
+  if [[ ! "$revision" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+    printf '[S5M-Agent][ERROR] 镜像 revision 缺失或格式无效：%s（revision=%s）\n' "$image_ref" "$revision" >&2
+    return 1
+  fi
+  printf '[S5M-Agent] 镜像身份验证通过：%s（%s）\n' "$image_ref" "$revision"
+}
+
+IMAGE="${IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:latest}"
 CONTAINER_NAME="${CONTAINER_NAME:-s5m-agent}"
 S5M_HOSTNAME="${S5M_HOSTNAME:-$(hostname)}"
 BIND_IP="${BIND_IP:-0.0.0.0}"
@@ -141,6 +180,9 @@ fi
 [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "0" || "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]] || die "ENABLE_PER_CLIENT_INGRESS_IPV6 只能是 0 或 1。"
 if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" && "$ENABLE_PER_CLIENT_INGRESS" != "1" ]]; then
   die "ENABLE_PER_CLIENT_INGRESS_IPV6=1 requires ENABLE_PER_CLIENT_INGRESS=1."
+fi
+if [[ "$IMAGE" == ghcr.io/tony855/s5m-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
+  die "无 SmartDNS 镜像不支持 per-client DNS ingress。"
 fi
 if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
   ingress_help="$(docker network connect --help 2>&1)"
@@ -215,6 +257,7 @@ if [[ "$PULL_IMAGE" == "1" ]]; then
 fi
 # Resolve before stopping/renaming the existing container. The original IMAGE
 # remains in the config; only this deployment transaction uses the immutable ID.
+s5m_validate_image_identity "$IMAGE" || die "镜像来源或 revision 校验失败，未触碰现有容器。"
 IMAGE_ID="$(resolve_image_id "$IMAGE")" || die "镜像校验失败，未触碰现有容器。"
 log "已固定本次部署镜像：$IMAGE_ID"
 

@@ -84,7 +84,11 @@ case "$cmd" in
     ;;
   image)
     if [[ "${1:-}" == "inspect" ]]; then
-      printf '%s\n' "${MOCK_IMAGE_ID:-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
+      if [[ "${2:-}" == "--format" && "${3:-}" == *"org.opencontainers.image.source"* ]]; then
+        printf '%s|%s\n' 'https://github.com/Tony855/S5M-Agent-SmartDNS' '0123456789abcdef0123456789abcdef01234567'
+      else
+        printf '%s\n' "${MOCK_IMAGE_ID:-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
+      fi
     fi
     exit 0
     ;;

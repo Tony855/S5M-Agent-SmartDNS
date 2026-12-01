@@ -19,6 +19,9 @@ case "${1:-} ${2:-}" in
     ;;
   "image inspect")
     [[ "${MOCK_INSPECT_FAIL:-0}" != 1 ]] || exit 1
+    if [[ "${3:-}" == "--format" ]]; then
+      printf '%s|%s\n' 'https://github.com/Tony855/S5M-Agent-SmartDNS' '0123456789abcdef0123456789abcdef01234567'
+    fi
     exit 0
     ;;
   "ps"*) exit 0 ;;
@@ -41,8 +44,8 @@ IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
 CONF
 : > "$TMP/docker.log"
 run_menu "$TMP/success.conf"
-grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:dev' "$TMP/success.conf"
-grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:dev' "$TMP/docker.log"
+grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:latest' "$TMP/success.conf"
+grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:latest' "$TMP/docker.log"
 if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
   echo "Image selection unexpectedly changed container lifecycle" >&2
   cat "$TMP/docker.log" >&2
