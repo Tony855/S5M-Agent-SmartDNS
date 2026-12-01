@@ -253,7 +253,7 @@ rollback_install() {
   if [[ -f "$BACKUP/server-group-absent" ]] && getent group s5m-server >/dev/null; then groupdel s5m-server 2>/dev/null || true; fi
   # 提示数据库备份位置，供人工恢复
   if (( ${#ROLLBACK_ERRORS[@]} > 0 )); then
-    printf '%s\\n' "${ROLLBACK_ERRORS[@]}" > "$BACKUP/rollback-errors.txt"
+    printf '%s\n' "${ROLLBACK_ERRORS[@]}" > "$BACKUP/rollback-errors.txt"
     echo "❌ 回滚未能完整恢复，共 ${#ROLLBACK_ERRORS[@]} 个关键步骤失败；详情保存在：$BACKUP/rollback-errors.txt" >&2
   else
     : > "$BACKUP/rollback-complete"
