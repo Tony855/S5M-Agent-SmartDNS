@@ -687,3 +687,49 @@ func TestQueueAuthorizedAgentCommandCannotSurviveConcurrentBindingRevocation(t *
 		t.Fatal("pending command survived concurrent Agent revocation")
 	}
 }
+
+func TestLegacySmartDNSRoutingMigratesOncePerAuthorizedNode(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-routing-migration.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.db.Close()
+	if err := store.UpdateSettings(map[string]string{
+		"agent_token":"global-token",
+		"agent_machine_node-a":"token-a",
+		"agent_machine_node-b":"token-b",
+		"agent_machine_revoked":"global-token",
+		"smartdns_routing_config":`{"mode":"shared","strategy":"url-test"}`,
+		"smartdns_routing_config_node-b":`{"mode":"shared","strategy":"select"}`,
+	}); err != nil { t.Fatal(err) }
+	// Re-run the migration SQL as a restart would. Existing node values win and
+	// only currently dedicated-token bindings are eligible.
+	if _, err := store.db.Exec(`INSERT OR IGNORE INTO settings(key,value)
+		SELECT 'smartdns_routing_config_' || substr(machine.key,15), legacy.value
+		FROM settings AS machine
+		JOIN settings AS legacy ON legacy.key='smartdns_routing_config'
+		LEFT JOIN settings AS global_token ON global_token.key='agent_token'
+		WHERE substr(machine.key,1,14)='agent_machine_'
+			AND trim(machine.value) <> '' AND trim(machine.value) <> trim(COALESCE(global_token.value,''))
+			AND trim(legacy.value) <> ''
+			AND NOT EXISTS (SELECT 1 FROM settings WHERE key='smartdns_routing_migrated_v1')`); err != nil { t.Fatal(err) }
+	for key, want := range map[string]string{
+		"smartdns_routing_config_node-a": `{"mode":"shared","strategy":"url-test"}`,
+		"smartdns_routing_config_node-b": `{"mode":"shared","strategy":"select"}`,
+	} {
+		got, err := store.GetSetting(key)
+		if err != nil || got != want { t.Fatalf("%s = %q, err=%v; want %q", key, got, err, want) }
+	}
+	if _, err := store.GetSetting("smartdns_routing_config_revoked"); err == nil {
+		t.Fatal("global registration token must not be treated as an authorized node")
+	}
+	// Mark migration complete; adding a new node later must not inherit the legacy value.
+	if err := store.UpdateSettings(map[string]string{"smartdns_routing_migrated_v1":"true","agent_machine_node-c":"token-c"}); err != nil { t.Fatal(err) }
+	if _, err := store.db.Exec(`INSERT OR IGNORE INTO settings(key,value)
+		SELECT 'smartdns_routing_config_' || substr(machine.key,15), legacy.value
+		FROM settings AS machine JOIN settings AS legacy ON legacy.key='smartdns_routing_config'
+		WHERE substr(machine.key,1,14)='agent_machine_'
+			AND NOT EXISTS (SELECT 1 FROM settings WHERE key='smartdns_routing_migrated_v1')`); err != nil { t.Fatal(err) }
+	if _, err := store.GetSetting("smartdns_routing_config_node-c"); err == nil {
+		t.Fatal("new node must not inherit the legacy global strategy after migration")
+	}
+}
+
