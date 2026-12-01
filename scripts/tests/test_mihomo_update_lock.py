@@ -63,10 +63,6 @@ class MihomoInstallerLockTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 MODULE.open_and_lock(directory)
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_missing_legacy_lock_is_created_with_service_access(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, ".mihomo-update.lock")
@@ -95,3 +91,7 @@ if __name__ == "__main__":
                 self.assertEqual(after.st_gid, before.st_gid)
             finally:
                 os.close(fd)
+
+
+if __name__ == "__main__":
+    unittest.main()
