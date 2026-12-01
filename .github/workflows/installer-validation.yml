@@ -39,7 +39,7 @@ on:
   pull_request:
     paths:
       - "docs/DEPLOYMENT_GUIDE_CN.md"
-      -       - "scripts/tests/agent-upgrade-doc-safety.sh"
+      - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
       - "scripts/server-installer/**"
