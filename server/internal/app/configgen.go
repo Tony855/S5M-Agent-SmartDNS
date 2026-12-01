@@ -222,7 +222,8 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 	// Preserve AAAA answers and keep local/private/controller names out of fake-IP.
 	setScalar(dns, "ipv6", "true", "!!bool")
 	setScalar(dns, "fake-ip-range6", "fdfe:dcba:9876::1/64", "!!str")
-	for _, pattern := range []string{"*.lan", "*.local", "geosite:private", "+.v2net.cc"} {
+	setScalar(dns, "fake-ip-filter-mode", "blacklist", "!!str")
+	for _, pattern := range []string{"*.lan", "*.local", "geosite:private", "v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
 		found := false
 		for _, item := range filter.Content {
 			if item.Value == pattern {
