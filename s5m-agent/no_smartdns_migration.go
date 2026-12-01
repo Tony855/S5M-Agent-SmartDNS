@@ -16,6 +16,16 @@ var agentSupportsSmartDNS = "true"
 
 func smartDNSFeatureSupported() bool { return agentSupportsSmartDNS != "false" }
 
+// migrateNoSmartDNSConfigForImage is the image-aware startup entry point.
+// The migration is destructive to SmartDNS resolver references and must only
+// run in the image variant compiled without SmartDNS support.
+func migrateNoSmartDNSConfigForImage(path string) error {
+	if smartDNSFeatureSupported() {
+		return nil
+	}
+	return migrateNoSmartDNSConfig(path)
+}
+
 func normalizeNoSmartDNSYAML(data []byte) ([]byte, error) {
 	if smartDNSFeatureSupported() { return data, nil }
 	tmp, err := os.CreateTemp("", "s5m-no-smartdns-config-*.yaml")

@@ -469,3 +469,65 @@ dns:
 		t.Fatalf("proxy merge values were not preserved: %#v", proxies[0])
 	}
 }
+
+func TestNoSmartDNSMigrationEntryPointSkipsSmartDNSImage(t *testing.T) {
+	previous := agentSupportsSmartDNS
+	agentSupportsSmartDNS = "true"
+	defer func() { agentSupportsSmartDNS = previous }()
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	original := []byte(`dns:
+  enable: true
+  nameserver: [127.0.0.1:6053]
+  nameserver-policy:
+    "geosite:cn": 127.0.0.1:6054
+proxy-groups:
+  - name: SMARTDNS-PROXY
+    type: select
+    proxies: [node-a]
+rules:
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - MATCH,PROXY
+`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateNoSmartDNSConfigForImage(path); err != nil {
+		t.Fatalf("SmartDNS image must skip no-SmartDNS migration: %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(original) {
+		t.Fatalf("SmartDNS image startup must preserve the exact Mihomo config; got:\n%s", got)
+	}
+	if _, err := os.Stat(path + ".pre-no-smartdns"); !os.IsNotExist(err) {
+		t.Fatalf("SmartDNS image must not create a no-SmartDNS backup, stat err=%v", err)
+	}
+}
+
+func TestNoSmartDNSMigrationEntryPointRunsForNoSmartDNSImage(t *testing.T) {
+	previous := agentSupportsSmartDNS
+	agentSupportsSmartDNS = "false"
+	defer func() { agentSupportsSmartDNS = previous }()
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	original := []byte("dns:\n  enable: true\n  nameserver: [127.0.0.1:6053]\n")
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateNoSmartDNSConfigForImage(path); err != nil {
+		t.Fatalf("no-SmartDNS image migration failed: %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "127.0.0.1:6053") {
+		t.Fatalf("no-SmartDNS image retained a retired SmartDNS resolver: %s", got)
+	}
+	if _, err := os.Stat(path + ".pre-no-smartdns"); err != nil {
+		t.Fatalf("no-SmartDNS image must retain the original config backup: %v", err)
+	}
+}
