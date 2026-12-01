@@ -1175,6 +1175,9 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				unlockNode()
 				return
 			}
+			if a.agentTelemetrySeq == nil { a.agentTelemetrySeq = make(map[string]uint64) }
+			a.agentTelemetrySeq[machineCode]++
+			telemetryEventSeq := a.agentTelemetrySeq[machineCode]
 			// The socket was authenticated at upgrade. Its generation/session
 			// identity is the revocation fence; do not hit the credential store
 			// for every 200ms telemetry frame. Heartbeats still revalidate tokens.
@@ -1229,7 +1232,7 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			unlockNode()
-			a.publishBrowserEvent(map[string]any{"type": "agent.telemetry.updated", "machine_code": machineCode, "received_at_ms": receivedAt.UnixMilli(), "status": telemetry})
+			a.publishBrowserEvent(map[string]any{"type": "agent.telemetry.updated", "machine_code": machineCode, "event_seq": telemetryEventSeq, "received_at_ms": receivedAt.UnixMilli(), "status": telemetry})
 			_ = conn.SetReadDeadline(time.Now().Add(agentWSHeartbeatTTL))
 			continue
 		}
