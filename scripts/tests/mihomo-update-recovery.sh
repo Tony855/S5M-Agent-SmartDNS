@@ -134,7 +134,7 @@ if run_recovery; then
   exit 1
 fi
 [[ -L "$PENDING" ]]
-[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+')" == "v2.0.0" ]]
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v2.0.0" ]]
 rm -f "$PENDING"
 ln -s "$TMP/missing-marker-target" "$PENDING"
 if run_recovery; then
@@ -142,7 +142,7 @@ if run_recovery; then
   exit 1
 fi
 [[ -L "$PENDING" ]]
-[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+')" == "v2.0.0" ]]
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v2.0.0" ]]
 rm -f "$PENDING"
 
 # Cleanup also runs on normal starts when no recovery journal is present.
