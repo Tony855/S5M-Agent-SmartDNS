@@ -69,8 +69,10 @@ if systemctl is-active --quiet mihomo 2>/dev/null; then : > "$BACKUP/mihomo-acti
 if systemctl is-active --quiet "$UNIT" 2>/dev/null; then : > "$BACKUP/server-active"; else : > "$BACKUP/server-inactive"; fi
 
 # 首次配置 HTTPS 前也备份 nginx 站点文件
+ACME_WEBROOT="/var/www/s5m-server-acme"
 if [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 0 ]]; then
   : > "$BACKUP/https-service-state-snapshot"
+  if [[ -d "$ACME_WEBROOT" ]]; then : > "$BACKUP/acme-webroot-present"; else : > "$BACKUP/acme-webroot-absent"; fi
   if systemctl is-enabled --quiet nginx 2>/dev/null; then : > "$BACKUP/nginx-enabled"; else : > "$BACKUP/nginx-disabled"; fi
   if systemctl is-active --quiet nginx 2>/dev/null; then : > "$BACKUP/nginx-active"; else : > "$BACKUP/nginx-inactive"; fi
   if systemctl is-enabled --quiet certbot.timer 2>/dev/null; then : > "$BACKUP/certbot-timer-enabled"; else : > "$BACKUP/certbot-timer-disabled"; fi
@@ -204,6 +206,11 @@ rollback_install() {
       cp -a "$BACKUP/nginx-s5m-server.conf" "$NGINX_SITE" || _record_rollback_error "恢复 S5M Nginx 站点配置"
     elif [[ -f "$BACKUP/nginx-site-absent" ]]; then
       rm -f "$NGINX_SITE"
+    fi
+    if [[ -f "$BACKUP/acme-webroot-absent" ]]; then
+      rmdir "$ACME_WEBROOT/.well-known/acme-challenge" 2>/dev/null || true
+      rmdir "$ACME_WEBROOT/.well-known" 2>/dev/null || true
+      rmdir "$ACME_WEBROOT" 2>/dev/null || true
     fi
     if [[ -e "$BACKUP/nginx-s5m-server.enabled" || -L "$BACKUP/nginx-s5m-server.enabled" ]]; then
       rm -f "$NGINX_ENABLED"
