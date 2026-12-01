@@ -10,8 +10,8 @@ CONFIG_FILE="${CONFIG_FILE:-/root/.s5m-agent.conf}"
 
 # ================= 默认配置 =================
 CONTAINER_NAME="s5m-agent"
-IMAGE="ghcr.io/tony855/s5m-agent-smartdns:dev"
-NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:dev"
+IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"
+NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"
 DATA_DIR="/opt/s5m-agent/data"
 TZ_VAL="Asia/Shanghai"
 RESTART_POLICY="unless-stopped"
@@ -47,6 +47,10 @@ if [[ -f "${CONFIG_FILE}" ]]; then
   # shellcheck disable=SC1090
   source "${CONFIG_FILE}"
 fi
+
+# Enforce canonical GHCR package and OCI source/revision before deployment.
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/image-identity.sh"
 
 # 自动部署行为（仅 deploy 模式生效）
 FULL_RESET="${FULL_RESET:-false}"
@@ -451,6 +455,7 @@ verify_container() {
 do_pull() {
   log "拉取镜像 ${IMAGE}"
   docker pull "${IMAGE}"
+  s5m_validate_image_identity "${IMAGE}" || return 1
   docker image inspect "${IMAGE}" \
     --format '  当前镜像: {{.Id}}  {{index .RepoDigests 0}}' 2>/dev/null || true
 }
@@ -463,8 +468,8 @@ do_pull_no_smartdns() {
     return 1
   fi
 
-  if ! docker image inspect "${NO_SMARTDNS_IMAGE}" >/dev/null 2>&1; then
-    err "镜像拉取后本地检查失败"
+  if ! s5m_validate_image_identity "${NO_SMARTDNS_IMAGE}" no-smartdns; then
+    err "无 SmartDNS 镜像身份校验失败，当前镜像选择保持不变"
     return 1
   fi
 
@@ -551,6 +556,10 @@ do_recreate() {
   log "拉取镜像 ${IMAGE}"
   if ! docker pull "${IMAGE}"; then
     err "拉取镜像失败，现有容器保持不变"
+    return 1
+  fi
+  if ! s5m_validate_image_identity "${IMAGE}"; then
+    err "镜像来源或 revision 校验失败，现有容器和数据保持不变"
     return 1
   fi
   # Resolve and validate the candidate before stopping, renaming or removing
