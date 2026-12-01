@@ -82,7 +82,9 @@ ROLLBACK_DONE=0
 rollback_install() {
   [[ "$ROLLBACK_DONE" -eq 1 ]] && return 0
   ROLLBACK_DONE=1
-  trap - ERR
+  trap - ERR INT TERM HUP
+  # A failed restore command must not abort the remaining best-effort recovery.
+  set +e
   local reason="${1:-unknown failure}"
   echo "❌ 安装失败：${reason}，正在恢复安装前的文件和服务配置..." >&2
   systemctl stop "$UNIT" 2>/dev/null || true
@@ -163,6 +165,19 @@ on_install_error() {
   exit "$status"
 }
 
+on_install_signal() {
+  local signal="$1"
+  local status="$2"
+  trap - ERR INT TERM HUP
+  if [[ "$ROLLBACK_READY" -eq 1 && "$ROLLBACK_DONE" -eq 0 ]]; then
+    rollback_install "安装过程中收到 ${signal} 信号"
+  fi
+  exit "$status"
+}
+
 ROLLBACK_READY=1
 trap on_install_error ERR
+trap 'on_install_signal INT 130' INT
+trap 'on_install_signal TERM 143' TERM
+trap 'on_install_signal HUP 129' HUP
 
