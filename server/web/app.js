@@ -499,9 +499,13 @@ createApp({
             telemetryLastRenderAt.set(code, receivedAt);
             const remoteNodes = Array.isArray(overview.value.remote_nodes) ? overview.value.remote_nodes.slice() : [];
             const remoteIndex = remoteNodes.findIndex(node => String(node.machine_code || '') === code);
-            if (remoteIndex >= 0) {
-              // Prevent an older overview snapshot from replacing this newer telemetry sample.
+            const index = agentEntries.value.findIndex(item => item.code === code);
+            if (remoteIndex >= 0 || index >= 0) {
+              // Invalidate any in-flight Agent list snapshot even when this
+              // telemetry event only updates agentEntries (not overview).
               agentStatusRevision++;
+            }
+            if (remoteIndex >= 0) {
               const previousNode = remoteNodes[remoteIndex];
               remoteNodes.splice(remoteIndex, 1, {
                 ...previousNode,
@@ -517,7 +521,6 @@ createApp({
               overviewResyncRequested = true;
               loadOverview().finally(() => { overviewResyncRequested = false; });
             }
-            const index = agentEntries.value.findIndex(item => item.code === code);
             if (index >= 0) {
               const previous = agentEntries.value[index];
               agentEntries.value.splice(index, 1, {
@@ -530,6 +533,10 @@ createApp({
             }
           } else if ((message.type === 'agent.command.updated' || message.type === 'agent.command.queued') && message.machine_code) {
             const code = String(message.machine_code);
+            // Command events also mutate fields returned by agents.list.get.
+            // Invalidate snapshots already in flight so they cannot erase a
+            // newer queued/success/failed result from the live event stream.
+            agentStatusRevision++;
             const index = agentEntries.value.findIndex(item => item.code === code);
             if (index >= 0) {
               const previous = agentEntries.value[index];
