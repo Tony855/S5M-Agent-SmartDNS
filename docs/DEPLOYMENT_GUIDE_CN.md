@@ -232,13 +232,7 @@ sudo docker inspect s5m-agent --format '{{.Config.Image}}'
 ```bash
 sudo docker load -i s5m-agent-image.tar
 sudo docker image ls --digests
-# 必须替换为 docker load 后实际存在的精确引用；生产建议使用 @sha256:... digest
-NEW_IMAGE_REF='ghcr.io/tony855/s5m-agent-smartdns@sha256:替换为已验证的digest'
-NEW_IMAGE_ID="$(sudo docker image inspect --format '{{.Id}}' "$NEW_IMAGE_REF")"
-case "$NEW_IMAGE_ID" in
-  sha256:????????????????????????????????????????????????????????????????) ;;
-  *) echo "镜像不存在或 Image ID 无效，取消升级" >&2; exit 1 ;;
-esac
+# 在下面的脚本中填写 docker load 后实际存在的精确引用；生产建议使用 @sha256:... digest
 ```
 
 以下示例保留旧容器作为回滚副本，保持原有数据目录；默认管理页面只绑定本机回环地址。若原部署使用了不同端口、额外 env 文件或 TUN 关闭配置，必须按原容器配置调整对应参数。现有 TUN 配置启用时，保留 `NET_ADMIN` 和 `/dev/net/tun` 映射。
@@ -247,7 +241,7 @@ esac
 sudo bash <<'BASH'
 set -Eeuo pipefail
 NAME='s5m-agent'
-# Replace this with the exact tag/digest imported or pulled above.
+# 填写上面导入或拉取的精确 tag/digest。
 NEW_IMAGE_REF='ghcr.io/tony855/s5m-agent-smartdns@sha256:替换为已验证的digest'
 NEW_IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$NEW_IMAGE_REF")"
 [[ "$NEW_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "镜像不存在或 Image ID 无效" >&2; exit 1; }
@@ -259,29 +253,29 @@ OLD_STAGED=0
 rollback() {
   local status=$?
   if (( status != 0 )); then
-    sudo docker rm -f "$NAME" >/dev/null 2>&1 || true
+    docker rm -f "$NAME" >/dev/null 2>&1 || true
     if (( OLD_STAGED )); then
-      sudo docker rename "$BACKUP" "$NAME" || {
+      docker rename "$BACKUP" "$NAME" || {
         echo "回滚失败：旧容器仍保留为 $BACKUP" >&2
         return "$status"
       }
-      sudo docker start "$NAME" || echo "旧容器已恢复名称，但启动失败" >&2
+      docker start "$NAME" || echo "旧容器已恢复名称，但启动失败" >&2
     elif (( HAD_OLD )); then
-      sudo docker start "$NAME" >/dev/null 2>&1 || true
+      docker start "$NAME" >/dev/null 2>&1 || true
     fi
   fi
   return "$status"
 }
 trap rollback EXIT
 
-if sudo docker container inspect "$NAME" >/dev/null 2>&1; then
+if docker container inspect "$NAME" >/dev/null 2>&1; then
   HAD_OLD=1
-  sudo docker stop "$NAME"
-  sudo docker rename "$NAME" "$BACKUP"
+  docker stop "$NAME"
+  docker rename "$NAME" "$BACKUP"
   OLD_STAGED=1
 fi
 
-sudo docker run -d \
+docker run -d \
   --name "$NAME" \
   --restart unless-stopped \
   --cap-add NET_ADMIN \
@@ -293,8 +287,8 @@ sudo docker run -d \
 
 ready=0
 for _ in $(seq 1 60); do
-  state="$(sudo docker inspect -f '{{.State.Status}}' "$NAME" 2>/dev/null || true)"
-  health="$(sudo docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$NAME" 2>/dev/null || true)"
+  state="$(docker inspect -f '{{.State.Status}}' "$NAME" 2>/dev/null || true)"
+  health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$NAME" 2>/dev/null || true)"
   if [[ "$state" == running && ( "$health" == healthy || "$health" == none ) ]] &&
      curl -fsS --max-time 5 http://127.0.0.1:80/api/machine-id >/dev/null; then
     ready=1
@@ -309,7 +303,7 @@ done
 
 trap - EXIT
 if (( OLD_STAGED )); then
-  sudo docker rm "$BACKUP" || echo "警告：旧容器仍保留为 $BACKUP" >&2
+  docker rm "$BACKUP" || echo "警告：旧容器仍保留为 $BACKUP" >&2
 fi
 echo "升级成功；请继续验证 Agent 与主控心跳、DNS/TUN 流量。"
 BASH
