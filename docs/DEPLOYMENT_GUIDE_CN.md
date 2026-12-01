@@ -62,7 +62,7 @@ sudo journalctl -u mihomo -n 100 --no-pager
 当前主线工作流为 `.github/workflows/s5m-agent-smartdns.yml`。PR 阶段分别构建并测试 AMD64/ARM64；只有代码合并并推送到 `main` 后，发布 job 才会在两项测试通过后推送多架构镜像到 GHCR。
 
 ```bash
-docker pull ghcr.io/tony855/s5m-agent-smartdns:dev
+sudo docker pull ghcr.io/tony855/s5m-agent-smartdns:dev
 sudo docker image inspect ghcr.io/tony855/s5m-agent-smartdns:dev --format 'OS={{.Os}} ARCH={{.Architecture}}'
 ```
 
