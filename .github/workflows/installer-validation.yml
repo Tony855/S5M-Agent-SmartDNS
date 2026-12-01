@@ -3,6 +3,8 @@ name: Installer Validation
 on:
   push:
     branches: [main, "fix/**"]
+      - "docs/DEPLOYMENT_GUIDE_CN.md"
+      - "scripts/tests/agent-upgrade-doc-safety.sh"
     paths:
       - "scripts/install.sh"
       - "scripts/install-server.sh"
@@ -35,6 +37,8 @@ on:
       - ".github/workflows/installer-validation.yml"
   pull_request:
     paths:
+      - "docs/DEPLOYMENT_GUIDE_CN.md"
+      - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
       - "scripts/server-installer/**"
