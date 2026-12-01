@@ -8,6 +8,8 @@ IMAGE_LOCAL="s5m-agent:local"
 CONTAINER="s5m-agent"
 DATA_DIR="/opt/s5m-agent/data"
 PORT_WEB=80
+# 管理 Web 默认仅绑定本机；公网访问请显式设置 PORT_WEB_BIND 并配置防火墙/反向代理。
+PORT_WEB_BIND="${PORT_WEB_BIND:-127.0.0.1}"
 ENABLE_TUN="${ENABLE_TUN:-1}"
 BACKUP_NAME="${CONTAINER}.rollback.${BASHPID}"
 HAD_OLD=0
@@ -215,7 +217,7 @@ docker run -d \
   --network bridge \
   "${TUN_ARGS[@]}" \
   -e "S5M_HOSTNAME=$(hostname)" \
-  -p "${PORT_WEB}:80" \
+  -p "${PORT_WEB_BIND}:${PORT_WEB}:80" \
   -v "$DATA_DIR":/data \
   "$IMAGE_LOCAL" || die "容器启动失败"
 
