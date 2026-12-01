@@ -71,7 +71,7 @@ func TestBuildConfigForMachineEnabledSmartDNSWithoutProxyFailsClosed(t *testing.
 func TestBuildConfigForMachineExplicitEmptySmartDNSRoutingPreservesLegacy(t *testing.T) {
 	app := newSmartDNSRoutingTestApp(t, map[string]string{
 		"smartdns_enabled_node-a": "true",
-		"smartdns_routing_config": "",
+		"smartdns_routing_config_node-a": "",
 	})
 	got, err := app.BuildConfigForMachine("node-a")
 	if err != nil {
@@ -102,7 +102,7 @@ func TestBuildConfigForMachineGlobalSmartDNSRoutingIsAgentOnly(t *testing.T) {
 
 func TestBuildConfigForMachineExplicitDisableRemovesSmartDNSRoutingAndDNSListeners(t *testing.T) {
 	app := newSmartDNSRoutingTestApp(t, map[string]string{
-		"smartdns_routing_config": `{"mode":"shared","strategy":"url-test"}`,
+		"smartdns_routing_config_node-a": `{"mode":"shared","strategy":"url-test"}`,
 		"smartdns_enabled_node-a": "false",
 	})
 	if err := app.store.CreateProxy(&Proxy{
