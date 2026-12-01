@@ -57,3 +57,7 @@ tun:
   stack: system
   auto-route: true
   auto-detect-interface: true
+  # Redirect container system DNS into Mihomo so v2net.cc nameserver-policy applies.
+  dns-hijack:
+    - "any:53"
+    - "tcp://any:53"
