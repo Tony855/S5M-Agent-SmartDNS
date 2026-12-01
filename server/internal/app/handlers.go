@@ -351,13 +351,21 @@ func (a *App) handleSetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Req
 		if rollback != nil { writeErr(w, http.StatusInternalServerError, "配置生成失败且策略回滚失败: "+err.Error()+"; "+rollback.Error()); return }
 		writeErr(w, http.StatusBadRequest, "配置生成失败，已回滚节点策略: "+err.Error()); return
 	}
+	expectedYAML := ""
 	nodeConfig, configErr := a.store.GetNodeConfig(code)
-	if configErr != nil { err = configErr } else if nodeConfig != nil && strings.TrimSpace(nodeConfig.YAML) != "" {
-		var normalized string
-		normalized, err = normalizeAgentProxyConfig(nodeConfig.YAML)
-		if err == nil { generated, err = mergeManagedProxySections(normalized, generated) }
+	if configErr != nil { err = configErr } else if nodeConfig != nil {
+		expectedYAML = nodeConfig.YAML
+		if strings.TrimSpace(nodeConfig.YAML) != "" {
+			var current string
+			current, err = normalizeAgentProxyConfig(nodeConfig.YAML)
+			if err == nil { generated, err = mergeManagedProxySections(current, generated) }
+		}
 	}
-	if err == nil { err = a.store.SaveNodeConfig(code, generated) }
+	if err == nil {
+		var saved bool
+		saved, err = a.store.SaveNodeConfigIfUnchanged(code, expectedYAML, generated)
+		if err == nil && !saved { err = fmt.Errorf("节点配置在策略更新期间发生变化；已取消写入，请重新加载后重试") }
+	}
 	if err != nil {
 		if oldErr == sql.ErrNoRows { _, _ = a.store.db.Exec("DELETE FROM settings WHERE key=?", key) } else { _ = a.store.UpdateSettings(map[string]string{key:old}) }
 		writeErr(w, http.StatusInternalServerError, "策略已校验但节点配置保存失败，已尝试回滚: "+err.Error()); return
