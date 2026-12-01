@@ -485,6 +485,65 @@ func TestRollbackMihomoAndStartStopsServiceWhenRestoredServiceStartFails(t *test
 	}
 }
 
+func TestMihomoUpdateJournalPersistsPreviousVersionAndClears(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "mihomo-update.pending")
+	if err := writeMihomoUpdateJournal(path, "v1.2.3"); err != nil {
+		t.Fatalf("write journal: %v", err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil || string(content) != "v1.2.3\n" {
+		t.Fatalf("journal content = %q, err=%v", content, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("journal mode = %04o, want 0600", info.Mode().Perm())
+	}
+	if err := clearMihomoUpdateJournal(path); err != nil {
+		t.Fatalf("clear journal: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("journal still exists after clear: %v", err)
+	}
+}
+
+func TestMihomoUpdateJournalRejectsInvalidVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mihomo-update.pending")
+	if err := writeMihomoUpdateJournal(path, "latest; rm -rf /"); err == nil {
+		t.Fatal("invalid version was accepted")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("invalid journal was created: %v", err)
+	}
+}
+
+func TestRollbackMihomoAndStartClearsJournalOnlyAfterVerifiedRestore(t *testing.T) {
+	dir := t.TempDir()
+	backup := filepath.Join(dir, "mihomo.bak")
+	binary := filepath.Join(dir, "mihomo")
+	journal := filepath.Join(dir, "mihomo-update.pending")
+	if err := os.WriteFile(backup, []byte("known-good-old-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(journal, []byte("v1.2.3\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := rollbackMihomoAndStartWithJournal(backup, binary, journal,
+		func() ([]byte, error) { return nil, nil },
+		func() ([]byte, error) { return nil, nil },
+		func() error { return nil },
+	)
+	if err != nil {
+		t.Fatalf("verified rollback failed: %v", err)
+	}
+	if _, err := os.Stat(journal); !os.IsNotExist(err) {
+		t.Fatalf("verified rollback did not clear journal: %v", err)
+	}
+}
+
 func TestCopyFileAtomicReplacesDestinationAndPreservesExecutableMode(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "source")
