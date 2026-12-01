@@ -182,12 +182,16 @@ func (a *App) handlePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.store.UpdatePassword(u.ID, string(h)); err != nil {
+	if err := a.store.UpdatePassword(u.ID, u.PasswordHash, string(h)); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeErr(w, http.StatusConflict, "密码已在其他请求中更新，请重新登录")
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "密码保存失败")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"message": "密码已更新"})
+	writeJSON(w, http.StatusOK, map[string]string{"message": "密码已更新，所有旧登录凭证已撤销，请使用新密码重新登录"})
 }
 
 func isInternalSettingKey(key string) bool {
