@@ -83,10 +83,11 @@ if run_init "relative-data"; then
   echo "relative MIHOMO_HOME unexpectedly accepted" >&2
   exit 1
 fi
-if run_init "$TMP/../outside-data"; then
+OUTSIDE_DATA="$TMP/../outside-data-$"
+if run_init "$OUTSIDE_DATA"; then
   echo "traversal MIHOMO_HOME unexpectedly accepted" >&2
   exit 1
 fi
-test ! -e "$TMP/../outside-data"
+test ! -e "$OUTSIDE_DATA"
 
 echo "RouterOS persistent-volume initialization security tests passed."
