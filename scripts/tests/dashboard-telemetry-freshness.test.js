@@ -167,3 +167,15 @@ assert.match(staleTimer[0], /if \(changed\) \{[\s\S]*statusChanged = true;[\s\S]
   'overview stale-state changes must also invalidate snapshots');
 assert.match(staleTimer[0], /if \(statusChanged\) agentStatusRevision\+\+/,
   'timeout mutations must invalidate in-flight Agent-list and overview snapshots');
+
+
+const telemetryTimestampState = source.match(/const receivedAt = Number\(message\.received_at_ms\);[\s\S]*?telemetryLastRenderAt\.set\(code, renderedAt\);/);
+assert.ok(telemetryTimestampState, 'telemetry handler must separate server ordering from local render throttling');
+assert.match(telemetryTimestampState[0], /!Number\.isFinite\(receivedAt\) \|\| receivedAt <= 0/,
+  'missing or invalid server receive timestamps must be rejected, not replaced with browser time');
+assert.match(telemetryTimestampState[0], /receivedAt <= lastReceivedAt/,
+  'duplicate and out-of-order server telemetry timestamps must be rejected');
+assert.match(telemetryTimestampState[0], /const renderedAt = Date\.now\(\);[\s\S]*renderedAt - \(telemetryLastRenderAt\.get\(code\) \|\| 0\) < 450/,
+  '450ms rendering throttle must use local arrival time rather than server time');
+assert.match(source, /const telemetryLastReceivedAt = new Map\(\);/,
+  'server timestamp ordering must have independent per-Agent state');
