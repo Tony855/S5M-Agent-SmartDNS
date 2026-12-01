@@ -1,21 +1,8 @@
 #!/usr/bin/env bash
-# 先只创建缺失目录；快照完成并启用回滚后，再调整现有数据目录权限。
-if ! getent passwd s5m-server >/dev/null; then useradd --system --home-dir "$DB_DIR" --shell /usr/sbin/nologin s5m-server; fi
-mkdir -p "$DB_DIR/backups"
-
-# Use the root-controlled runtime lock directory. The installer entrypoint
-# already holds the new lock and, during migration, the legacy lock as well.
+# 快照前只读取状态；此阶段不创建用户、目录或改写系统配置。
 MIHOMO_UPDATE_LOCK="/run/lock/s5m-server/mihomo-update.lock"
-install -o root -g root -m 0644 "$ROOT/scripts/server-installer/s5m-server-tmpfiles.conf" /etc/tmpfiles.d/s5m-server.conf
-systemd-tmpfiles --create /etc/tmpfiles.d/s5m-server.conf
 if [[ -L "$MIHOMO_UPDATE_LOCK" || ! -f "$MIHOMO_UPDATE_LOCK" ]]; then
   echo "❌ Mihomo 更新锁文件缺失、不是普通文件或为符号链接，拒绝继续。" >&2
-  exit 1
-fi
-chown root:s5m-server "$MIHOMO_UPDATE_LOCK"
-chmod 0660 "$MIHOMO_UPDATE_LOCK"
-if [[ "$(stat -c '%U:%G:%a' "$MIHOMO_UPDATE_LOCK")" != "root:s5m-server:660" ]]; then
-  echo "❌ Mihomo 更新锁所有者或权限不符合 root:s5m-server 0660。" >&2
   exit 1
 fi
 if [[ -e "$DB_DIR/.mihomo-update.pending" ]]; then
@@ -34,6 +21,19 @@ if [[ -f "$DB_DIR/s5m.db" ]]; then
   sqlite3 "$BACKUP/s5m.db" "PRAGMA quick_check;" | grep -qx "ok" || { echo "❌ 数据库备份完整性检查失败，停止安装。" >&2; exit 1; }
 else
   : > "$BACKUP/database-absent"
+fi
+# 快照系统账户、目录和 tmpfiles 配置；回滚必须区分原有资源与本次新建资源。
+if getent passwd s5m-server >/dev/null; then : > "$BACKUP/server-user-present"; else : > "$BACKUP/server-user-absent"; fi
+if getent group s5m-server >/dev/null; then : > "$BACKUP/server-group-present"; else : > "$BACKUP/server-group-absent"; fi
+if [[ -d "$DB_DIR" ]]; then : > "$BACKUP/db-dir-present"; else : > "$BACKUP/db-dir-absent"; fi
+if [[ -d "$DB_DIR/backups" ]]; then : > "$BACKUP/db-backups-dir-present"; else : > "$BACKUP/db-backups-dir-absent"; fi
+TMPFILES_CONF="/etc/tmpfiles.d/s5m-server.conf"
+if [[ -e "$TMPFILES_CONF" || -L "$TMPFILES_CONF" ]]; then cp -a "$TMPFILES_CONF" "$BACKUP/s5m-server.tmpfiles.conf"; else : > "$BACKUP/tmpfiles-conf-absent"; fi
+# 运行时锁由父进程持有；只备份 inode 元数据，绝不在回滚时 unlink/替换锁文件。
+if [[ -d /run/lock/s5m-server ]]; then
+  getfacl --recursive --physical --absolute-names --numeric /run/lock/s5m-server > "$BACKUP/runtime-lock.acl"
+else
+  : > "$BACKUP/runtime-lock-acl-absent"
 fi
 # 标记文件区分“原本不存在”和“存在但为空”
 if [[ -e "$ENV_FILE" ]]; then cp -a "$ENV_FILE" "$BACKUP/s5m-server.env"; else : > "$BACKUP/env-file-absent"; fi
@@ -135,6 +135,17 @@ rollback_install() {
   if [[ -s "$BACKUP/db-dir.acl" ]]; then
     setfacl --restore="$BACKUP/db-dir.acl" || echo "❌ 数据目录元数据/ACL 恢复失败，请人工检查：$DB_DIR" >&2
   fi
+  # 恢复运行时锁目录/文件的原始 owner、mode 和 ACL；保留同一 inode，不删除锁文件。
+  if [[ -s "$BACKUP/runtime-lock.acl" ]]; then
+    setfacl --restore="$BACKUP/runtime-lock.acl" || echo "❌ 运行时锁目录元数据恢复失败，请人工检查 /run/lock/s5m-server" >&2
+  fi
+  # 恢复 tmpfiles 配置文件本身；不再次执行 tmpfiles，避免覆盖刚恢复的运行时锁元数据。
+  if [[ -f "$BACKUP/s5m-server.tmpfiles.conf" ]]; then
+    rm -f "$TMPFILES_CONF"
+    cp -a "$BACKUP/s5m-server.tmpfiles.conf" "$TMPFILES_CONF"
+  elif [[ -f "$BACKUP/tmpfiles-conf-absent" ]]; then
+    rm -f "$TMPFILES_CONF"
+  fi
   # Remove SQLite sidecars only after ACL restoration; they may be listed in the metadata snapshot.
   if [[ -f "$BACKUP/database-absent" ]]; then
     rm -f "$DB_DIR/s5m.db" "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
@@ -187,6 +198,13 @@ rollback_install() {
   else
     systemctl stop "$UNIT" 2>/dev/null || true
   fi
+  # 只清理本次创建且已空置的目录/账户；不递归删除任何持久化数据。
+  if [[ -f "$BACKUP/db-backups-dir-absent" ]]; then rmdir "$DB_DIR/backups" 2>/dev/null || true; fi
+  if [[ -f "$BACKUP/db-dir-absent" ]]; then rmdir "$DB_DIR" 2>/dev/null || true; fi
+  if [[ -f "$BACKUP/server-user-absent" ]] && getent passwd s5m-server >/dev/null; then
+    userdel s5m-server 2>/dev/null || echo "❌ 无法删除本次创建的 s5m-server 用户，请人工检查。" >&2
+  fi
+  if [[ -f "$BACKUP/server-group-absent" ]] && getent group s5m-server >/dev/null; then groupdel s5m-server 2>/dev/null || true; fi
   # 提示数据库备份位置，供人工恢复
   echo "ℹ️ 安装前数据库备份保留在：$BACKUP/s5m.db（若存在），供人工恢复使用。" >&2
 }
@@ -216,4 +234,16 @@ trap on_install_error ERR
 trap 'on_install_signal INT 130' INT
 trap 'on_install_signal TERM 143' TERM
 trap 'on_install_signal HUP 129' HUP
+
+# 所有会改变系统状态的准备动作均在快照和回滚陷阱就绪后执行。
+if ! getent passwd s5m-server >/dev/null; then useradd --system --home-dir "$DB_DIR" --shell /usr/sbin/nologin s5m-server; fi
+install -d -o s5m-server -g s5m-server -m 0750 "$DB_DIR/backups"
+install -o root -g root -m 0644 "$ROOT/scripts/server-installer/s5m-server-tmpfiles.conf" "$TMPFILES_CONF"
+systemd-tmpfiles --create "$TMPFILES_CONF"
+chown root:s5m-server "$MIHOMO_UPDATE_LOCK"
+chmod 0660 "$MIHOMO_UPDATE_LOCK"
+if [[ "$(stat -c '%U:%G:%a' "$MIHOMO_UPDATE_LOCK")" != "root:s5m-server:660" ]]; then
+  echo "❌ Mihomo 更新锁所有者或权限不符合 root:s5m-server 0660。" >&2
+  exit 1
+fi
 
