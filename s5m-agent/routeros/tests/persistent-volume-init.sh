@@ -67,4 +67,27 @@ if run_init "$BAD_DIR"; then
 fi
 test ! -e "$TMP/outside"
 
+# Reject a symlink in any parent component, not only the final data directory.
+REAL_PARENT="$TMP/real-parent"
+LINK_PARENT="$TMP/link-parent"
+mkdir -p "$REAL_PARENT"
+ln -s "$REAL_PARENT" "$LINK_PARENT"
+if run_init "$LINK_PARENT/nested"; then
+  echo "symlinked parent data directory unexpectedly accepted" >&2
+  exit 1
+fi
+test ! -e "$REAL_PARENT/nested"
+
+# Reject relative paths and traversal before creating or changing anything.
+if run_init "relative-data"; then
+  echo "relative MIHOMO_HOME unexpectedly accepted" >&2
+  exit 1
+fi
+OUTSIDE_DATA="$TMP/../outside-data-$"
+if run_init "$OUTSIDE_DATA"; then
+  echo "traversal MIHOMO_HOME unexpectedly accepted" >&2
+  exit 1
+fi
+test ! -e "$OUTSIDE_DATA"
+
 echo "RouterOS persistent-volume initialization security tests passed."

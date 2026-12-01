@@ -9,6 +9,38 @@ MIHOMO_INITIAL_BIN="${MIHOMO_INITIAL_BIN:-/usr/local/bin/mihomo.initial}"
 DEFAULT_CONFIG_PATH="${DEFAULT_CONFIG_PATH:-/app/default-config.yaml}"
 
 umask 077
+
+# Match the standard image's persistent-volume path policy. The volume is
+# untrusted input: require an absolute dedicated path and reject traversal or
+# symlinks in every existing parent component before mkdir/chmod/write.
+case "${MIHOMO_HOME}" in
+  /*) ;;
+  *) echo "Mihomo 数据目录必须是绝对路径" >&2; exit 1 ;;
+esac
+case "${MIHOMO_HOME}" in
+  /data) ;;
+  /*/*) ;;
+  *) echo "Mihomo 数据目录必须是专用子目录，拒绝系统根级目录" >&2; exit 1 ;;
+esac
+case "${MIHOMO_HOME}" in
+  /|*//*|*/./*|*/.|*/../*|*/..) echo "Mihomo 数据目录路径不安全" >&2; exit 1 ;;
+esac
+current=""
+rest="${MIHOMO_HOME#/}"
+while [ -n "${rest}" ]; do
+  component="${rest%%/*}"
+  if [ "${rest}" = "${component}" ]; then rest=""; else rest="${rest#*/}"; fi
+  [ -n "${component}" ] && [ "${component}" != "." ] && [ "${component}" != ".." ] || {
+    echo "Mihomo 数据目录包含不安全路径组件" >&2
+    exit 1
+  }
+  current="${current}/${component}"
+  [ ! -L "${current}" ] || { echo "拒绝符号链接数据目录：${current}" >&2; exit 1; }
+  if [ -e "${current}" ] && [ ! -d "${current}" ]; then
+    echo "Mihomo 数据目录组件不是目录：${current}" >&2
+    exit 1
+  fi
+done
 [ ! -L "${MIHOMO_HOME}" ] || { echo "Mihomo 数据目录不能是符号链接" >&2; exit 1; }
 if [ -e "${MIHOMO_HOME}" ] && [ ! -d "${MIHOMO_HOME}" ]; then
   echo "Mihomo 数据路径不是目录" >&2
