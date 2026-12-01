@@ -71,7 +71,7 @@ if [[ ! -e "$CONFIG_FILE" ]]; then
   install -d -m 0755 "$(dirname "$CONFIG_FILE")"
   cat >"$CONFIG_FILE" <<'CONFIG'
 # S5M-Agent-SmartDNS 一键部署配置
-IMAGE="ghcr.io/tony855/s5m-agent-smartdns:dev"
+IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"
 CONTAINER_NAME="s5m-agent"
 S5M_HOSTNAME=""
 BIND_IP="0.0.0.0"
@@ -100,8 +100,10 @@ chmod 600 "$CONFIG_FILE"
 
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/image-identity.sh"
 
-IMAGE="${IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:dev}"
+IMAGE="${IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:latest}"
 CONTAINER_NAME="${CONTAINER_NAME:-s5m-agent}"
 S5M_HOSTNAME="${S5M_HOSTNAME:-$(hostname)}"
 BIND_IP="${BIND_IP:-0.0.0.0}"
@@ -215,6 +217,7 @@ if [[ "$PULL_IMAGE" == "1" ]]; then
 fi
 # Resolve before stopping/renaming the existing container. The original IMAGE
 # remains in the config; only this deployment transaction uses the immutable ID.
+s5m_validate_image_identity "$IMAGE" || die "镜像来源或 revision 校验失败，未触碰现有容器。"
 IMAGE_ID="$(resolve_image_id "$IMAGE")" || die "镜像校验失败，未触碰现有容器。"
 log "已固定本次部署镜像：$IMAGE_ID"
 
