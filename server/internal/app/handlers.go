@@ -97,7 +97,7 @@ func (a *App) handleCreateBrowserEventsTicket(w http.ResponseWriter, r *http.Req
 			delete(a.browserTickets, key)
 		}
 	}
-	a.browserTickets[ticket] = browserWSTicket{Username: u.Username, ExpiresAt: now.Add(30 * time.Second)}
+	a.browserTickets[ticket] = browserWSTicket{Username: u.Username, AuthVersion: u.AuthVersion, ExpiresAt: now.Add(30 * time.Second)}
 	a.browserTicketMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"ticket": ticket, "expires_in": 30})
 }
@@ -191,7 +191,8 @@ func (a *App) handlePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"message": "密码已更新，所有旧登录凭证已撤销，请使用新密码重新登录"})
+	a.revokeBrowserEventSessions(u.Username)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "密码已更新，所有旧登录凭证和实时管理连接已撤销，请使用新密码重新登录"})
 }
 
 func isInternalSettingKey(key string) bool {
