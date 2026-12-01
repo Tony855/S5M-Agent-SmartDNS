@@ -232,7 +232,7 @@ rollback_install() {
       rm -f "$NGINX_ENABLED"
     fi
     if command -v nginx >/dev/null 2>&1 && nginx -t; then
-      systemctl daemon-reload
+      _rollback_systemctl "重新加载 systemd 单元（Nginx 恢复）" daemon-reload
       if [[ -f "$BACKUP/nginx-enabled" ]]; then _rollback_systemctl "恢复 Nginx 开机启用状态" enable nginx; else _rollback_systemctl "恢复 Nginx 开机禁用状态" disable nginx; fi
       if [[ -f "$BACKUP/nginx-active" ]]; then
         _rollback_systemctl "恢复 Nginx 运行状态" start nginx
