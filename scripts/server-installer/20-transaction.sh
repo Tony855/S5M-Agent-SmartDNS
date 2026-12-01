@@ -134,6 +134,13 @@ rollback_install() {
     ROLLBACK_ERRORS+=("$1")
     echo "❌ 回滚步骤失败：$1" >&2
   }
+  _rollback_fs() {
+    local description="$1"
+    shift
+    if ! "$@"; then
+      _record_rollback_error "$description"
+    fi
+  }
   _rollback_systemctl() {
     local description="$1"
     shift
@@ -147,34 +154,34 @@ rollback_install() {
     install -o root -g root -m 0755 "$BACKUP/S5M-Server.bin" "$BIN" || _record_rollback_error "恢复 S5M-Server 二进制文件"
     setcap cap_net_bind_service=+ep "$BIN" 2>/dev/null || _record_rollback_error "恢复 S5M-Server 二进制文件 capabilities"
   elif [[ -f "$BACKUP/server-bin-absent" ]]; then
-    rm -f "$BIN"
+    _rollback_fs "清理本次新建的 S5M-Server 二进制文件" rm -f "$BIN"
   fi
   if [[ -f "$BACKUP/s5m-server.service" ]]; then
     cp -a "$BACKUP/s5m-server.service" /etc/systemd/system/s5m-server.service || _record_rollback_error "恢复 S5M-Server systemd 单元"
   elif [[ -f "$BACKUP/server-service-absent" ]]; then
-    rm -f /etc/systemd/system/s5m-server.service
+    _rollback_fs "清理本次新建的 S5M-Server systemd 单元" rm -f /etc/systemd/system/s5m-server.service
   fi
   if [[ -f "$BACKUP/mihomo.service" ]]; then
     cp -a "$BACKUP/mihomo.service" /etc/systemd/system/mihomo.service || _record_rollback_error "恢复 Mihomo systemd 单元"
   elif [[ -f "$BACKUP/mihomo-service-absent" ]]; then
-    rm -f /etc/systemd/system/mihomo.service
+    _rollback_fs "清理本次新建的 Mihomo systemd 单元" rm -f /etc/systemd/system/mihomo.service
   fi
   if [[ -f "$BACKUP/mihomo.bin" ]]; then
     install -o root -g root -m 0755 "$BACKUP/mihomo.bin" "$MIHOMO_BIN" || _record_rollback_error "恢复 Mihomo 二进制文件"
   elif [[ -f "$BACKUP/mihomo-bin-absent" ]]; then
-    rm -f "$MIHOMO_BIN"
+    _rollback_fs "清理本次新建的 Mihomo 二进制文件" rm -f "$MIHOMO_BIN"
     rmdir "$MIHOMO_DIR" 2>/dev/null || true
   fi
-  if [[ -f "$BACKUP/mihomo-config.md5" ]]; then cp -a "$BACKUP/mihomo-config.md5" "$MIHOMO_HASH_FILE"; elif [[ -f "$BACKUP/mihomo-hash-absent" ]]; then rm -f "$MIHOMO_HASH_FILE"; fi
+  if [[ -f "$BACKUP/mihomo-config.md5" ]]; then _rollback_fs "恢复 Mihomo 配置校验文件" cp -a "$BACKUP/mihomo-config.md5" "$MIHOMO_HASH_FILE"; elif [[ -f "$BACKUP/mihomo-hash-absent" ]]; then _rollback_fs "清理本次新建的 Mihomo 配置校验文件" rm -f "$MIHOMO_HASH_FILE"; fi
   if [[ -f "$BACKUP/s5m.db" ]]; then
     install -o s5m-server -g s5m-server -m 0600 "$BACKUP/s5m.db" "$DB_DIR/s5m.db" || _record_rollback_error "恢复 SQLite 数据库备份"
   fi
-  if [[ -f "$BACKUP/s5m-server.env" ]]; then cp -a "$BACKUP/s5m-server.env" "$ENV_FILE" || _record_rollback_error "恢复主控环境配置"; elif [[ -f "$BACKUP/env-file-absent" ]]; then rm -f "$ENV_FILE"; fi
-  if [[ -f "$BACKUP/legacy-server.env" ]]; then install -d -m 0750 "$(dirname "$OLD_ENV_FILE")"; cp -a "$BACKUP/legacy-server.env" "$OLD_ENV_FILE" || _record_rollback_error "恢复旧版环境配置"; elif [[ -f "$BACKUP/legacy-env-absent" ]]; then rm -f "$OLD_ENV_FILE"; fi
+  if [[ -f "$BACKUP/s5m-server.env" ]]; then cp -a "$BACKUP/s5m-server.env" "$ENV_FILE" || _record_rollback_error "恢复主控环境配置"; elif [[ -f "$BACKUP/env-file-absent" ]]; then _rollback_fs "清理本次新建的主控环境配置" rm -f "$ENV_FILE"; fi
+  if [[ -f "$BACKUP/legacy-server.env" ]]; then _rollback_fs "准备旧版环境配置目录" install -d -m 0750 "$(dirname "$OLD_ENV_FILE")"; _rollback_fs "恢复旧版环境配置" cp -a "$BACKUP/legacy-server.env" "$OLD_ENV_FILE"; elif [[ -f "$BACKUP/legacy-env-absent" ]]; then _rollback_fs "清理本次新建的旧版环境配置" rm -f "$OLD_ENV_FILE"; fi
   # Remove the duplicate legacy file created by this migration attempt.
-  rm -f "$OLD_ENV_FILE.unused.$STAMP"
-  if [[ -f "$BACKUP/S5M-Server-credentials.txt" ]]; then cp -a "$BACKUP/S5M-Server-credentials.txt" /root/S5M-Server-credentials.txt || _record_rollback_error "恢复主控凭据文件"; elif [[ -f "$BACKUP/credentials-file-absent" ]]; then rm -f /root/S5M-Server-credentials.txt; fi
-  if [[ -f "$BACKUP/config.yaml" ]]; then cp -a "$BACKUP/config.yaml" "$DB_DIR/config.yaml" || _record_rollback_error "恢复 config.yaml"; elif [[ -f "$BACKUP/config-file-absent" ]]; then rm -f "$DB_DIR/config.yaml"; fi
+  _rollback_fs "清理迁移产生的旧版环境配置副本" rm -f "$OLD_ENV_FILE.unused.$STAMP"
+  if [[ -f "$BACKUP/S5M-Server-credentials.txt" ]]; then cp -a "$BACKUP/S5M-Server-credentials.txt" /root/S5M-Server-credentials.txt || _record_rollback_error "恢复主控凭据文件"; elif [[ -f "$BACKUP/credentials-file-absent" ]]; then _rollback_fs "清理本次新建的主控凭据文件" rm -f /root/S5M-Server-credentials.txt; fi
+  if [[ -f "$BACKUP/config.yaml" ]]; then cp -a "$BACKUP/config.yaml" "$DB_DIR/config.yaml" || _record_rollback_error "恢复 config.yaml"; elif [[ -f "$BACKUP/config-file-absent" ]]; then _rollback_fs "清理本次新建的 config.yaml" rm -f "$DB_DIR/config.yaml"; fi
   # Restore directory/file owner, group, mode, and POSIX ACL metadata after file recovery.
   if [[ -s "$BACKUP/db-dir.acl" ]]; then
     setfacl --restore="$BACKUP/db-dir.acl" || _record_rollback_error "恢复数据目录元数据/ACL：$DB_DIR"
@@ -185,16 +192,16 @@ rollback_install() {
   fi
   # 恢复 tmpfiles 配置文件本身；不再次执行 tmpfiles，避免覆盖刚恢复的运行时锁元数据。
   if [[ -f "$BACKUP/s5m-server.tmpfiles.conf" ]]; then
-    rm -f "$TMPFILES_CONF"
+    _rollback_fs "移除待替换的 systemd-tmpfiles 配置" rm -f "$TMPFILES_CONF"
     cp -a "$BACKUP/s5m-server.tmpfiles.conf" "$TMPFILES_CONF" || _record_rollback_error "恢复 systemd-tmpfiles 配置"
   elif [[ -f "$BACKUP/tmpfiles-conf-absent" ]]; then
-    rm -f "$TMPFILES_CONF"
+    _rollback_fs "清理本次新建的 systemd-tmpfiles 配置" rm -f "$TMPFILES_CONF"
   fi
   # Remove SQLite sidecars only after ACL restoration; they may be listed in the metadata snapshot.
   if [[ -f "$BACKUP/database-absent" ]]; then
-    rm -f "$DB_DIR/s5m.db" "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
+    _rollback_fs "清理本次新建的 SQLite 数据库及 sidecar 文件" rm -f "$DB_DIR/s5m.db" "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
   else
-    rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
+    _rollback_fs "清理 SQLite WAL/SHM sidecar 文件" rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
   fi
   if [[ -n "$S5M_DOMAIN" && -f "$BACKUP/https-service-state-snapshot" ]]; then
     # Restore only the snapshotted Certbot lineage/assets. Never remove shared
@@ -203,18 +210,18 @@ rollback_install() {
       target="${CERTBOT_SNAPSHOT_TARGETS[$i]}"
       name="${CERTBOT_SNAPSHOT_NAMES[$i]}"
       if [[ -e "$BACKUP/$name" || -L "$BACKUP/$name" ]]; then
-        rm -rf -- "$target"
-        mkdir -p "$(dirname "$target")"
-        cp -a "$BACKUP/$name" "$target" || _record_rollback_error "恢复 Certbot 资源：$target"
+        _rollback_fs "移除待恢复的 Certbot 资源：$target" rm -rf -- "$target"
+        _rollback_fs "准备 Certbot 资源父目录：$target" mkdir -p "$(dirname "$target")"
+        _rollback_fs "恢复 Certbot 资源：$target" cp -a "$BACKUP/$name" "$target"
       elif [[ -f "$BACKUP/$name-absent" ]]; then
-        rm -rf -- "$target"
+        _rollback_fs "清理本次新建的 Certbot 资源：$target" rm -rf -- "$target"
       fi
     done
     if [[ -f "$BACKUP/nginx-s5m-server.conf" ]]; then
-      rm -f "$NGINX_SITE"
+      _rollback_fs "移除待恢复的 Nginx 站点配置" rm -f "$NGINX_SITE"
       cp -a "$BACKUP/nginx-s5m-server.conf" "$NGINX_SITE" || _record_rollback_error "恢复 S5M Nginx 站点配置"
     elif [[ -f "$BACKUP/nginx-site-absent" ]]; then
-      rm -f "$NGINX_SITE"
+      _rollback_fs "清理本次新建的 Nginx 站点配置" rm -f "$NGINX_SITE"
     fi
     if [[ -f "$BACKUP/acme-challenge-absent" ]]; then
       rmdir "$ACME_WEBROOT/.well-known/acme-challenge" 2>/dev/null || true
@@ -226,10 +233,10 @@ rollback_install() {
       rmdir "$ACME_WEBROOT" 2>/dev/null || true
     fi
     if [[ -e "$BACKUP/nginx-s5m-server.enabled" || -L "$BACKUP/nginx-s5m-server.enabled" ]]; then
-      rm -f "$NGINX_ENABLED"
+      _rollback_fs "移除待恢复的 Nginx 站点启用链接" rm -f "$NGINX_ENABLED"
       cp -a "$BACKUP/nginx-s5m-server.enabled" "$NGINX_ENABLED" || _record_rollback_error "恢复 S5M Nginx 站点启用链接"
     elif [[ -f "$BACKUP/nginx-enabled-absent" ]]; then
-      rm -f "$NGINX_ENABLED"
+      _rollback_fs "清理本次新建的 Nginx 站点启用链接" rm -f "$NGINX_ENABLED"
     fi
     if command -v nginx >/dev/null 2>&1 && nginx -t; then
       _rollback_systemctl "重新加载 systemd 单元（Nginx 恢复）" daemon-reload
