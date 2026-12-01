@@ -2061,6 +2061,8 @@ func TestSetCentralRouteExclusionsKeepsCurrentManagedCIDRWithoutChange(t *testin
 	}
 	cfg := map[string]interface{}{
 		"dns": map[string]interface{}{
+			"fake-ip-filter-mode": "blacklist",
+			"fake-ip-filter": []interface{}{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"},
 			"nameserver-policy": map[string]interface{}{
 				"+.v2net.cc": []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"},
 			},
@@ -2280,6 +2282,21 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	}
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("existing DNS policy was not preserved: %#v", policy)
+	}
+	dns := cfg["dns"].(map[string]interface{})
+	if dns["fake-ip-filter-mode"] != "blacklist" {
+		t.Fatalf("controller hostname must not use Fake-IP: mode=%#v", dns["fake-ip-filter-mode"])
+	}
+	fakeIPFilter, ok := dns["fake-ip-filter"].([]interface{})
+	if !ok {
+		t.Fatalf("controller Fake-IP exclusions missing: %#v", dns["fake-ip-filter"])
+	}
+	for _, required := range []string{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
+		found := false
+		for _, raw := range fakeIPFilter {
+			if raw == required { found = true; break }
+		}
+		if !found { t.Errorf("Fake-IP exclusion %q missing: %#v", required, fakeIPFilter) }
 	}
 	rules := cfg["rules"].([]interface{})
 	want := []interface{}{
