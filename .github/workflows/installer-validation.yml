@@ -237,7 +237,7 @@ jobs:
           assert 'cp -a "$BACKUP/S5M-Server-credentials.txt" /root/S5M-Server-credentials.txt' in installer
           assert installer.index('ROLLBACK_READY=1') < installer.index('ensure_mihomo\n')
           assert installer.index('ROLLBACK_READY=1') < installer.index('chown -R s5m-server:s5m-server "$DB_DIR"')
-          assert 'iproute2 util-linux)' in installer
+          assert 'iproute2 util-linux acl)' in installer
           assert 'server-health.json' in installer
           assert '"status"[[:space:]]*:[[:space:]]*"ok"' in installer
           print("Native S5M-Server installer and rollback contract verified.")
