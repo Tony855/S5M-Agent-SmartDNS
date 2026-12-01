@@ -42,7 +42,7 @@ if [[ -e /root/S5M-Server-credentials.txt ]]; then cp -a /root/S5M-Server-creden
 if [[ -e "$DB_DIR/config.yaml" ]]; then cp -a "$DB_DIR/config.yaml" "$BACKUP/config.yaml"; else : > "$BACKUP/config-file-absent"; fi
 # Preserve pre-upgrade ownership, mode bits, and POSIX ACLs before recursive permission changes.
 if [[ -d "$DB_DIR" ]]; then
-  getfacl --recursive --physical --numeric "$DB_DIR" > "$BACKUP/db-dir.acl"
+  getfacl --recursive --physical --absolute-names --numeric "$DB_DIR" > "$BACKUP/db-dir.acl"
 else
   : > "$BACKUP/db-dir-acl-absent"
 fi
