@@ -24,6 +24,7 @@ for deploy_script in scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh; do
   [[ -s "$TMP/resolve.sh" ]] || { echo "$deploy_script: resolver missing" >&2; exit 1; }
 
   docker() { mock_docker "$@"; }
+  err() { :; }
   # shellcheck disable=SC1091
   source "$TMP/resolve.sh"
 
