@@ -1175,7 +1175,9 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				unlockNode()
 				return
 			}
-			if a.agentTelemetrySeq == nil { a.agentTelemetrySeq = make(map[string]uint64) }
+			if a.agentTelemetrySeq == nil {
+				a.agentTelemetrySeq = make(map[string]uint64)
+			}
 			a.agentTelemetrySeq[machineCode]++
 			telemetryEventSeq := a.agentTelemetrySeq[machineCode]
 			// The socket was authenticated at upgrade. Its generation/session
