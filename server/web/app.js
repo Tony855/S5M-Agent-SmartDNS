@@ -534,12 +534,23 @@ createApp({
             if (index >= 0) {
               const previous = agentEntries.value[index];
               const queued = message.type === 'agent.command.queued';
+              const commandID = String(message.command_id || '');
+              const eventAtMs = Number(message.at_ms) || (Number(message.at) > 0 ? Number(message.at) * 1000 : Date.now());
+              const previousAtMs = Number(previous.lastCommandAtMs)
+                || (Number(previous.lastCommandAt) > 0 ? Number(previous.lastCommandAt) * 1000 : 0);
+              // Command events may be delayed or reordered. Keep the newest
+              // server event, and never let a duplicate queued event downgrade
+              // the terminal result for the same command ID.
+              if (eventAtMs < previousAtMs ||
+                  (queued && commandID && commandID === String(previous.lastCommandId || '')
+                    && previous.lastCommandStatus && previous.lastCommandStatus !== 'queued')) return;
               agentEntries.value.splice(index, 1, {
                 ...previous,
-                lastCommandId: String(message.command_id || previous.lastCommandId || ''),
+                lastCommandId: commandID || previous.lastCommandId || '',
                 lastCommandStatus: queued ? 'queued' : String(message.status || 'unknown'),
                 lastCommandMessage: queued ? ('命令已排队' + (message.version ? '：' + message.version : '')) : String(message.message || ''),
-                lastCommandAt: Number(message.at) || Math.floor(Date.now() / 1000)
+                lastCommandAt: Math.floor(eventAtMs / 1000),
+                lastCommandAtMs: eventAtMs
               });
             }
             // A successful SmartDNS read persists the Agent's disk YAML before
