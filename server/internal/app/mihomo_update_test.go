@@ -2,8 +2,8 @@ package app
 
 import (
 	"bytes"
-	"context"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -12,9 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"time"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseMihomoVersion(t *testing.T) {
@@ -235,7 +235,7 @@ func TestRunMihomoVersionCommandEnforcesTimeout(t *testing.T) {
 		t.Skip("uses a POSIX executable fixture")
 	}
 	path := filepath.Join(t.TempDir(), "mihomo-hangs")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\\nexec sleep 5\\n"), 0700); err != nil {
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexec sleep 5\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	started := time.Now()
@@ -256,7 +256,7 @@ func TestRunMihomoVersionCommandReturnsVersionOutput(t *testing.T) {
 		t.Skip("uses a POSIX executable fixture")
 	}
 	path := filepath.Join(t.TempDir(), "mihomo-version")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\\necho 'Mihomo Meta v1.19.33 linux amd64'\\n"), 0700); err != nil {
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho 'Mihomo Meta v1.19.33 linux amd64'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	output, err := runMihomoVersionCommand(context.Background(), path, time.Second)
