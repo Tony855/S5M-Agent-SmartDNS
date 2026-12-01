@@ -51,6 +51,14 @@ if [[ -f "${CONFIG_FILE}" ]]; then
   source "${CONFIG_FILE}"
 fi
 
+# Migrate the previous default loopback Web mapping in existing saved configs.
+# Preserve all other custom mappings and keep Mihomo ports loopback-only.
+for port_index in "${!PORT_MAP[@]}"; do
+  if [[ "${PORT_MAP[$port_index]}" == "127.0.0.1:80:80/tcp" ]]; then
+    PORT_MAP[$port_index]="0.0.0.0:80:80/tcp"
+  fi
+done
+
 # Migrate the retired generic package name to the canonical no-SmartDNS
 # package. The old generic package was the no-SmartDNS build; preserve its
 # tag so operators do not silently jump release channels.
