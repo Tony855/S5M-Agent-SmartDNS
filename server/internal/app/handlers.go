@@ -310,9 +310,12 @@ func (a *App) handleGetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Req
 	if token == "" || token == strings.TrimSpace(settings["agent_token"]) {
 		writeErr(w, http.StatusNotFound, "节点不存在或未授权"); return
 	}
-	raw := strings.TrimSpace(settings["smartdns_routing_config_"+code])
-	strategy := "legacy"
-	if raw == "" { strategy = "legacy" } else {
+	key := "smartdns_routing_config_"+code
+	raw, exists := settings[key]
+	strategy := SmartDNSDefaultStrategy
+	if exists && strings.TrimSpace(raw) == "" {
+		strategy = "legacy"
+	} else if strings.TrimSpace(raw) != "" {
 		var cfg SmartDNSRoutingConfig
 		if err := json.Unmarshal([]byte(raw), &cfg); err != nil { writeErr(w, http.StatusInternalServerError, "节点 SmartDNS 策略数据无效"); return }
 		strategy = cfg.Strategy
