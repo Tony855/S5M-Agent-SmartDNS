@@ -174,7 +174,9 @@ jobs:
           lock_helper = Path("scripts/server-installer/with-mihomo-update-lock.py").read_text(encoding="utf-8")
           assert 'O_NOFOLLOW' in lock_helper
           assert 'LEGACY_LOCK' in lock_helper
-          assert 's5m-server/mihomo-update.lock' in Path("scripts/server-installer/s5m-server-tmpfiles.conf").read_text(encoding="utf-8")
+          tmpfiles = Path("scripts/server-installer/s5m-server-tmpfiles.conf").read_text(encoding="utf-8")
+          assert 's5m-server/mihomo-update.lock' in tmpfiles
+          assert 'z /run/lock/s5m-server/mihomo-update.lock 0660 root s5m-server -' in tmpfiles
           assert 'with-mihomo-update-lock.py' in installer_entry
           assert 'syscall.Flock' in handlers
           assert '"$BACKUP/mihomo.bin"' in installer
@@ -245,6 +247,9 @@ jobs:
           print("Agent deployment security and rollback contract verified.")
 
           PY
+
+      - name: Test protected Mihomo installer lock
+        run: python3 scripts/tests/test_mihomo_update_lock.py
 
       - name: Test interrupted Mihomo update recovery
         run: bash scripts/tests/mihomo-update-recovery.sh
