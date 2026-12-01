@@ -2807,39 +2807,39 @@ func TestPruneDanglingProxyReferencesCleansNestedGroupsAndRules(t *testing.T) {
 }
 
 func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
-\tstore, err := OpenStore(filepath.Join(t.TempDir(), "node-tun-dns-isolation.db"))
-\tif err != nil { t.Fatalf("OpenStore: %v", err) }
-\tdefer store.db.Close()
-\tif err := store.UpdateSettings(map[string]string{
-\t\t"agent_machine_node-a": "token-a",
-\t\t"agent_machine_node-b": "token-b",
-\t\t"agent_mihomo_secret_node-a": "secret-a",
-\t\t"agent_mihomo_secret_node-b": "secret-b",
-\t}); err != nil { t.Fatalf("UpdateSettings: %v", err) }
-\tconfigs := map[string]string{
-\t\t"node-a": "secret: secret-a\\ntun:\\n  enable: false\\ndns:\\n  enable: true\\n",
-\t\t"node-b": "secret: secret-b\\ntun:\\n  enable: true\\ndns:\\n  enable: false\\n",
-\t}
-\tfor code, yamlText := range configs {
-\t\tif err := store.SaveNodeConfig(code, yamlText); err != nil { t.Fatalf("SaveNodeConfig(%s): %v", code, err) }
-\t}
-\tapp := &App{store: store}
-\tif err := app.syncAuthorizedNodeConfigs(); err != nil { t.Fatalf("syncAuthorizedNodeConfigs: %v", err) }
-\tfor code, want := range map[string]struct{ tun, dns bool }{
-\t\t"node-a": {tun: false, dns: true},
-\t\t"node-b": {tun: true, dns: false},
-\t} {
-\t\tsaved, err := store.GetNodeConfig(code)
-\t\tif err != nil || saved == nil { t.Fatalf("GetNodeConfig(%s): saved=%+v err=%v", code, saved, err) }
-\t\tvar root map[string]any
-\t\tif err := yaml.Unmarshal([]byte(saved.YAML), &root); err != nil { t.Fatalf("decode %s YAML: %v", code, err) }
-\t\ttun, tunOK := root["tun"].(map[string]any)
-\t\tvar gotTUN any
-\t\tif tunOK { gotTUN = tun["enable"] }
-\t\tif !tunOK || gotTUN != want.tun { t.Errorf("%s TUN enable=%#v, want %v", code, gotTUN, want.tun) }
-\t\tdns, dnsOK := root["dns"].(map[string]any)
-\t\tvar gotDNS any
-\t\tif dnsOK { gotDNS = dns["enable"] }
-\t\tif !dnsOK || gotDNS != want.dns { t.Errorf("%s DNS enable=%#v, want %v", code, gotDNS, want.dns) }
-\t}
+	store, err := OpenStore(filepath.Join(t.TempDir(), "node-tun-dns-isolation.db"))
+	if err != nil { t.Fatalf("OpenStore: %v", err) }
+	defer store.db.Close()
+	if err := store.UpdateSettings(map[string]string{
+		"agent_machine_node-a": "token-a",
+		"agent_machine_node-b": "token-b",
+		"agent_mihomo_secret_node-a": "secret-a",
+		"agent_mihomo_secret_node-b": "secret-b",
+	}); err != nil { t.Fatalf("UpdateSettings: %v", err) }
+	configs := map[string]string{
+		"node-a": "secret: secret-a\\ntun:\\n  enable: false\\ndns:\\n  enable: true\\n",
+		"node-b": "secret: secret-b\\ntun:\\n  enable: true\\ndns:\\n  enable: false\\n",
+	}
+	for code, yamlText := range configs {
+		if err := store.SaveNodeConfig(code, yamlText); err != nil { t.Fatalf("SaveNodeConfig(%s): %v", code, err) }
+	}
+	app := &App{store: store}
+	if err := app.syncAuthorizedNodeConfigs(); err != nil { t.Fatalf("syncAuthorizedNodeConfigs: %v", err) }
+	for code, want := range map[string]struct{ tun, dns bool }{
+		"node-a": {tun: false, dns: true},
+		"node-b": {tun: true, dns: false},
+	} {
+		saved, err := store.GetNodeConfig(code)
+		if err != nil || saved == nil { t.Fatalf("GetNodeConfig(%s): saved=%+v err=%v", code, saved, err) }
+		var root map[string]any
+		if err := yaml.Unmarshal([]byte(saved.YAML), &root); err != nil { t.Fatalf("decode %s YAML: %v", code, err) }
+		tun, tunOK := root["tun"].(map[string]any)
+		var gotTUN any
+		if tunOK { gotTUN = tun["enable"] }
+		if !tunOK || gotTUN != want.tun { t.Errorf("%s TUN enable=%#v, want %v", code, gotTUN, want.tun) }
+		dns, dnsOK := root["dns"].(map[string]any)
+		var gotDNS any
+		if dnsOK { gotDNS = dns["enable"] }
+		if !dnsOK || gotDNS != want.dns { t.Errorf("%s DNS enable=%#v, want %v", code, gotDNS, want.dns) }
+	}
 }
