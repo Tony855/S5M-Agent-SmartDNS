@@ -41,7 +41,7 @@ Compose 示例允许通过环境变量覆盖镜像引用，默认值保持现有
 | 独立 SmartDNS | `SMARTDNS_IMAGE` | `ghcr.io/tony855/smartdns:latest` |
 | 主控 Mihomo | `MIHOMO_IMAGE` | `metacubex/mihomo:v1.19.12` |
 
-在 Compose 文件所在目录创建仅本机使用的 `.env`，并填入经过验证的固定版本标签或 digest：
+在 Compose 项目目录（通常是执行 `docker compose` 命令的工作目录）创建仅本机使用的 `.env`，并填入经过验证的固定版本标签或 digest。若从其他目录调用 Compose，请使用 `--project-directory` 明确指定项目目录，避免 `.env` 被从错误位置读取：
 
 ```dotenv
 S5M_AGENT_IMAGE=ghcr.io/tony855/s5m-agent-smartdns@sha256:替换为已验证的多架构manifest-digest
