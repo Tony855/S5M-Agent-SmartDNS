@@ -41,7 +41,7 @@ run_menu() {
 
 run_menu_exit() {
   local config="$1"
-  printf '0\\n' | sudo env PATH="$TMP/bin:$PATH" \
+  printf '0\n' | sudo env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" \
     bash "$SCRIPT" menu >"$TMP/output.log" 2>&1
 }
