@@ -1657,6 +1657,20 @@ func TestGeneratedAgentConfigKeepsControllerDNSBootstrapPolicy(t *testing.T) {
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("controller bootstrap must preserve the domestic SmartDNS policy: %#v", policy["geosite:cn"])
 	}
+	if dns["fake-ip-filter-mode"] != "blacklist" {
+		t.Fatalf("generated controller config must exclude v2net hosts from Fake-IP: %#v", dns["fake-ip-filter-mode"])
+	}
+	filters, ok := dns["fake-ip-filter"].([]any)
+	if !ok {
+		t.Fatalf("generated Fake-IP filter missing: %#v", dns["fake-ip-filter"])
+	}
+	for _, required := range []string{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
+		found := false
+		for _, raw := range filters {
+			if raw == required { found = true; break }
+		}
+		if !found { t.Errorf("generated Fake-IP filter missing %q: %#v", required, filters) }
+	}
 }
 
 func TestSmartDNSProcessRoutingRuleOmittedWithoutUsableProxy(t *testing.T) {
