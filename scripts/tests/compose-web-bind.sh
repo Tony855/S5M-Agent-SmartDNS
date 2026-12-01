@@ -20,4 +20,9 @@ for compose_file in "${compose_files[@]}"; do
   fi
 done
 
-echo "Agent Compose management Web bindings default to loopback."
+# Compose images can be pinned by operators without editing tracked examples.
+grep -Fq 'image: ${S5M_AGENT_IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:dev}' s5m-agent/docker-compose.yml
+grep -Fq 'image: ${S5M_AGENT_IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:dev}' s5m-agent/smartdns/docker-compose.example.yml
+grep -Fq 'image: ${SMARTDNS_IMAGE:-ghcr.io/tony855/smartdns:latest}' docker/smartdns/compose.example.yaml
+
+echo "Agent Compose management Web bindings and image overrides validated."
