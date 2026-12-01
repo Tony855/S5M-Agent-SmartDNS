@@ -7,6 +7,7 @@ import (
 	"context"
 	cryptorand "crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -2767,6 +2768,48 @@ func newAgentHTTPServer(handler http.Handler) *http.Server {
 	}
 }
 
+// agentTLSCertificatePaths returns the mounted certificate pair. Private keys
+// must remain outside the image and are normally mounted read-only by Docker.
+func agentTLSCertificatePaths() (string, string) {
+	certFile := strings.TrimSpace(os.Getenv("S5M_AGENT_TLS_CERT_FILE"))
+	keyFile := strings.TrimSpace(os.Getenv("S5M_AGENT_TLS_KEY_FILE"))
+	if certFile == "" { certFile = "/run/secrets/s5m-agent/tls.crt" }
+	if keyFile == "" { keyFile = "/run/secrets/s5m-agent/tls.key" }
+	return certFile, keyFile
+}
+
+// newAgentHTTPSServer validates the certificate before opening the listener.
+// GetCertificate reloads the pair for each new TLS handshake, so an atomic
+// certificate renewal becomes active without restarting the Agent container.
+func newAgentHTTPSServer(handler http.Handler) (*http.Server, error) {
+	certFile, keyFile := agentTLSCertificatePaths()
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("加载 Agent HTTPS 证书失败（%s / %s）: %w", certFile, keyFile, err)
+	}
+	addr := strings.TrimSpace(os.Getenv("S5M_AGENT_HTTPS_ADDR"))
+	if addr == "" { addr = ":8443" }
+	server := &http.Server{
+		Addr: addr,
+		Handler: handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 15 * time.Second,
+		WriteTimeout: 20 * time.Second,
+		IdleTimeout: 60 * time.Second,
+		MaxHeaderBytes: 16 << 10,
+		TLSConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			Certificates: []tls.Certificate{cert},
+			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+				latest, loadErr := tls.LoadX509KeyPair(certFile, keyFile)
+				if loadErr != nil { return nil, fmt.Errorf("重新加载 Agent HTTPS 证书失败: %w", loadErr) }
+					return &latest, nil
+			},
+		},
+	}
+	return server, nil
+}
+
 // Track the single active control-plane socket so a successful rebind can
 // terminate the old authenticated session immediately. The reconnect loop then
 // rereads agent.json and authenticates with the newly committed token.
@@ -3122,10 +3165,21 @@ func main() {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]string{"message": "绑定成功"})
 		})
-		fmt.Println("Agent Web 服务已启动: :80")
-		server := newAgentHTTPServer(http.DefaultServeMux)
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			fmt.Println("Agent Web 服务启动失败:", err)
+		fmt.Println("Agent 本机 HTTP 服务已启动: :80")
+		httpServer := newAgentHTTPServer(http.DefaultServeMux)
+		go func() {
+			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				fmt.Println("Agent 本机 HTTP 服务启动失败:", err)
+			}
+		}()
+		httpsServer, tlsErr := newAgentHTTPSServer(http.DefaultServeMux)
+		if tlsErr != nil {
+			fmt.Println("Agent HTTPS 服务未启动（不会降级或伪装为 HTTPS）:", tlsErr)
+		} else {
+			fmt.Printf("Agent HTTPS 服务已启动: %s (TLS >= 1.2)\\n", httpsServer.Addr)
+			if err := httpsServer.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+				fmt.Println("Agent HTTPS 服务启动失败:", err)
+			}
 		}
 	}()
 
