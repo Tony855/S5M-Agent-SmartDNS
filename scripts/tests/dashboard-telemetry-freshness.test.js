@@ -38,6 +38,18 @@ for (const field of ['smartdnsRunning: false', 'smartdnsDNSHealthy: false', 'sma
 assert.equal(staleAgentBranch.includes('smartdnsEnabled:'), false,
   'heartbeat timeout must preserve the server desired SmartDNS setting');
 
+const initialAgentMapping = source.match(/list\.push\(\{[\s\S]*?\n          \}\);/);
+assert.ok(initialAgentMapping, 'initial Agent snapshot mapping must exist');
+for (const field of [
+  'smartdnsRunning: online && status.smartdns_running === true',
+  'smartdnsDomesticListener: online && status.smartdns_domestic_listener === true',
+  "smartdnsDomesticReported: online && typeof status.smartdns_domestic_listener === 'boolean'",
+  'smartdnsDNSHealthy: online && status.smartdns_dns_healthy === true'
+]) {
+  assert.equal(initialAgentMapping[0].includes(field), true,
+    `offline initial snapshots must not expose stale runtime field: ${field}`);
+}
+
 const telemetryHelper = source.match(/const normalizeTelemetryFields = \(status, receivedAt\) => \{[\s\S]*?\n    \};/);
 assert.ok(telemetryHelper, 'shared telemetry normalizer must exist');
 vm.runInNewContext(telemetryHelper[0] + '\nthis.normalizeTelemetryFields = normalizeTelemetryFields;', context);
