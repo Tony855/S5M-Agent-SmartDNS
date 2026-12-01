@@ -360,6 +360,23 @@ func TestConfigTransactionKeepsBackupWhenCleanupFailsAfterHealthyCommit(t *testi
 	if _, err := os.Stat(filepath.Join(dir, "smartdns.conf.previous")); err != nil {
 		t.Fatalf("failed cleanup must retain SmartDNS recovery copy: %v", err)
 	}
+	journalPath := configTransactionRecoveryPath()
+	if _, err := os.Stat(journalPath); err != nil {
+		t.Fatalf("failed backup cleanup must retain committed recovery journal: %v", err)
+	}
+
+	// A later startup must retry the committed cleanup and remove both the
+	// stale sidecar and its journal without rolling back the healthy config.
+	transactionRemoveBackup = removeTransactionBackup
+	if err := recoverInterruptedConfigTransactionWithRuntimeChecks(false); err != nil {
+		t.Fatalf("retry committed transaction cleanup on startup: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf.previous")); !os.IsNotExist(err) {
+		t.Fatalf("startup cleanup should remove retained SmartDNS backup, Lstat error=%v", err)
+	}
+	if _, err := os.Lstat(journalPath); !os.IsNotExist(err) {
+		t.Fatalf("startup cleanup should remove committed journal after backups, Lstat error=%v", err)
+	}
 }
 
 
