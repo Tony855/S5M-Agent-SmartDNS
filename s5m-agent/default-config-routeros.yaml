@@ -34,6 +34,10 @@ dns:
     - https://dns.cloudflare.com/dns-query
     - https://dns.google/dns-query
   nameserver-policy:
+    # Resolve the controller domain through independent DoT bootstrap DNS.
+    "+.v2net.cc":
+      - tls://223.5.5.5
+      - tls://223.6.6.6
     "geosite:cn":
       - tls://223.5.5.5
       - tls://223.6.6.6
@@ -47,6 +51,9 @@ proxies: []
 proxy-groups: []
 rules:
   - DOMAIN-SUFFIX,v2net.cc,DIRECT
+  # Permit only the literal-IP DoT bootstrap endpoints required for v2net.cc.
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - MATCH,REJECT
 tun:
   enable: false
