@@ -38,6 +38,22 @@ for (const field of ['smartdnsRunning: false', 'smartdnsDNSHealthy: false', 'sma
 assert.equal(staleAgentBranch.includes('smartdnsEnabled:'), false,
   'heartbeat timeout must preserve the server desired SmartDNS setting');
 
+const listBuilderStart = source.indexOf('const loadAgentsData = async () => {');
+assert.notEqual(listBuilderStart, -1, 'Agent list snapshot loader must exist');
+const listBuilderEnd = source.indexOf('const loadMachineProxyModes = async', listBuilderStart);
+assert.notEqual(listBuilderEnd, -1, 'Agent list snapshot loader must close');
+const listBuilder = source.slice(listBuilderStart, listBuilderEnd);
+for (const field of [
+  'smartdnsRunning: online && status.smartdns_running === true',
+  'smartdnsDomesticListener: online && status.smartdns_domestic_listener === true',
+  "smartdnsDomesticReported: online && typeof status.smartdns_domestic_listener === 'boolean'",
+  'smartdnsDNSHealthy: online && status.smartdns_dns_healthy === true'
+]) {
+  assert.equal(listBuilder.includes(field), true, \`offline snapshot must not present runtime field: \${field}\`);
+}
+assert.match(listBuilder, /smartdnsEnabled: typeof item\\.smartdns_enabled === 'boolean'/,
+  'server desired SmartDNS setting remains independent of runtime liveness');
+
 const telemetryHelper = source.match(/const normalizeTelemetryFields = \(status, receivedAt\) => \{[\s\S]*?\n    \};/);
 assert.ok(telemetryHelper, 'shared telemetry normalizer must exist');
 vm.runInNewContext(telemetryHelper[0] + '\nthis.normalizeTelemetryFields = normalizeTelemetryFields;', context);
