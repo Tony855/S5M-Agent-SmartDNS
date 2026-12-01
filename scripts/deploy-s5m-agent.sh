@@ -42,8 +42,24 @@ CAP_ADD=(
 # 额外环境变量（成对: -e KEY=VALUE）
 EXTRA_ENVS=()
 
-# 若存在配置文件则加载（可持久化交互式修改）
-if [[ -f "${CONFIG_FILE}" ]]; then
+# Root 会执行配置文件中的 Bash 代码；仅加载 root 私有、非符号链接的普通文件。
+if [[ -e "${CONFIG_FILE}" || -L "${CONFIG_FILE}" ]]; then
+  if [[ -L "${CONFIG_FILE}" || ! -f "${CONFIG_FILE}" ]]; then
+    printf '[x] 拒绝加载非普通文件或符号链接配置：%s\\n' "${CONFIG_FILE}" >&2
+    exit 1
+  fi
+  config_uid="$(stat -c '%u' -- "${CONFIG_FILE}")" || {
+    printf '[x] 无法检查配置文件所有者：%s\\n' "${CONFIG_FILE}" >&2
+    exit 1
+  }
+  config_mode="$(stat -c '%a' -- "${CONFIG_FILE}")" || {
+    printf '[x] 无法检查配置文件权限：%s\\n' "${CONFIG_FILE}" >&2
+    exit 1
+  }
+  if [[ "${config_uid}" != "0" ]] || (( (8#${config_mode}) & 077 )); then
+    printf '[x] 配置文件必须由 root 拥有且权限不得向组或其他用户开放（建议 0600）：%s\\n' "${CONFIG_FILE}" >&2
+    exit 1
+  fi
   # shellcheck disable=SC1090
   source "${CONFIG_FILE}"
 fi
