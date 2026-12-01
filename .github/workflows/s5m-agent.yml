@@ -96,7 +96,7 @@ jobs:
           trap cleanup EXIT
           sudo modprobe tun || true
           if [[ ! -c /dev/net/tun ]]; then sudo mkdir -p /dev/net; sudo mknod /dev/net/tun c 10 200; sudo chmod 600 /dev/net/tun; fi
-          docker run -d --name "$name" --platform "${{ matrix.platform }}" --restart no --cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun -p 127.0.0.1::80/tcp -v "$data:/data" "${{ matrix.tag }}" >/dev/null
+          docker run -d --name "$name" --platform "${{ matrix.platform }}" --restart no --cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun --dns=8.8.8.8 --dns=1.1.1.1 -p 127.0.0.1::80/tcp -v "$data:/data" "${{ matrix.tag }}" >/dev/null
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$name")"
             health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$name")"
@@ -107,6 +107,12 @@ jobs:
           if [[ "$(docker inspect --format '{{.State.Health.Status}}' "$name")" != healthy ]]; then docker inspect --format '{{json .State.Health}}' "$name"; docker logs "$name"; docker exec "$name" /healthcheck.sh || true; exit 1; fi
           docker exec "$name" pidof mihomo
           docker exec "$name" /healthcheck.sh
+          # Verify both the container system resolver (8.8.8.8/1.1.1.1, DNS-hijacked)
+          # and Mihomo's local listener can resolve the controller hostname.
+          docker exec "$name" sh -ec '
+            dig +short +time=6 +tries=1 bind.v2net.cc A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
+            dig +short +time=6 +tries=1 @127.0.0.1 -p 5353 bind.v2net.cc A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
+          '
           docker exec "$name" sh -ec 'test ! -e /usr/sbin/smartdns; ! pidof smartdns; ! grep -Eq "6053|6054|smartdns" /app/default-config.yaml; grep -q "127.0.0.1:5353" /app/default-config.yaml'
           if docker port "$name" 8088/tcp 2>/dev/null | grep -q .; then echo "Mihomo controller API 8088 must not be published" >&2; exit 1; fi
           # Upgrade-path smoke: seed an old SmartDNS config and prove startup
