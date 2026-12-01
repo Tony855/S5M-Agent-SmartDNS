@@ -7,12 +7,16 @@ on:
     paths:
       - "server/**"
       - "s5m-agent/**"
+      - ".github/workflows/smartdns-dns-ingress-lab.yml"
+      - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/smartdns-routing-validation.yml"
   pull_request:
     branches: [main]
     paths:
       - "server/**"
       - "s5m-agent/**"
+      - ".github/workflows/smartdns-dns-ingress-lab.yml"
+      - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/smartdns-routing-validation.yml"
 
 permissions:
