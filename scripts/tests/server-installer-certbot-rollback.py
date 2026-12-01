@@ -12,7 +12,7 @@ rollback = transaction[transaction.index("rollback_install() {"):transaction.ind
 # can parse and rewrite server blocks outside the S5M site file.
 assert "certbot certonly --webroot" in https
 assert "--webroot-path \"$ACME_WEBROOT\"" in https
-assert "--cert-name \"$S5M_DOMAIN\" -d \"$S5M_DOMAIN\"" in https
+assert '--cert-name "$S5M_DOMAIN" --deploy-hook "systemctl reload nginx" -d "$S5M_DOMAIN"' in https
 assert "--nginx" not in https
 assert '--deploy-hook "systemctl reload nginx"' in https
 assert "ACME_WEBROOT=\"/var/www/s5m-server-acme\"" in transaction
