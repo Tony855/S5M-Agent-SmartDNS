@@ -1951,3 +1951,27 @@ func TestValidateSmartDNSRoutingConfigUsesOnlyNodeAndGlobalProxies(t *testing.T)
 	}
 }
 
+
+
+func TestHandleGetMachineSmartDNSRoutingDistinguishesDefaultFromLegacyOverride(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "get-node-smartdns-routing.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.db.Close()
+	if err := store.UpdateSettings(map[string]string{
+		"agent_machine_node-a":"token-a",
+		"agent_machine_node-b":"token-b",
+		"smartdns_routing_config_node-b":"",
+	}); err != nil { t.Fatal(err) }
+	app := &App{store:store}
+	for code, want := range map[string]string{"node-a":SmartDNSDefaultStrategy,"node-b":"legacy"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/"+code+"/smartdns-routing", nil)
+		req.SetPathValue("code", code)
+		rec := httptest.NewRecorder()
+		app.handleGetMachineSmartDNSRouting(rec, req)
+		if rec.Code != http.StatusOK { t.Fatalf("%s status=%d body=%s",code,rec.Code,rec.Body.String()) }
+		var got map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil { t.Fatal(err) }
+		if got["strategy"] != want { t.Fatalf("%s strategy=%q want %q",code,got["strategy"],want) }
+	}
+}
+
