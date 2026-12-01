@@ -1083,6 +1083,7 @@ func isGzipHeader(header []byte) bool {
 }
 
 const mihomoServerUpdateLockPath = "/var/lib/s5m-server/.mihomo-update.lock"
+const mihomoUpdateJournalPath = "/var/lib/s5m-server/.mihomo-update.pending"
 
 var mihomoServerUpdateMu sync.Mutex
 
@@ -1120,6 +1121,1165 @@ func acquireMihomoServerUpdateWithLockPath(path string) (func(), bool) {
 
 func acquireMihomoServerUpdate() (func(), bool) {
 	return acquireMihomoServerUpdateWithLockPath(mihomoServerUpdateLockPath)
+}
+
+func writeMihomoUpdateJournal(path, version string) error {
+	if !regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+package app
+
+import (
+	"context"
+	"math"
+	"compress/gzip"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
+	"gopkg.in/yaml.v3"
+)
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	slog.Error("API 报错", "code", code, "msg", msg)
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+const maxJSONRequestBody = 2 << 20
+
+var errRequestBodyTooLarge = errors.New("请求体超过大小限制")
+
+func decodeLimited(r *http.Request, maxBytes int64, sizeLabel string, v any) error {
+	if maxBytes <= 0 {
+		return errors.New("请求体大小限制无效")
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(body)) > maxBytes {
+		return fmt.Errorf("%w: %s", errRequestBodyTooLarge, sizeLabel)
+	}
+	if err := json.Unmarshal(body, v); err != nil {
+		return err
+	}
+	return nil
+}
+
+func decode(r *http.Request, v any) error {
+	return decodeLimited(r, maxJSONRequestBody, "2 MiB", v)
+}
+
+func decodeErrorStatus(err error) int {
+	if errors.Is(err, errRequestBodyTooLarge) {
+		return http.StatusRequestEntityTooLarge
+	}
+	return http.StatusBadRequest
+}
+
+func (a *App) handleCreateBrowserEventsTicket(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	if u == nil || u.Role != "admin" {
+		writeErr(w, http.StatusForbidden, "需要管理员权限")
+		return
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		writeErr(w, http.StatusInternalServerError, "生成实时通道授权失败")
+		return
+	}
+	ticket := hex.EncodeToString(buf)
+	now := time.Now()
+	a.browserTicketMu.Lock()
+	if a.browserTickets == nil {
+		a.browserTickets = make(map[string]browserWSTicket)
+	}
+	for key, value := range a.browserTickets {
+		if !value.ExpiresAt.After(now) {
+			delete(a.browserTickets, key)
+		}
+	}
+	a.browserTickets[ticket] = browserWSTicket{Username: u.Username, AuthVersion: u.AuthVersion, ExpiresAt: now.Add(30 * time.Second)}
+	a.browserTicketMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"ticket": ticket, "expires_in": 30})
+}
+
+func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
+	clientKey := loginClientKey(r)
+	if allowed, retryAfter := a.loginLimiter.allow(clientKey, time.Now()); !allowed {
+		seconds := int(math.Ceil(retryAfter.Seconds()))
+		if seconds < 1 {
+			seconds = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeErr(w, http.StatusTooManyRequests, "登录尝试过于频繁，请稍后重试")
+		return
+	}
+	var in struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := decodeLimited(r, 8<<10, "8 KiB", &in); err != nil {
+		writeErr(w, decodeErrorStatus(err), "参数错误")
+		return
+	}
+	u, err := a.store.UserByUsername(in.Username)
+	if err != nil || u == nil || !u.Enabled {
+		// Perform the same bcrypt work for unknown/disabled accounts to reduce
+		// username-enumeration timing differences.
+		_ = bcrypt.CompareHashAndPassword(dummyLoginPasswordHash, []byte(in.Password))
+		writeErr(w, http.StatusUnauthorized, "账号或密码错误")
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(in.Password)) != nil {
+		writeErr(w, http.StatusUnauthorized, "账号或密码错误")
+		return
+	}
+	a.loginLimiter.reset(clientKey)
+	tok, err := a.signToken(u)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "生成登录凭证失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "user": u})
+}
+
+func (a *App) handleMe(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, currentUser(r)) }
+
+const (
+	minimumPasswordRunes = 12
+	maximumPasswordBytes = 72 // bcrypt silently truncates passwords beyond 72 bytes.
+)
+
+func validateNewPassword(password string) string {
+	if utf8.RuneCountInString(password) < minimumPasswordRunes {
+		return "新密码至少需要 12 个字符"
+	}
+	if len(password) > maximumPasswordBytes {
+		return "新密码不能超过 72 个 UTF-8 字节"
+	}
+	return ""
+}
+
+func (a *App) handlePassword(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Old string `json:"old"`
+		New string `json:"new"`
+	}
+
+	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "参数错误")
+		return
+	}
+	if policyError := validateNewPassword(in.New); policyError != "" {
+		writeErr(w, http.StatusBadRequest, policyError)
+		return
+	}
+
+	cu := currentUser(r)
+	if cu == nil {
+		writeErr(w, http.StatusUnauthorized, "未登录")
+		return
+	}
+
+	u, err := a.store.UserByUsername(cu.Username)
+	if err != nil || u == nil || !u.Enabled {
+		writeErr(w, http.StatusUnauthorized, "账号不存在或已禁用，请重新登录")
+		return
+	}
+
+	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(in.Old)) != nil {
+		writeErr(w, http.StatusUnauthorized, "原密码错误")
+		return
+	}
+
+	h, err := bcrypt.GenerateFromPassword([]byte(in.New), bcrypt.DefaultCost)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "密码处理失败")
+		return
+	}
+
+	if err := a.store.UpdatePassword(u.ID, u.PasswordHash, string(h)); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeErr(w, http.StatusConflict, "密码已在其他请求中更新，请重新登录")
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, "密码保存失败")
+		return
+	}
+
+	a.revokeBrowserEventSessions(u.Username)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "密码已更新，所有旧登录凭证和实时管理连接已撤销，请使用新密码重新登录"})
+}
+
+func isInternalSettingKey(key string) bool {
+	for _, prefix := range []string{
+		"agent_machine_", "agent_mihomo_secret_", "agent_secret_", "agent_command_",
+		"agent_command_result_", "smartdns_config_", "smartdns_enabled_", "agent_lastseen_", "agent_status_", "mihomo_secret_",
+	} {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return key == "agent_token"
+}
+
+func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := a.store.GetSettings()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "读取设置失败")
+		return
+	}
+	// Do not return credentials, queued commands, or runtime telemetry through the
+	// generic settings endpoint. Dedicated Agent endpoints expose only necessary fields.
+	publicSettings := make(map[string]string, len(settings))
+	for key, value := range settings {
+		if !isInternalSettingKey(key) {
+			publicSettings[key] = value
+		}
+	}
+	writeJSON(w, http.StatusOK, publicSettings)
+}
+
+func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var in map[string]string
+	if err := decode(r, &in); err != nil || in == nil {
+		writeErr(w, http.StatusBadRequest, "参数错误")
+		return
+	}
+	for key := range in {
+		if isInternalSettingKey(key) {
+			writeErr(w, http.StatusBadRequest, "禁止通过通用设置接口修改内部授权、密钥或 Agent 命令字段")
+			return
+		}
+	}
+	if mode, ok := in["proxy_routing_mode"]; ok {
+		switch strings.TrimSpace(mode) {
+		case "global", "split", "rule", "return", "game":
+		default:
+			writeErr(w, http.StatusBadRequest, "代理模式必须是 global、split、rule、return 或 game")
+			return
+		}
+	}
+	if raw, ok := in["smartdns_routing_config"]; ok {
+		var cfg SmartDNSRoutingConfig
+		if strings.TrimSpace(raw) == "" {
+			// Empty value explicitly opts out of the default shared SmartDNS fallback and restores legacy behavior.
+			in["smartdns_routing_config"] = ""
+		} else {
+			if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+				writeErr(w, http.StatusBadRequest, "SmartDNS 路由设置必须是有效 JSON: "+err.Error())
+				return
+			}
+			if cfg.Mode == SmartDNSProxyModePerClient {
+				writeErr(w, http.StatusBadRequest, "按客户端独立出口尚未完成隔离 DNS 运行时，暂不允许启用")
+				return
+			}
+			if cfg.Mode != SmartDNSProxyModeShared {
+				writeErr(w, http.StatusBadRequest, "SmartDNS 模式必须是 shared；留空可恢复旧行为")
+				return
+			}
+			if cfg.Strategy != "" && cfg.Strategy != SmartDNSStrategyFallback && cfg.Strategy != SmartDNSStrategyURLTest && cfg.Strategy != SmartDNSStrategySelect {
+				writeErr(w, http.StatusBadRequest, "SmartDNS 策略必须是 fallback、url-test 或 select")
+				return
+			}
+			if cfg.Strategy == "" {
+				cfg.Strategy = SmartDNSDefaultStrategy
+			}
+			normalized, err := json.Marshal(cfg)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, "SmartDNS 路由设置无法序列化")
+				return
+			}
+			in["smartdns_routing_config"] = string(normalized)
+		}
+	}
+	if err := a.store.UpdateSettings(in); err != nil {
+		writeErr(w, http.StatusInternalServerError, "设置保存失败")
+		return
+	}
+	// Routing and other shared settings affect generated Agent YAML. Refresh
+	// every authorized node's cached configuration before reporting success.
+	// A failure is explicit: the setting is persisted, but one or more node
+	// configurations may still be stale and require a retry.
+	if err := a.syncAuthorizedNodeConfigs(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "设置已保存，但节点配置同步失败；请重试同步: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "设置已保存，已重新生成并保存已授权节点配置；在线 Agent 将在下次拉取时应用"})
+}
+
+func (a *App) handleListInstances(w http.ResponseWriter, r *http.Request) {
+	list, err := a.store.ListInstances()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "读取实例列表失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+func validateInstance(in *Instance) string {
+	in.Name = strings.TrimSpace(in.Name)
+	in.MachineCode = strings.TrimSpace(in.MachineCode)
+	in.APIURL = strings.TrimSpace(in.APIURL)
+
+	if in.Name == "" {
+		return "实例名称不能为空"
+	}
+	if len(in.Name) > 100 {
+		return "实例名称不能超过 100 个字符"
+	}
+	if len(in.MachineCode) > 128 {
+		return "机器码不能超过 128 个字符"
+	}
+	if len(in.APIURL) > 2048 {
+		return "API 地址不能超过 2048 个字符"
+	}
+	if in.APIURL != "" {
+		parsed, err := url.ParseRequestURI(in.APIURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
+			return "API 地址必须是有效的 HTTP 或 HTTPS URL，且不能包含用户名或密码"
+		}
+	}
+	return ""
+}
+
+func (a *App) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
+	var in Instance
+	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "参数错误")
+		return
+	}
+	if msg := validateInstance(&in); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	if err := a.store.CreateInstance(&in); err != nil {
+		writeErr(w, 409, err.Error())
+		return
+	}
+	writeJSON(w, 200, in)
+}
+func (a *App) handleDeleteInstance(w http.ResponseWriter, r *http.Request) {
+	rawID := strings.TrimSpace(r.PathValue("id"))
+	id, err := strconv.ParseInt(rawID, 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, "实例 ID 无效")
+		return
+	}
+
+	if err := a.store.DeleteInstance(id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeErr(w, http.StatusNotFound, "实例不存在")
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, "删除实例失败")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"message": "已删除"})
+}
+
+func (a *App) handleListMachineProxyModes(w http.ResponseWriter, r *http.Request) {
+	modes, err := a.store.ListMachineProxyModes()
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取机器代理模式列表失败"); return }
+	writeJSON(w, http.StatusOK, modes)
+}
+
+func (a *App) handleGetMachineProxyMode(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(r.PathValue("code"))
+	if code == "" || code == "__GLOBAL__" { writeErr(w, http.StatusBadRequest, "机器码无效"); return }
+	mode, err := a.store.GetMachineProxyMode(code)
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取机器代理模式失败"); return }
+	writeJSON(w, http.StatusOK, map[string]string{"machine_code": code, "routing_mode": mode})
+}
+
+func (a *App) handleSetMachineProxyMode(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(r.PathValue("code"))
+	if code == "" || code == "__GLOBAL__" { writeErr(w, http.StatusBadRequest, "机器码无效"); return }
+	var in struct { RoutingMode string `json:"routing_mode"` }
+	if err := decode(r, &in); err != nil { writeErr(w, http.StatusBadRequest, "参数错误"); return }
+	if err := a.store.SetMachineProxyMode(code, in.RoutingMode); err != nil { writeErr(w, http.StatusBadRequest, err.Error()); return }
+	if err := a.syncAuthorizedNodeConfigs(); err != nil { writeErr(w, http.StatusInternalServerError, "机器模式已保存，但节点配置同步失败: "+err.Error()); return }
+	writeJSON(w, http.StatusOK, map[string]string{"machine_code": code, "routing_mode": strings.ToLower(strings.TrimSpace(in.RoutingMode)), "message": "机器代理模式已保存并同步"})
+}
+
+func (a *App) handleSetMachineSmartDNSEnabled(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	if user == nil || user.Role != "admin" {
+		writeErr(w, http.StatusForbidden, "仅管理员可以启停节点 SmartDNS")
+		return
+	}
+	code := strings.TrimSpace(r.PathValue("code"))
+	if code == "" || code == "__GLOBAL__" || len(code) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(code) {
+		writeErr(w, http.StatusBadRequest, "机器码格式无效")
+		return
+	}
+	var in struct { Enabled *bool `json:"enabled"` }
+	if err := decodeLimited(r, 8<<10, "8 KiB", &in); err != nil || in.Enabled == nil {
+		writeErr(w, http.StatusBadRequest, "必须明确提供 enabled 布尔值")
+		return
+	}
+	if err := a.queueAgentSmartDNSEnabled(code, *in.Enabled); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	state := "禁用"
+	if *in.Enabled { state = "启用" }
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"machine_code": code, "enabled": *in.Enabled,
+		"message": "SmartDNS " + state + "命令已排队，等待 Agent 执行并完成 DNS 健康验证",
+	})
+}
+
+func (a *App) handleListProxies(w http.ResponseWriter, r *http.Request) {
+	list, err := a.store.ListProxies()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "读取代理列表失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (a *App) validateProxy(p *Proxy) string {
+	p.Name = strings.TrimSpace(p.Name)
+	if p.Name == "" { return "名称不能为空" }
+	if len(p.Name) > 100 { return "代理名称不能超过 100 个字符" }
+	if strings.Contains(p.Name, ",") || strings.IndexFunc(p.Name, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		return "代理名称不能包含逗号或控制字符"
+	}
+	switch strings.ToUpper(p.Name) {
+	case "PROXY", "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL":
+		return "代理名称与 Mihomo 内置策略或托管分组名称冲突"
+	}
+	p.MachineCode = strings.TrimSpace(p.MachineCode)
+	if p.MachineCode != "" && p.MachineCode != "__GLOBAL__" && (len(p.MachineCode) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(p.MachineCode)) {
+		return "关联机器码格式错误；留空表示未绑定，或选择全局节点"
+	}
+	// Per-proxy routing mode is deprecated; routing is configured once per machine.
+	p.Mode = "rule"
+	p.Type = normalizeProxyType(p.Type)
+	p.Server = strings.TrimSpace(p.Server)
+	switch p.Type { case "socks5", "http", "ss", "vmess", "vless", "trojan": default: return "代理类型无效，必须是 socks5、http、ss、vmess、vless 或 trojan" }
+	if p.Server == "" || strings.ContainsAny(p.Server, " \t\r\n") { return "代理必须填写有效的服务器地址和端口，服务器地址不能包含空白字符" }
+	if p.Port < 1 || p.Port > 65535 { return "代理端口必须在 1-65535 之间" }
+	p.SourceCIDR = strings.TrimSpace(p.SourceCIDR)
+	if p.SourceCIDR == "" { p.SourceCIDR = "0.0.0.0/0" }
+	if _, _, err := net.ParseCIDR(p.SourceCIDR); err != nil { return "源 IP 必须是合法 CIDR" }
+	return ""
+}
+
+func (a *App) handleCreateProxy(w http.ResponseWriter, r *http.Request) {
+	var p Proxy
+	if err := decode(r, &p); err != nil {
+		writeErr(w, 400, "参数错误")
+		return
+	}
+	if msg := a.validateProxy(&p); msg != "" {
+		writeErr(w, 400, msg)
+		return
+	}
+	if p.Extra == nil {
+		p.Extra = map[string]any{}
+	}
+	if err := a.store.CreateProxy(&p); err != nil {
+		writeErr(w, 409, err.Error())
+		return
+	}
+	if err := a.syncAuthorizedNodeConfigs(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "代理已保存，但节点配置同步失败: "+err.Error())
+		return
+	}
+	writeJSON(w, 200, p)
+}
+
+func (a *App) handleUpdateProxy(w http.ResponseWriter, r *http.Request) {
+	rawID := strings.TrimSpace(r.PathValue("id"))
+	id, err := strconv.ParseInt(rawID, 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, "代理 ID 无效")
+		return
+	}
+	var p Proxy
+	if err := decode(r, &p); err != nil {
+		writeErr(w, 400, "参数错误")
+		return
+	}
+	p.ID = id
+	if msg := a.validateProxy(&p); msg != "" {
+		writeErr(w, 400, msg)
+		return
+	}
+	if p.Extra == nil {
+		p.Extra = map[string]any{}
+	}
+	if err := a.store.UpdateProxy(&p); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeErr(w, http.StatusNotFound, "代理不存在")
+		} else {
+			writeErr(w, http.StatusConflict, "更新代理失败: "+err.Error())
+		}
+		return
+	}
+	if err := a.syncAuthorizedNodeConfigs(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "代理已更新，但节点配置同步失败: "+err.Error())
+		return
+	}
+	writeJSON(w, 200, p)
+}
+
+func (a *App) handleDeleteProxy(w http.ResponseWriter, r *http.Request) {
+	rawID := strings.TrimSpace(r.PathValue("id"))
+	id, err := strconv.ParseInt(rawID, 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, "代理 ID 无效")
+		return
+	}
+
+	if err := a.store.DeleteProxy(id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeErr(w, http.StatusNotFound, "代理不存在")
+		} else {
+			writeErr(w, http.StatusInternalServerError, "删除代理失败: "+err.Error())
+		}
+		return
+	}
+	if err := a.syncAuthorizedNodeConfigs(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "代理已删除，但节点配置同步失败: "+err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"message": "已删除"})
+}
+
+func (a *App) handleBulkDeleteProxies(w http.ResponseWriter, r *http.Request) {
+	var in struct { IDs []int64 `json:"ids"` }
+	if err := decode(r, &in); err != nil { writeErr(w, http.StatusBadRequest, "参数错误"); return }
+	if len(in.IDs) == 0 || len(in.IDs) > 500 { writeErr(w, http.StatusBadRequest, "请选择 1-500 个代理"); return }
+	if err := a.store.DeleteProxies(in.IDs); err != nil { writeErr(w, http.StatusBadRequest, "批量删除失败: "+err.Error()); return }
+	if err := a.syncAuthorizedNodeConfigs(); err != nil { writeErr(w, http.StatusInternalServerError, "代理已批量删除，但节点配置同步失败: "+err.Error()); return }
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": len(in.IDs), "message": "批量删除成功"})
+}
+
+func (a *App) handleBulkBindProxies(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs []int64 `json:"ids"`
+		MachineCode string `json:"machine_code"`
+	}
+	if err := decode(r, &in); err != nil { writeErr(w, http.StatusBadRequest, "参数错误"); return }
+	in.MachineCode = strings.TrimSpace(in.MachineCode)
+	if len(in.IDs) == 0 || len(in.IDs) > 500 { writeErr(w, http.StatusBadRequest, "请选择 1-500 个代理"); return }
+	if in.MachineCode == "" || in.MachineCode == "__GLOBAL__" || len(in.MachineCode) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(in.MachineCode) {
+		writeErr(w, http.StatusBadRequest, "请选择有效的节点实例")
+		return
+	}
+	settings, err := a.store.GetSettings()
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取实例授权失败"); return }
+	if strings.TrimSpace(settings["agent_machine_"+in.MachineCode]) == "" {
+		writeErr(w, http.StatusBadRequest, "所选实例尚未授权，不能关联代理")
+		return
+	}
+	if err := a.store.BindProxiesToMachine(in.IDs, in.MachineCode); err != nil { writeErr(w, http.StatusBadRequest, "批量关联失败: "+err.Error()); return }
+	if err := a.syncAuthorizedNodeConfigs(); err != nil { writeErr(w, http.StatusInternalServerError, "代理已关联，但节点配置同步失败: "+err.Error()); return }
+	writeJSON(w, http.StatusOK, map[string]any{"updated": len(in.IDs), "machine_code": in.MachineCode, "message": "批量关联成功"})
+}
+
+func (a *App) handlePreview(w http.ResponseWriter, r *http.Request) {
+	yml, err := a.BuildConfig()
+	if err != nil {
+		writeErr(w, 500, "生成配置失败: "+err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]string{"yaml": yml})
+}
+func (a *App) handlePublish(w http.ResponseWriter, r *http.Request) {
+	cv, err := a.Publish()
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "message": err.Error(), "version": cv})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "message": "发布成功", "version": cv})
+}
+func (a *App) handleVersions(w http.ResponseWriter, r *http.Request) {
+	list, err := a.store.ListVersions(30)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "读取配置版本失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+func (a *App) handleRollback(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Version int `json:"version"`
+	}
+	if err := decode(r, &in); err != nil || in.Version <= 0 {
+		writeErr(w, 400, "无效")
+		return
+	}
+	cv, err := a.Rollback(in.Version)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "message": err.Error(), "version": cv})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "message": "回滚成功", "version": cv})
+}
+func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
+	list, err := a.store.ListProxies()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "读取代理概览失败")
+		return
+	}
+
+	enabled := 0
+	for _, p := range list {
+		if p.Enabled {
+			enabled++
+		}
+	}
+
+	// 先获取内核状态；内核异常时仍返回仪表盘数据。
+	mihomo := a.MihomoInfo()
+
+	var downloadTotal uint64
+	var uploadTotal uint64
+	var connections []any
+
+	resp, monitorErr := a.mihomoReq(http.MethodGet, "/connections", nil)
+	if monitorErr == nil {
+		defer resp.Body.Close()
+		if resp.StatusCode < 300 {
+			var data struct {
+				DownloadTotal uint64 `json:"downloadTotal"`
+				UploadTotal   uint64 `json:"uploadTotal"`
+				Connections   []any  `json:"connections"`
+			}
+			if raw, readErr := readMihomoAPIResponse(resp.Body, 2<<20); readErr == nil {
+				if json.Unmarshal(raw, &data) == nil {
+					downloadTotal = data.DownloadTotal
+					uploadTotal = data.UploadTotal
+					connections = data.Connections
+				}
+			}
+		}
+	}
+
+	if connections == nil {
+		connections = []any{}
+	}
+
+	// Remote Agent telemetry is stored separately from the controller's own Mihomo
+	// overview. Include it explicitly because the dashboard renders remote_nodes.
+	remoteNodes := make([]map[string]any, 0)
+	settings, settingsErr := a.store.GetSettings()
+	if settingsErr == nil {
+		now := time.Now().Unix()
+		for key := range settings {
+			if !strings.HasPrefix(key, "agent_machine_") {
+				continue
+			}
+			code := strings.TrimPrefix(key, "agent_machine_")
+			if code == "" {
+				continue
+			}
+			token := settings[key]
+			if strings.TrimSpace(token) == "" || token == settings["agent_token"] {
+				continue
+			}
+			lastSeen, _ := strconv.ParseInt(settings["agent_lastseen_"+code], 10, 64)
+			status := map[string]any{}
+			if raw := settings["agent_status_"+code]; raw != "" {
+				_ = json.Unmarshal([]byte(raw), &status)
+			}
+			if lastSeen <= 0 {
+				if receivedAt, ok := status["received_at"].(float64); ok && receivedAt > 0 && receivedAt <= 9.0e15 {
+					lastSeen = int64(receivedAt)
+				}
+			}
+			online := lastSeen > 0 && now-lastSeen >= 0 && now-lastSeen < 90
+			healthy, _ := status["mihomo_api_healthy"].(bool)
+			if _, exists := status["mihomo_api_healthy"]; !exists {
+				// Backward compatibility for Agents that only report the legacy alias.
+				healthy, _ = status["mihomo_healthy"].(bool)
+			}
+			apiOnline := healthy
+			updatedAt := ""
+			if lastSeen > 0 {
+				updatedAt = time.Unix(lastSeen, 0).Format(time.RFC3339)
+			}
+			remoteNodes = append(remoteNodes, map[string]any{
+				"machine_code":      code,
+				"hostname":          status["hostname"],
+				"online":            online,
+				"healthy":           online && healthy,
+				"mihomo_api_online": online && apiOnline,
+				"mihomo_version":    status["mihomo_version"],
+				"connections":       status["connections"],
+				"downloadSpeed":     status["download_speed"],
+				"uploadSpeed":       status["upload_speed"],
+				"downloadTotal":     status["download_total"],
+				"uploadTotal":       status["upload_total"],
+				"telemetryStale":    status["telemetry_stale"],
+				"telemetrySampledAt": status["telemetry_sampled_at_ms"],
+				"telemetryUpdatedAt": status["telemetry_received_at_ms"],
+				"last_seen":         lastSeen,
+				"updated_at":        updatedAt,
+				"last_error":        status["last_error"],
+			})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"server_time":    time.Now().Unix(),
+		"mihomo":         mihomo,
+		"total":          len(list),
+		"enabled":        enabled,
+		"proxy_total":    len(list),
+		"proxy_enabled":  enabled,
+		"downloadTotal":  downloadTotal,
+		"uploadTotal":    uploadTotal,
+		"connections":    connections,
+		"remote_nodes":   remoteNodes,
+		"agent_total":    len(remoteNodes),
+		"agent_online":   countRemoteAgentOnline(remoteNodes),
+		"mihomo_healthy": countRemoteMihomoHealthy(remoteNodes),
+		// Keep dashboard counter names aligned with the frontend's overview contract.
+		"remote_node_total":     len(remoteNodes),
+		"remote_online":         countRemoteAgentOnline(remoteNodes),
+		"remote_mihomo_healthy": countRemoteMihomoHealthy(remoteNodes),
+	})
+}
+
+func countRemoteAgentOnline(nodes []map[string]any) int {
+	count := 0
+	for _, node := range nodes {
+		if online, _ := node["online"].(bool); online {
+			count++
+		}
+	}
+	return count
+}
+
+func countRemoteMihomoHealthy(nodes []map[string]any) int {
+	count := 0
+	for _, node := range nodes {
+		if healthy, _ := node["healthy"].(bool); healthy {
+			count++
+		}
+	}
+	return count
+}
+
+var trafficMu sync.Mutex
+var lastUp, lastDown uint64
+var lastTime time.Time
+
+// handleMihomoStatus reports the controller's local Mihomo binary and systemd service state.
+// It is read-only: querying status never restarts or updates the kernel.
+func (a *App) handleMihomoStatus(w http.ResponseWriter, _ *http.Request) {
+	const binaryPath = "/opt/mihomo/mihomo"
+	out := map[string]any{
+		"binary_path": binaryPath,
+		"version":     "未知",
+		"service":     "unknown",
+		"online":      false,
+		"binary_ok":   false,
+		"api_online":  false,
+		"api_version": "未知",
+		"checked_at":  time.Now().Unix(),
+	}
+	if info, err := os.Stat(binaryPath); err != nil {
+		out["binary_error"] = err.Error()
+	} else if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		out["binary_error"] = "目标不是可执行的普通文件"
+	} else {
+		versionOutput, err := exec.Command(binaryPath, "-v").CombinedOutput()
+		if err != nil {
+			out["binary_error"] = strings.TrimSpace(string(versionOutput))
+			if out["binary_error"] == "" {
+				out["binary_error"] = err.Error()
+			}
+		} else {
+			version := parseMihomoVersion(versionOutput)
+			out["version"] = version
+			out["binary_ok"] = version != "unknown"
+			if version == "unknown" {
+				out["binary_error"] = "版本输出无法识别: " + strings.TrimSpace(string(versionOutput))
+			}
+		}
+	}
+
+	serviceOutput, serviceErr := exec.Command("systemctl", "is-active", "mihomo").CombinedOutput()
+	serviceState := strings.TrimSpace(string(serviceOutput))
+	if serviceState == "" && serviceErr != nil {
+		serviceState = "unknown"
+	}
+	out["service"] = serviceState
+	if serviceErr != nil {
+		out["service_error"] = strings.TrimSpace(string(serviceOutput))
+		if out["service_error"] == "" {
+			out["service_error"] = serviceErr.Error()
+		}
+	}
+
+	apiVersion, apiErr := a.runningMihomoAPIVersion()
+	if apiErr != nil {
+		out["api_error"] = apiErr.Error()
+	} else {
+		out["api_online"] = true
+		out["api_version"] = apiVersion
+		binaryVersion, _ := out["version"].(string)
+		if binaryVersion != "未知" && strings.TrimPrefix(binaryVersion, "v") != strings.TrimPrefix(apiVersion, "v") {
+			out["version_mismatch"] = true
+			out["api_error"] = fmt.Sprintf("磁盘二进制版本 %s 与运行中的 Mihomo 版本 %s 不一致", binaryVersion, apiVersion)
+		}
+	}
+	out["online"] = out["binary_ok"] == true &&
+		serviceState == "active" &&
+		out["api_online"] == true &&
+		out["version_mismatch"] != true
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *App) handleMonitorTraffic(w http.ResponseWriter, _ *http.Request) {
+	resp, err := a.mihomoReq(http.MethodGet, "/connections", nil)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "连接主控 Mihomo API 失败: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		detail := strings.TrimSpace(string(body))
+		if detail == "" {
+			detail = http.StatusText(resp.StatusCode)
+		}
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("主控 Mihomo /connections 返回 HTTP %d: %s", resp.StatusCode, detail))
+		return
+	}
+	var data struct {
+		DownloadTotal uint64 `json:"downloadTotal"`
+		UploadTotal   uint64 `json:"uploadTotal"`
+		Connections   []any  `json:"connections"`
+	}
+	raw, readErr := readMihomoAPIResponse(resp.Body, 2<<20)
+	if readErr != nil || json.Unmarshal(raw, &data) != nil {
+		writeErr(w, http.StatusBadGateway, "Mihomo 流量数据格式无效或超过 2 MiB 限制")
+		return
+	}
+	now := time.Now()
+	upSpeed, downSpeed := uint64(0), uint64(0)
+	trafficMu.Lock()
+	if !lastTime.IsZero() {
+		diff := now.Sub(lastTime).Seconds()
+		if diff > 0 {
+			if data.UploadTotal >= lastUp {
+				upSpeed = uint64(float64(data.UploadTotal-lastUp) / diff)
+			}
+			if data.DownloadTotal >= lastDown {
+				downSpeed = uint64(float64(data.DownloadTotal-lastDown) / diff)
+			}
+		}
+	}
+	lastUp, lastDown, lastTime = data.UploadTotal, data.DownloadTotal, now
+	trafficMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"up": upSpeed, "down": downSpeed, "conns": len(data.Connections)})
+}
+
+type mihomoReleaseAsset struct {
+	Name               string `json:"name"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+	Size               int64  `json:"size"`
+	Digest             string `json:"digest"`
+}
+
+const (
+	maxMihomoReleaseMetadataBytes = 1 << 20
+	maxMihomoCompressedAssetBytes = 128 << 20
+	maxMihomoBinaryBytes          = 256 << 20
+)
+
+func runMihomoVersionCommand(parent context.Context, binaryPath string, timeout time.Duration) ([]byte, error) {
+	if timeout <= 0 {
+		return nil, fmt.Errorf("Mihomo 版本检查超时配置无效")
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, binaryPath, "-v").CombinedOutput()
+	if ctx.Err() != nil {
+		return output, fmt.Errorf("Mihomo 版本检查命令超时或取消: %w", ctx.Err())
+	}
+	if err != nil {
+		return output, fmt.Errorf("Mihomo 版本检查命令执行失败: %w", err)
+	}
+	return output, nil
+}
+
+func parseMihomoVersion(output []byte) string {
+	match := regexp.MustCompile("Mihomo Meta (v[0-9]+[.][0-9]+[.][0-9]+)").FindSubmatch(output)
+	if len(match) < 2 {
+		return "unknown"
+	}
+	return string(match[1])
+}
+
+func validateMihomoReleaseAsset(asset mihomoReleaseAsset, version string) error {
+	if asset.Size <= 0 || asset.Size > maxMihomoCompressedAssetBytes {
+		return fmt.Errorf("Mihomo 压缩更新包大小无效或超过 128 MiB")
+	}
+	if !regexp.MustCompile("^mihomo-linux-amd64-compatible-" + regexp.QuoteMeta(version) + "[.]gz$").MatchString(asset.Name) {
+		return fmt.Errorf("Mihomo 更新资产名称与目标版本不匹配")
+	}
+	if !strings.HasPrefix(asset.Digest, "sha256:") {
+		return fmt.Errorf("GitHub 发布资产缺少 SHA-256 digest")
+	}
+	digest := strings.TrimPrefix(asset.Digest, "sha256:")
+	decoded, err := hex.DecodeString(digest)
+	if err != nil || len(decoded) != sha256.Size {
+		return fmt.Errorf("GitHub 发布资产 SHA-256 digest 格式无效")
+	}
+	u, err := url.Parse(asset.BrowserDownloadURL)
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Hostname(), "github.com") ||
+		u.Port() != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("Mihomo 更新资产下载地址不是受信任的 GitHub HTTPS 地址")
+	}
+	wantPrefix := "/MetaCubeX/mihomo/releases/download/" + version + "/"
+	if !strings.HasPrefix(u.EscapedPath(), wantPrefix) || filepath.Base(u.Path) != asset.Name {
+		return fmt.Errorf("Mihomo 更新资产路径与官方仓库或文件名不匹配")
+	}
+	return nil
+}
+
+func findMihomoCompatibleAsset(assets []mihomoReleaseAsset, version string) (mihomoReleaseAsset, error) {
+	for _, asset := range assets {
+		if asset.Name == "mihomo-linux-amd64-compatible-"+version+".gz" {
+			if err := validateMihomoReleaseAsset(asset, version); err != nil {
+				return mihomoReleaseAsset{}, err
+			}
+			return asset, nil
+		}
+	}
+	return mihomoReleaseAsset{}, fmt.Errorf("未找到匹配目标版本的 linux-amd64-compatible 更新包")
+}
+
+// downloadMihomoAsset enforces the compressed-size limit while streaming,
+// including chunked responses that do not declare Content-Length.
+func downloadMihomoAsset(ctx context.Context, client *http.Client, sourceURL, destination string, maxBytes int64) error {
+	if client == nil || maxBytes <= 0 {
+		return fmt.Errorf("Mihomo 下载客户端或大小限制无效")
+	}
+	u, err := url.Parse(sourceURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return fmt.Errorf("Mihomo 下载地址必须使用 HTTPS")
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("User-Agent", "S5M-Next")
+	// Do not allow a trusted HTTPS endpoint to downgrade the asset transfer.
+	safeClient := *client
+	previousRedirectCheck := safeClient.CheckRedirect
+	safeClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" || req.URL.User != nil {
+			return fmt.Errorf("Mihomo 下载重定向必须保持 HTTPS")
+		}
+		if len(via) > 5 {
+			return fmt.Errorf("Mihomo 下载重定向次数过多")
+		}
+		if previousRedirectCheck != nil {
+			return previousRedirectCheck(req, via)
+		}
+		return nil
+	}
+	response, err := safeClient.Do(request)
+	if err != nil {
+		return fmt.Errorf("请求 Mihomo 更新资产失败: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("Mihomo 更新资产返回 HTTP %d", response.StatusCode)
+	}
+	if response.ContentLength > maxBytes {
+		return fmt.Errorf("Mihomo 更新资产声明大小超过 %d 字节", maxBytes)
+	}
+	file, err := os.OpenFile(destination, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	written, copyErr := io.Copy(file, io.LimitReader(response.Body, maxBytes+1))
+	closeErr := file.Close()
+	if copyErr != nil {
+		_ = os.Remove(destination)
+		return copyErr
+	}
+	if written > maxBytes {
+		_ = os.Remove(destination)
+		return fmt.Errorf("Mihomo 更新资产超过 %d 字节限制", maxBytes)
+	}
+	if closeErr != nil {
+		_ = os.Remove(destination)
+		return closeErr
+	}
+	if response.ContentLength >= 0 && written != response.ContentLength {
+		_ = os.Remove(destination)
+		return fmt.Errorf("Mihomo 更新资产长度与 HTTP 声明不一致")
+	}
+	return nil
+}
+
+func verifyMihomoDownloadedAsset(path string, asset mihomoReleaseAsset) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() != asset.Size || info.Size() > maxMihomoCompressedAssetBytes {
+		return fmt.Errorf("Mihomo 压缩更新包实际大小与 GitHub 元数据不一致")
+	}
+	hash := sha256.New()
+	written, err := io.Copy(hash, io.LimitReader(file, maxMihomoCompressedAssetBytes+1))
+	if err != nil {
+		return err
+	}
+	if written != asset.Size || hex.EncodeToString(hash.Sum(nil)) != strings.TrimPrefix(asset.Digest, "sha256:") {
+		return fmt.Errorf("Mihomo 更新包 SHA-256 校验失败")
+	}
+	return nil
+}
+
+func decompressMihomoAsset(source io.Reader, destination io.Writer) error {
+	return decompressMihomoAssetWithLimit(source, destination, maxMihomoBinaryBytes)
+}
+
+func decompressMihomoAssetWithLimit(source io.Reader, destination io.Writer, maxBytes int64) error {
+	if maxBytes <= 0 {
+		return fmt.Errorf("Mihomo 解压大小限制无效")
+	}
+	reader, err := gzip.NewReader(source)
+	if err != nil {
+		return fmt.Errorf("更新包不是有效的 gzip 文件: %w", err)
+	}
+	written, copyErr := io.Copy(destination, io.LimitReader(reader, maxBytes+1))
+	closeErr := reader.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if written > maxBytes {
+		return fmt.Errorf("Mihomo 解压后二进制超过允许大小")
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if written == 0 {
+		return fmt.Errorf("Mihomo 解压后二进制为空")
+	}
+	return nil
+}
+
+func isGzipHeader(header []byte) bool {
+	return len(header) >= 2 && header[0] == 0x1f && header[1] == 0x8b
+}
+
+const mihomoServerUpdateLockPath = "/var/lib/s5m-server/.mihomo-update.lock"
+const mihomoUpdateJournalPath = "/var/lib/s5m-server/.mihomo-update.pending"
+
+var mihomoServerUpdateMu sync.Mutex
+
+// acquireMihomoServerUpdateLock coordinates the API updater with external
+// maintenance processes (notably the installer) using a shared Linux flock.
+func acquireMihomoServerUpdateLock(path string) (func(), bool) {
+	lockFile, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, false
+	}
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = lockFile.Close()
+		return nil, false
+	}
+	return func() {
+		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+		_ = lockFile.Close()
+	}, true
+}
+
+func acquireMihomoServerUpdateWithLockPath(path string) (func(), bool) {
+	if !mihomoServerUpdateMu.TryLock() {
+		return nil, false
+	}
+	unlockFile, ok := acquireMihomoServerUpdateLock(path)
+	if !ok {
+		mihomoServerUpdateMu.Unlock()
+		return nil, false
+	}
+	return func() {
+		unlockFile()
+		mihomoServerUpdateMu.Unlock()
+	}, true
+}
+
+).MatchString(version) {
+		return fmt.Errorf("invalid previous Mihomo version %q", version)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".mihomo-update-journal-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := io.WriteString(tmp, version+"\n"); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	return syncConfigDirectory(path)
+}
+
+func clearMihomoUpdateJournal(path string) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return syncConfigDirectory(path)
 }
 
 func copyFileAtomic(source, destination string) error {
@@ -1195,6 +2355,10 @@ func verifyMihomoBackupMatches(sourcePath, backupPath string) error {
 }
 
 func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([]byte, error), verify func() error) error {
+	return rollbackMihomoAndStartWithJournal(backupPath, binaryPath, "", start, stop, verify)
+}
+
+func rollbackMihomoAndStartWithJournal(backupPath, binaryPath, journalPath string, start, stop func() ([]byte, error), verify func() error) error {
 	if err := copyFileAtomic(backupPath, binaryPath); err != nil {
 		stopOutput, stopErr := stop()
 		if stopErr != nil {
@@ -1216,6 +2380,11 @@ func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([
 			return fmt.Errorf("已恢复旧二进制，但运行版本确认失败: %v; 停止 Mihomo 服务也失败: %s (%v)", verifyErr, strings.TrimSpace(string(stopOutput)), stopErr)
 		}
 		return fmt.Errorf("已恢复旧二进制，但运行版本确认失败: %v; 已停止 Mihomo 服务", verifyErr)
+	}
+	if journalPath != "" {
+		if err := clearMihomoUpdateJournal(journalPath); err != nil {
+			return fmt.Errorf("旧版本已恢复并验证，但清除 Mihomo 恢复标记失败: %w", err)
+		}
 	}
 	return nil
 }
@@ -1412,13 +2581,19 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "Mihomo 备份完整性验证失败，未停止服务或执行更新: "+err.Error())
 		return
 	}
+	// Persist the known-good version before stopping the service. systemd's
+	// ExecStartPre recovery hook consumes this marker after an interrupted update.
+	if err := writeMihomoUpdateJournal(mihomoUpdateJournalPath, currentVersion); err != nil {
+		writeErr(w, http.StatusInternalServerError, "写入 Mihomo 崩溃恢复标记失败，未停止服务或执行更新: "+err.Error())
+		return
+	}
 	if output, err := exec.Command("systemctl", "stop", "mihomo").CombinedOutput(); err != nil {
 		writeErr(w, http.StatusInternalServerError, "停止 Mihomo 服务失败，未替换二进制: "+strings.TrimSpace(string(output)))
 		return
 	}
 	if err := os.Rename(candidatePath, binaryPath); err != nil {
 		msg := "替换 Mihomo 二进制失败: " + err.Error()
-		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+		if recoveryErr := rollbackMihomoAndStartWithJournal(backupPath, binaryPath, mihomoUpdateJournalPath,
 			func() ([]byte, error) { return exec.Command("systemctl", "start", "mihomo").CombinedOutput() },
 			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
 			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
@@ -1490,6 +2665,20 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := clearMihomoUpdateJournal(mihomoUpdateJournalPath); err != nil {
+		msg := "新 Mihomo 已运行并验证，但清除恢复标记失败: " + err.Error()
+		if recoveryErr := rollbackMihomoAndStartWithJournal(backupPath, binaryPath, mihomoUpdateJournalPath,
+			func() ([]byte, error) { return exec.Command("systemctl", "restart", "mihomo").CombinedOutput() },
+			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
+		); recoveryErr != nil {
+			msg += "; " + recoveryErr.Error()
+		} else {
+			msg += "; 已恢复并验证旧版本"
+		}
+		writeErr(w, http.StatusInternalServerError, msg)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"message": "已更新并确认运行版本为 " + candidateVersion, "status": "updated", "version": candidateVersion})
 }
 
