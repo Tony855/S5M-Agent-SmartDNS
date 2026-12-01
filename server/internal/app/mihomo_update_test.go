@@ -179,6 +179,25 @@ func TestAcquireMihomoServerUpdateSerializesRequests(t *testing.T) {
 	defer thirdUnlock()
 }
 
+func TestAcquireMihomoServerUpdateLockCoordinatesIndependentCallers(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "mihomo-update.lock")
+	firstUnlock, ok := acquireMihomoServerUpdateLock(lockPath)
+	if !ok || firstUnlock == nil {
+		t.Fatal("first maintenance process should acquire the file lock")
+	}
+	defer func() { if firstUnlock != nil { firstUnlock() } }()
+	if secondUnlock, secondOK := acquireMihomoServerUpdateLock(lockPath); secondOK || secondUnlock != nil {
+		t.Fatal("second maintenance process must not acquire an already-held file lock")
+	}
+	firstUnlock()
+	firstUnlock = nil
+	thirdUnlock, thirdOK := acquireMihomoServerUpdateLock(lockPath)
+	if !thirdOK || thirdUnlock == nil {
+		t.Fatal("file lock should be available after release")
+	}
+	thirdUnlock()
+}
+
 
 func TestDownloadMihomoAssetEnforcesStreamingLimitWithoutContentLength(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
