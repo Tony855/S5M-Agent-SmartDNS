@@ -374,6 +374,14 @@ func (s *Store) AckAgentCommandWithConfig(machineCode, commandID, status, messag
 	var pending map[string]any
 	if raw != "" && json.Unmarshal([]byte(raw), &pending) == nil && pendingString(pending, "id") == commandID {
 		pendingType := pendingString(pending, "type")
+		if pendingType == "read_smartdns_config" && status == "success" {
+			if validationErr := validateAgentSmartDNSConfigSnapshot(config); validationErr != nil {
+				// Complete the command as failed, but never overwrite the last-known-good snapshot.
+				status = "failed"
+				message = "Agent returned an invalid SmartDNS configuration snapshot: " + validationErr.Error()
+				config = ""
+			}
+		}
 		resultFields := map[string]any{
 			"id": commandID, "type": pendingType, "status": status,
 			"message": message, "updated_at": updatedAt,
