@@ -1998,3 +1998,28 @@ func TestValidateNewPasswordPolicy(t *testing.T) {
 		})
 	}
 }
+
+
+func TestValidateSmartDNSRoutingConfigUsesOnlyNodeAndGlobalProxies(t *testing.T) {
+	proxies := []Proxy{
+		{Name:"proxy-a", MachineCode:"node-a", Enabled:true},
+		{Name:"proxy-global", MachineCode:"__GLOBAL__", Enabled:true},
+		{Name:"proxy-b", MachineCode:"node-b", Enabled:true},
+	}
+	for _, strategy := range []string{"fallback", "url-test", "select"} {
+		raw := `{"mode":"shared","strategy":"`+strategy+`"}`
+		if _, err := validateSmartDNSRoutingConfig(raw, proxies, "node-a"); err != nil {
+			t.Fatalf("node A should accept %s with its own/global proxies: %v", strategy, err)
+		}
+	}
+	if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback"}`, []Proxy{{Name:"proxy-b",MachineCode:"node-b",Enabled:true}}, "node-a"); err == nil {
+		t.Fatal("node A must not use a proxy exclusively bound to node B")
+	}
+	if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback"}`, []Proxy{{Name:"disabled",MachineCode:"node-a",Enabled:false}}, "node-a"); err == nil {
+		t.Fatal("disabled node proxy must not be accepted as a DNS egress")
+	}
+	if got, err := validateSmartDNSRoutingConfig("", proxies, "node-a"); err != nil || got != "" {
+		t.Fatalf("legacy mode should be preserved: got=%q err=%v", got, err)
+	}
+}
+
