@@ -27,7 +27,7 @@ NGINXEOF
     rollback_install "Nginx HTTPS 反向代理配置失败"
     exit 1
   fi
-  if ! certbot --nginx --non-interactive --agree-tos --redirect --email "$S5M_EMAIL" -d "$S5M_DOMAIN"; then
+  if ! certbot --nginx --non-interactive --agree-tos --redirect --email "$S5M_EMAIL" --cert-name "$S5M_DOMAIN" -d "$S5M_DOMAIN"; then
     echo "❌ Let's Encrypt 证书签发失败。请确认域名 DNS 已指向本机，且 TCP 80/443 可从公网访问。" >&2
     rollback_install "HTTPS 证书签发失败"
     exit 1
