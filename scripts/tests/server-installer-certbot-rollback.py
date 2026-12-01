@@ -14,6 +14,7 @@ assert "certbot certonly --webroot" in https
 assert "--webroot-path \"$ACME_WEBROOT\"" in https
 assert "--cert-name \"$S5M_DOMAIN\" -d \"$S5M_DOMAIN\"" in https
 assert "--nginx" not in https
+assert '--deploy-hook "systemctl reload nginx"' in https
 assert "ACME_WEBROOT=\"/var/www/s5m-server-acme\"" in transaction
 assert 'if [[ -d "$ACME_WEBROOT" ]]; then : > "$BACKUP/acme-webroot-present"; else : > "$BACKUP/acme-webroot-absent"; fi' in snapshot
 assert 'if [[ -f "$BACKUP/acme-webroot-absent" ]]; then' in rollback
