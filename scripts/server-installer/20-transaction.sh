@@ -166,11 +166,13 @@ rollback_install() {
       echo "❌ Nginx 配置恢复后校验失败；未尝试启动服务，请检查 nginx -t" >&2
     fi
   fi
-  if [[ -f "$BACKUP/certbot-timer-enabled" ]]; then systemctl enable certbot.timer 2>/dev/null || true; else systemctl disable certbot.timer 2>/dev/null || true; fi
-  if [[ -f "$BACKUP/certbot-timer-active" ]]; then
-    systemctl start certbot.timer || echo "❌ Certbot timer 回滚启动失败，请检查 systemctl status certbot.timer" >&2
-  else
-    systemctl stop certbot.timer 2>/dev/null || true
+  if [[ -f "$BACKUP/https-service-state-snapshot" ]]; then
+    if [[ -f "$BACKUP/certbot-timer-enabled" ]]; then systemctl enable certbot.timer 2>/dev/null || true; else systemctl disable certbot.timer 2>/dev/null || true; fi
+    if [[ -f "$BACKUP/certbot-timer-active" ]]; then
+      systemctl start certbot.timer || echo "❌ Certbot timer 回滚启动失败，请检查 systemctl status certbot.timer" >&2
+    else
+      systemctl stop certbot.timer 2>/dev/null || true
+    fi
   fi
   systemctl daemon-reload
   if [[ -f "$BACKUP/mihomo-enabled" ]]; then systemctl enable mihomo 2>/dev/null || true; else systemctl disable mihomo 2>/dev/null || true; fi
