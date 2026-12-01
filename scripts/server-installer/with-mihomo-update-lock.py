@@ -91,17 +91,17 @@ def run_locked_command(command, lock_fds, env=None):
             pending_signals.append(signum)
             return
         try:
-            child.send_signal(signum)
+            os.killpg(child.pid, signum)
         except ProcessLookupError:
             pass
 
     try:
         for signum in watched:
             previous_handlers[signum] = signal.signal(signum, forward)
-        child = subprocess.Popen(command, env=env, pass_fds=tuple(lock_fds))
+        child = subprocess.Popen(command, env=env, pass_fds=tuple(lock_fds), start_new_session=True)
         for signum in pending_signals:
             try:
-                child.send_signal(signum)
+                os.killpg(child.pid, signum)
             except ProcessLookupError:
                 pass
         while True:
