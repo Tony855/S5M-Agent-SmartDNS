@@ -22,6 +22,9 @@ from urllib.parse import urlparse
 
 
 REPOSITORY = "MetaCubeX/mihomo"
+MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
+MAX_BINARY_BYTES = 256 * 1024 * 1024
+DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 TAG_PATTERN = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 DIGEST_PATTERN = re.compile(r"sha256:([0-9a-fA-F]{64})")
 
@@ -101,7 +104,23 @@ def download_verified(asset: tuple[str, str, str], output: Path) -> str:
                 headers={"User-Agent": "S5M-Server-Installer", "Accept": "application/octet-stream"},
             )
             with urllib.request.urlopen(request, timeout=180) as response:
-                shutil.copyfileobj(response, archive)
+                content_length = response.headers.get("Content-Length") if response.headers else None
+                if content_length is not None:
+                    try:
+                        declared_length = int(content_length)
+                    except (TypeError, ValueError) as exc:
+                        raise ReleaseError("Mihomo archive has an invalid Content-Length.") from exc
+                    if declared_length < 0 or declared_length > MAX_ARCHIVE_BYTES:
+                        raise ReleaseError("Mihomo archive exceeds the configured download size limit.")
+                total = 0
+                while True:
+                    chunk = response.read(DOWNLOAD_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_ARCHIVE_BYTES:
+                        raise ReleaseError("Mihomo archive exceeds the configured download size limit.")
+                    archive.write(chunk)
         digest = hashlib.sha256()
         with open(archive_path, "rb") as archive:
             for chunk in iter(lambda: archive.read(1024 * 1024), b""):
@@ -113,8 +132,18 @@ def download_verified(asset: tuple[str, str, str], output: Path) -> str:
             prefix=".mihomo-binary-", dir=output.parent, delete=False
         ) as binary:
             binary_path = binary.name
+            expanded = 0
             with gzip.open(archive_path, "rb") as compressed:
-                shutil.copyfileobj(compressed, binary)
+                while True:
+                    chunk = compressed.read(DOWNLOAD_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    expanded += len(chunk)
+                    if expanded > MAX_BINARY_BYTES:
+                        raise ReleaseError("Mihomo binary exceeds the configured decompression size limit.")
+                    binary.write(chunk)
+            if expanded == 0:
+                raise ReleaseError("Mihomo archive expanded to an empty binary.")
             binary.flush()
             os.fsync(binary.fileno())
         os.chmod(binary_path, 0o755)
