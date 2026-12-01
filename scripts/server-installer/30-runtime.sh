@@ -130,7 +130,7 @@ cat > /etc/systemd/system/mihomo.service <<MIHOMO_SERVICE_EOF
 Description=Mihomo Proxy Core (S5M main controller)
 After=network-online.target
 Wants=network-online.target
-ConditionPathExists=$MIHOMO_BIN
+# Do not gate ExecStartPre recovery on the binary existing: recovery must be able to restore a missing binary.
 ConditionPathExists=$DB_DIR/config.yaml
 
 [Service]

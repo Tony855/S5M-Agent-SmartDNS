@@ -485,15 +485,23 @@ func TestRollbackMihomoAndStartStopsServiceWhenRestoredServiceStartFails(t *test
 	}
 }
 
-func TestMihomoUpdateJournalPersistsPreviousVersionAndClears(t *testing.T) {
+func TestMihomoUpdateJournalPersistsPreviousVersionAndBackupDigest(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "mihomo-update.pending")
-	if err := writeMihomoUpdateJournal(path, "v1.2.3"); err != nil {
+	backup := filepath.Join(dir, "mihomo.bak")
+	if err := os.WriteFile(backup, []byte("known-good-mihomo-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	wantHash, err := mihomoBackupSHA256(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeMihomoUpdateJournal(path, "v1.2.3", backup); err != nil {
 		t.Fatalf("write journal: %v", err)
 	}
 	content, err := os.ReadFile(path)
-	if err != nil || string(content) != "v1.2.3\n" {
-		t.Fatalf("journal content = %q, err=%v", content, err)
+	if err != nil || string(content) != "v1.2.3\n"+wantHash+"\n" {
+		t.Fatalf("journal content = %q, err=%v; want version and backup SHA-256", content, err)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -512,11 +520,45 @@ func TestMihomoUpdateJournalPersistsPreviousVersionAndClears(t *testing.T) {
 
 func TestMihomoUpdateJournalRejectsInvalidVersion(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mihomo-update.pending")
-	if err := writeMihomoUpdateJournal(path, "latest; rm -rf /"); err == nil {
+	if err := writeMihomoUpdateJournal(path, "latest; rm -rf /", filepath.Join(t.TempDir(), "missing-backup")); err == nil {
 		t.Fatal("invalid version was accepted")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("invalid journal was created: %v", err)
+	}
+}
+
+func TestRollbackMihomoAndStartRejectsBackupDigestMismatch(t *testing.T) {
+	dir := t.TempDir()
+	backup := filepath.Join(dir, "mihomo.bak")
+	binary := filepath.Join(dir, "mihomo")
+	journal := filepath.Join(dir, "mihomo-update.pending")
+	expectedBackup := []byte("known-good-old-binary")
+	sum := sha256.Sum256(expectedBackup)
+	if err := os.WriteFile(backup, []byte("tampered-backup-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, []byte("unverified-new-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(journal, []byte("v1.2.3\n"+fmt.Sprintf("%x", sum[:])+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	startCalled, stopCalled := false, false
+	err := rollbackMihomoAndStartWithJournal(backup, binary, journal,
+		func() ([]byte, error) { startCalled = true; return nil, nil },
+		func() ([]byte, error) { stopCalled = true; return nil, nil },
+		func() error { return nil },
+	)
+	if err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("rollback error = %v, want backup digest mismatch", err)
+	}
+	if startCalled || !stopCalled {
+		t.Fatalf("start=%v stop=%v, want false/true", startCalled, stopCalled)
+	}
+	got, readErr := os.ReadFile(binary)
+	if readErr != nil || string(got) != "unverified-new-binary" {
+		t.Fatalf("binary changed after rejected backup: %q, err=%v", got, readErr)
 	}
 }
 

@@ -149,8 +149,16 @@ jobs:
           assert 'scripts/recover-mihomo-update.sh' in runtime
           assert 'ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh' in runtime
           assert 'mihomoUpdateJournalPath = "/var/lib/s5m-server/.mihomo-update.pending"' in handlers
-          assert 'writeMihomoUpdateJournal(mihomoUpdateJournalPath, currentVersion)' in handlers
+          assert 'writeMihomoUpdateJournal(mihomoUpdateJournalPath, currentVersion, backupPath)' in handlers
+          assert 'mihomoBackupSHA256(backupPath)' in handlers
+          assert 'verifyMihomoBackupMatchesJournal(backupPath, journalPath)' in handlers
           assert 'ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh' in runtime
+          assert 'ConditionPathExists=$MIHOMO_BIN' not in runtime
+          assert runtime.index('ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh') < runtime.index('ExecStart=$MIHOMO_BIN')
+          recovery = Path("scripts/recover-mihomo-update.sh").read_text(encoding="utf-8")
+          assert 'sha256sum "$BACKUP_FILE"' in recovery
+          assert 'sha256sum "$TMP_FILE"' in recovery
+          assert 'Mihomo recovery backup SHA-256 mismatch' in recovery
           assert '检测到未完成的 Mihomo 更新恢复标记' in handlers
           # Installer and the running API updater must share one cross-process lock.
           transaction = Path("scripts/server-installer/20-transaction.sh").read_text(encoding="utf-8")

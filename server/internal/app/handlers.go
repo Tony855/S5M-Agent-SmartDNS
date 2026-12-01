@@ -1123,9 +1123,33 @@ func acquireMihomoServerUpdate() (func(), bool) {
 	return acquireMihomoServerUpdateWithLockPath(mihomoServerUpdateLockPath)
 }
 
-func writeMihomoUpdateJournal(path, version string) error {
+func mihomoBackupSHA256(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 {
+		return "", fmt.Errorf("Mihomo backup is not a non-empty regular file: %s", path)
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+func writeMihomoUpdateJournal(path, version, backupPath string) error {
 	if !regexp.MustCompile("^v[0-9]+[.][0-9]+[.][0-9]+$").MatchString(version) {
 		return fmt.Errorf("invalid previous Mihomo version %q", version)
+	}
+	backupHash, err := mihomoBackupSHA256(backupPath)
+	if err != nil {
+		return fmt.Errorf("hash verified Mihomo backup: %w", err)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".mihomo-update-journal-*")
 	if err != nil {
@@ -1137,7 +1161,7 @@ func writeMihomoUpdateJournal(path, version string) error {
 		_ = tmp.Close()
 		return err
 	}
-	if _, err := io.WriteString(tmp, version+"\n"); err != nil {
+	if _, err := io.WriteString(tmp, version+"\n"+backupHash+"\n"); err != nil {
 		_ = tmp.Close()
 		return err
 	}
@@ -1233,11 +1257,48 @@ func verifyMihomoBackupMatches(sourcePath, backupPath string) error {
 	return nil
 }
 
+func verifyMihomoBackupMatchesJournal(backupPath, journalPath string) error {
+	if journalPath == "" {
+		return nil
+	}
+	content, err := os.ReadFile(journalPath)
+	if err != nil {
+		return fmt.Errorf("read Mihomo recovery journal: %w", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
+	if len(lines) < 1 || len(lines) > 2 || !regexp.MustCompile("^v[0-9]+[.][0-9]+[.][0-9]+$").MatchString(lines[0]) {
+		return fmt.Errorf("invalid Mihomo recovery journal format")
+	}
+	if len(lines) == 1 {
+		// Backward compatibility for markers created before backup digests
+		// were introduced. Runtime version verification remains mandatory.
+		return nil
+	}
+	if !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(lines[1]) {
+		return fmt.Errorf("invalid SHA-256 digest in Mihomo recovery journal")
+	}
+	actual, err := mihomoBackupSHA256(backupPath)
+	if err != nil {
+		return err
+	}
+	if actual != lines[1] {
+		return fmt.Errorf("Mihomo recovery backup SHA-256 does not match journal")
+	}
+	return nil
+}
+
 func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([]byte, error), verify func() error) error {
 	return rollbackMihomoAndStartWithJournal(backupPath, binaryPath, "", start, stop, verify)
 }
 
 func rollbackMihomoAndStartWithJournal(backupPath, binaryPath, journalPath string, start, stop func() ([]byte, error), verify func() error) error {
+	if err := verifyMihomoBackupMatchesJournal(backupPath, journalPath); err != nil {
+		stopOutput, stopErr := stop()
+		if stopErr != nil {
+			return fmt.Errorf("Mihomo backup integrity check failed: %v; stopping service also failed: %s (%v)", err, strings.TrimSpace(string(stopOutput)), stopErr)
+		}
+		return fmt.Errorf("Mihomo backup integrity check failed: %v; service stopped without starting an unverified binary", err)
+	}
 	if err := copyFileAtomic(backupPath, binaryPath); err != nil {
 		stopOutput, stopErr := stop()
 		if stopErr != nil {
@@ -1469,7 +1530,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 	}
 	// Persist the known-good version before stopping the service. systemd's
 	// ExecStartPre recovery hook consumes this marker after an interrupted update.
-	if err := writeMihomoUpdateJournal(mihomoUpdateJournalPath, currentVersion); err != nil {
+	if err := writeMihomoUpdateJournal(mihomoUpdateJournalPath, currentVersion, backupPath); err != nil {
 		writeErr(w, http.StatusInternalServerError, "写入 Mihomo 崩溃恢复标记失败，未停止服务或执行更新: "+err.Error())
 		return
 	}

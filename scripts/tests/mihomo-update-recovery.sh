@@ -26,18 +26,25 @@ run_recovery() {
   MIHOMO_UPDATE_BINARY_FILE="$BINARY" \
     bash "$SCRIPT"
 }
+write_marker() {
+  local version="$1"
+  printf '%s\n' "$version" > "$PENDING"
+  if [[ -f "$BACKUP" ]]; then
+    sha256sum "$BACKUP" | awk '{print $1}' >> "$PENDING"
+  fi
+}
 
 # A pending update with an unlocked transaction restores the verified backup.
 write_version "$BACKUP" v1.2.3
 write_version "$BINARY" v2.0.0
-printf 'v1.2.3\n' > "$PENDING"
+write_marker v1.2.3
 run_recovery
 [[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v1.2.3" ]]
 [[ ! -e "$PENDING" ]]
 
 # While the updater/installer owns the shared lock, recovery must not race it.
 write_version "$BINARY" v2.0.0
-printf 'v1.2.3\n' > "$PENDING"
+write_marker v1.2.3
 (
   flock -n 8
   run_recovery
@@ -48,9 +55,39 @@ run_recovery
 [[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v1.2.3" ]]
 [[ ! -e "$PENDING" ]]
 
-# Missing backup fails closed and preserves the marker for operator diagnosis.
+# A digest mismatch must fail closed without replacing the installed binary.
+write_version "$BACKUP" v1.2.3
+write_version "$BINARY" v2.0.0
+write_marker v1.2.3
+printf 'tampered backup\n' > "$BACKUP"
+if run_recovery; then
+  echo "recovery unexpectedly accepted a backup with a digest mismatch" >&2
+  exit 1
+fi
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v2.0.0" ]]
+[[ -s "$PENDING" ]]
+
+# Legacy version-only markers remain recoverable for upgrades interrupted by
+# the immediately preceding release, which did not persist a backup digest.
+write_version "$BACKUP" v1.2.3
 write_version "$BINARY" v2.0.0
 printf 'v1.2.3\n' > "$PENDING"
+run_recovery
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v1.2.3" ]]
+[[ ! -e "$PENDING" ]]
+
+# Recovery must also restore a missing installed binary; systemd must not
+# gate ExecStartPre on ConditionPathExists for the binary itself.
+write_version "$BACKUP" v1.2.3
+rm -f "$BINARY"
+write_marker v1.2.3
+run_recovery
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v1.2.3" ]]
+[[ ! -e "$PENDING" ]]
+
+# Missing backup fails closed and preserves the marker for operator diagnosis.
+write_version "$BINARY" v2.0.0
+write_marker v1.2.3
 rm -f "$BACKUP"
 if run_recovery; then
   echo "recovery unexpectedly accepted a missing backup" >&2
