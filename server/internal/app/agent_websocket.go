@@ -798,6 +798,42 @@ func (a *App) queueAgentSmartDNSRead(machineCode string) error {
 	if !regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$").MatchString(machineCode) {
 		return fmt.Errorf("机器码格式无效")
 	}
+
+	// SmartDNS config reads are valid only for a recently reporting Agent that
+	// explicitly advertises the SmartDNS image and remote-control capability.
+	// Do not enqueue SmartDNS-only commands for no-SmartDNS or legacy Agents.
+	settings, err := a.store.GetSettings()
+	if err != nil {
+		return fmt.Errorf("读取 Agent 状态失败: %w", err)
+	}
+	token := strings.TrimSpace(settings["agent_machine_"+machineCode])
+	if token == "" || token == settings["agent_token"] {
+		return fmt.Errorf("目标 Agent 未授权")
+	}
+	var status map[string]any
+	if err := json.Unmarshal([]byte(settings["agent_status_"+machineCode]), &status); err != nil || status == nil {
+		return fmt.Errorf("尚未收到目标 Agent 的有效能力心跳，暂不能读取 SmartDNS 配置")
+	}
+	receivedAt, ok := status["received_at"].(float64)
+	if !ok || receivedAt <= 0 || receivedAt > 9.0e15 {
+		return fmt.Errorf("目标 Agent 尚未上报有效心跳时间，暂不能读取 SmartDNS 配置")
+	}
+	age := time.Since(time.Unix(int64(receivedAt), 0))
+	if age > 90*time.Second || age < -30*time.Second {
+		return fmt.Errorf("目标 Agent 心跳已过期，请等待 Agent 重新上报后再读取 SmartDNS 配置")
+	}
+	if included, reported := status["smartdns_image_included"].(bool); !reported {
+		return fmt.Errorf("目标 Agent 未上报 SmartDNS 镜像能力，请先升级 Agent")
+	} else if !included {
+		return fmt.Errorf("目标节点使用无 SmartDNS 镜像，不支持读取 SmartDNS 配置")
+	}
+	if status["smartdns_available"] != true {
+		return fmt.Errorf("目标镜像包含 SmartDNS，但未检测到可用程序，不能读取配置")
+	}
+	if status["smartdns_control_supported"] != true {
+		return fmt.Errorf("目标 Agent 版本不支持 SmartDNS 远程管理，请先升级 Agent")
+	}
+
 	commandID, err := newAgentCommandID()
 	if err != nil {
 		return err
