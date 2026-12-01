@@ -171,20 +171,20 @@ class MihomoInstallerLockTests(unittest.TestCase):
             path = os.path.join(directory, "lock")
             marker = os.path.join(directory, "child-ready")
             Path(path).touch()
-            fd = MODULE.open_and_lock(path)
-            result = []
-
-            def run_child():
-                result.append(MODULE.run_locked_command(
-                    [sys.executable, "-c",
-                     "import pathlib,time,sys; pathlib.Path(sys.argv[1]).write_text('ready'); time.sleep(0.4)",
-                     marker],
-                    [fd],
-                    env=os.environ.copy(),
-                ))
-
-            thread = threading.Thread(target=run_child)
-            thread.start()
+            parent_code = (
+                "import importlib.util, os, sys\\n"
+                "spec=importlib.util.spec_from_file_location('lock_helper', sys.argv[1])\\n"
+                "mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)\\n"
+                "fd=mod.open_and_lock(sys.argv[2])\\n"
+                "cmd=[sys.executable, '-c', "
+                "'import pathlib,time,sys; pathlib.Path(sys.argv[1]).write_text(\\\"ready\\\"); time.sleep(0.5)', "
+                "sys.argv[3]]\\n"
+                "raise SystemExit(mod.run_locked_command(cmd, [fd], env=os.environ.copy()))\\n"
+            )
+            parent = subprocess.Popen(
+                [sys.executable, "-c", parent_code, str(HELPER), path, marker],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
             try:
                 import time
                 deadline = time.monotonic() + 3
@@ -194,9 +194,8 @@ class MihomoInstallerLockTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     MODULE.open_and_lock(path)
             finally:
-                thread.join(timeout=5)
-            self.assertFalse(thread.is_alive(), "installer child did not finish")
-            self.assertEqual(result, [0])
+                stdout, stderr = parent.communicate(timeout=5)
+            self.assertEqual(parent.returncode, 0, stderr or stdout)
             next_fd = MODULE.open_and_lock(path)
             os.close(next_fd)
 
