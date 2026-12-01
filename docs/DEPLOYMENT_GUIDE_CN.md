@@ -62,7 +62,7 @@ sudo journalctl -u mihomo -n 100 --no-pager
 当前主线工作流为 `.github/workflows/s5m-agent-smartdns.yml`。PR 阶段分别构建并测试 AMD64/ARM64；只有代码合并并推送到 `main` 后，发布 job 才会在两项测试通过后推送多架构镜像到 GHCR。
 
 ```bash
-sudo docker pull ghcr.io/tony855/s5m-agent-smartdns:dev
+docker pull ghcr.io/tony855/s5m-agent-smartdns:dev
 sudo docker image inspect ghcr.io/tony855/s5m-agent-smartdns:dev --format 'OS={{.Os}} ARCH={{.Architecture}}'
 ```
 
@@ -247,9 +247,12 @@ esac
 sudo bash <<'BASH'
 set -Eeuo pipefail
 NAME='s5m-agent'
+# Replace this with the exact tag/digest imported or pulled above.
+NEW_IMAGE_REF='ghcr.io/tony855/s5m-agent-smartdns@sha256:替换为已验证的digest'
+NEW_IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$NEW_IMAGE_REF")"
+[[ "$NEW_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "镜像不存在或 Image ID 无效" >&2; exit 1; }
 BACKUP="s5m-agent.rollback.$(date +%s)"
 DATA_DIR='/opt/s5m-agent/data'
-NEW_IMAGE_ID='替换为上一步检查得到的sha256:...'
 HAD_OLD=0
 OLD_STAGED=0
 
