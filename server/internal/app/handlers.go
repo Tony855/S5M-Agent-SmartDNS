@@ -3088,6 +3088,9 @@ func (a *App) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		delete(a.agentWSConnections, code)
 		revokedSession = session
 	}
+	// Sequence state belongs to the binding, not only to a live socket.
+	// Always clear it on revocation, including when the Agent is offline.
+	delete(a.agentTelemetrySeq, code)
 	a.agentWSMu.Unlock()
 	if revokedSession != nil && revokedSession.conn != nil {
 		closeAgentWebSocket(revokedSession.conn, "Agent authorization revoked")

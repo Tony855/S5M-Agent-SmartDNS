@@ -23,6 +23,7 @@ type App struct {
 	agentWSMu          sync.Mutex
 	agentWSGeneration  map[string]uint64
 	agentWSConnections map[string]*agentWSConnection
+	agentTelemetrySeq map[string]uint64
 	// Per-Agent command locks preserve ordering within a node without serializing
 	// unrelated nodes behind one slow command or ACK.
 	agentWSCommandMu    sync.Mutex

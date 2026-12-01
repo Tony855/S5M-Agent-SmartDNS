@@ -179,12 +179,17 @@ const telemetryTimestampState = source.match(/const receivedAt = Number\(message
 assert.ok(telemetryTimestampState, 'telemetry handler must separate server ordering from local render throttling');
 assert.match(telemetryTimestampState[0], /!Number\.isFinite\(receivedAt\) \|\| receivedAt <= 0/,
   'missing or invalid server receive timestamps must be rejected, not replaced with browser time');
-assert.match(telemetryTimestampState[0], /receivedAt <= lastReceivedAt/,
-  'duplicate and out-of-order server telemetry timestamps must be rejected');
+assert.match(telemetryTimestampState[0], /eventSeq <= lastEventSeq/,
+  'duplicate and out-of-order telemetry events must be rejected by server sequence');
+assert.ok(
+  telemetryTimestampState[0].indexOf('telemetryLastSeq.set(code, eventSeq)') <
+    telemetryTimestampState[0].indexOf('if (renderedAt - (telemetryLastRenderAt.get(code) || 0) < 450) return'),
+  'sequence watermark must advance before render throttling so skipped newer events still fence older arrivals'
+);
 assert.match(telemetryTimestampState[0], /const renderedAt = Date\.now\(\);[\s\S]*renderedAt - \(telemetryLastRenderAt\.get\(code\) \|\| 0\) < 450/,
   '450ms rendering throttle must use local arrival time rather than server time');
-assert.match(source, /const telemetryLastReceivedAt = new Map\(\);/,
-  'server timestamp ordering must have independent per-Agent state');
+assert.match(source, /const telemetryLastSeq = new Map\(\);/,
+  'server sequence ordering must have independent per-Agent state');
 const revokedBindingBranch = source.match(/if \(message\.type === 'agent\.binding\.revoked'[\s\S]*?return;/);
 assert.ok(revokedBindingBranch, 'binding revocation event handler must exist');
 assert.match(revokedBindingBranch[0], /telemetryLastRenderAt\.delete\(revokedCode\)/,
