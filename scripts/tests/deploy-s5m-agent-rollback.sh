@@ -82,7 +82,12 @@ case "$cmd" in
     delete_state "${@: -1}"
     exit 0
     ;;
-  image) exit 0 ;;
+  image)
+    if [[ "${1:-}" == "inspect" ]]; then
+      printf '%s\n' "${MOCK_IMAGE_ID:-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
+    fi
+    exit 0
+    ;;
   rmi) exit 0 ;;
   logs) exit 0 ;;
   *) exit 0 ;;

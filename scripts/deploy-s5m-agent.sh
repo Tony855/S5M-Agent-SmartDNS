@@ -58,6 +58,22 @@ log()  { printf '\033[1;32m[+]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
 err()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; }
 
+# Resolve the pulled image reference to a content-addressed local image ID.
+# The configured IMAGE remains unchanged for subsequent update/pull operations.
+resolve_image_id() {
+  local image_ref="$1" image_id
+  image_id="$(docker image inspect --format '{{.Id}}' "$image_ref")" || {
+    err "无法解析本地镜像 ID：$image_ref"
+    return 1
+  }
+  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+    err "Docker 返回了无效的镜像 ID：$image_id"
+    return 1
+  }
+  printf '%s\n' "$image_id"
+}
+
+
 prepare_ingress_attestation_dir() {
   local path="/run/s5m-agent-ingress"
   if [[ -L "$path" || ( -e "$path" && ! -d "$path" ) ]]; then
@@ -537,6 +553,14 @@ do_recreate() {
     err "拉取镜像失败，现有容器保持不变"
     return 1
   fi
+  # Resolve and validate the candidate before stopping, renaming or removing
+  # the current container/data. Start the candidate by immutable image ID.
+  local image_id
+  if ! image_id="$(resolve_image_id "${IMAGE}")"; then
+    err "镜像校验失败，现有容器和数据保持不变"
+    return 1
+  fi
+  log "已固定本次部署镜像：${image_id}"
 
   if [[ "${wipe_data}" == "true" ]]; then
     local wipe_container_stopped="false"
@@ -641,7 +665,7 @@ do_recreate() {
       -v "/run/s5m-agent-ingress:/run/s5m-agent-ingress:ro" \
       -e TZ="${TZ_VAL}" \
       "${EXTRA_ENVS[@]}" \
-      "${IMAGE}" >/dev/null; then
+      "${image_id}" >/dev/null; then
     err "启动新容器失败"
     if docker ps -a --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
       docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true

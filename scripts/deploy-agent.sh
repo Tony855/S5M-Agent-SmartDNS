@@ -5,6 +5,22 @@ CONFIG_FILE="${CONFIG_FILE:-/etc/default/s5m-agent-smartdns}"
 
 log() { printf '[S5M-Agent] %s\n' "$*"; }
 die() { printf '[S5M-Agent][ERROR] %s\n' "$*" >&2; exit 1; }
+
+# Resolve the pulled tag/digest to its immutable local image ID before touching
+# the existing container. docker run must use this ID, not a mutable tag.
+resolve_image_id() {
+  local image_ref="$1" image_id
+  image_id="$(docker image inspect --format '{{.Id}}' "$image_ref")" || {
+    printf '无法解析本地镜像 ID：%s\n' "$image_ref" >&2
+    return 1
+  }
+  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+    printf 'Docker 返回了无效的镜像 ID：%s\n' "$image_id" >&2
+    return 1
+  }
+  printf '%s\n' "$image_id"
+}
+
 prepare_ingress_attestation_dir() {
   local path="/run/s5m-agent-ingress"
   [[ ! -L "$path" ]] || die "宿主机 ingress attestation 目录不能是符号链接：$path"
@@ -197,6 +213,10 @@ if [[ "$PULL_IMAGE" == "1" ]]; then
   log "拉取镜像：$IMAGE"
   docker pull "$IMAGE"
 fi
+# Resolve before stopping/renaming the existing container. The original IMAGE
+# remains in the config; only this deployment transaction uses the immutable ID.
+IMAGE_ID="$(resolve_image_id "$IMAGE")" || die "镜像校验失败，未触碰现有容器。"
+log "已固定本次部署镜像：$IMAGE_ID"
 
 BIND_ADDR="$BIND_IP"
 [[ "$BIND_IP" == *:* ]] && BIND_ADDR="[$BIND_IP]"
@@ -363,7 +383,7 @@ fi
 ROLLBACK_ARMED=1
 
 # 不要添加 --init：镜像使用 s6-overlay 的 /init 作为 PID 1。
-args+=("$IMAGE")
+args+=("$IMAGE_ID")
 log "启动新容器：$CONTAINER_NAME"
 # docker run 失败时也可能留下已创建的容器，因此提前启用清理回滚。
 NEW_STARTED=1
