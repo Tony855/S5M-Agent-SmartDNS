@@ -522,10 +522,37 @@ restore_previous_container() {
   return 0
 }
 
+# Restore the verified pre-reset archive before restarting a container whose
+# bind mount still points at DATA_DIR. Never silently start it with an empty
+# replacement directory after a failed full reset.
+restore_wiped_data() {
+  local backup_path="${1:-}"
+  if [[ -n "${backup_path}" && -f "${backup_path}" ]]; then
+    log "从已验证备份恢复数据：${backup_path}"
+    rm -rf -- "${DATA_DIR}" || {
+      err "无法清理失败部署留下的数据目录：${DATA_DIR}"
+      return 1
+    }
+    if ! tar -C "$(dirname "${DATA_DIR}")" -xzf "${backup_path}"; then
+      err "数据备份恢复失败，请保留备份文件：${backup_path}"
+      return 1
+    fi
+    [[ -d "${DATA_DIR}" && ! -L "${DATA_DIR}" ]] || {
+      err "数据恢复后目录校验失败：${DATA_DIR}"
+      return 1
+    }
+    return 0
+  fi
+
+  # No prior directory existed; restore the original empty state.
+  rm -rf -- "${DATA_DIR}" && install -d -m 0700 -- "${DATA_DIR}"
+}
+
 do_recreate() {
   local remove_image="${1:-false}"
   local wipe_data="${2:-false}"
   local backup_container=""
+  local wipe_backup_path=""
 
   # Validate every existing path component before mkdir, bind-mount, or deletion.
   validate_data_dir_path || return 1
@@ -563,61 +590,64 @@ do_recreate() {
   log "已固定本次部署镜像：${image_id}"
 
   if [[ "${wipe_data}" == "true" ]]; then
-    local wipe_container_stopped="false"
-    local backup_path=""
-
-    # Stop the Agent before archiving its SQLite database and runtime state,
-    # but keep the old container available until the backup is verified.
+    # Stop and rename the old container so its exact runtime configuration
+    # remains available for rollback until the replacement is fully accepted.
     if container_exists; then
-      log "停止旧容器，准备备份后再执行数据清理"
+      log "停止旧容器，准备备份并保留回滚副本"
       if ! stop_container_checked "${CONTAINER_NAME}"; then
         err "无法确认旧容器已停止；为保护数据，取消清理"
         return 1
       fi
-      wipe_container_stopped="true"
+      backup_container="${CONTAINER_NAME}-rollback-$(date +%s)-${BASHPID}"
     fi
 
     if [[ -d "${DATA_DIR}" ]]; then
-      backup_path="${DATA_DIR}.backup.$(date -u +%Y%m%dT%H%M%SZ).${BASHPID}.tar.gz"
+      wipe_backup_path="${DATA_DIR}.backup.$(date -u +%Y%m%dT%H%M%SZ).${BASHPID}.tar.gz"
       if ! command -v tar >/dev/null 2>&1; then
         err "找不到 tar，拒绝删除持久化数据"
-        [[ "${wipe_container_stopped}" != "true" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+        [[ -z "${backup_container}" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
         return 1
       fi
-      log "破坏性清理前备份持久化数据到 ${backup_path}"
-      if ! tar -C "$(dirname "${DATA_DIR}")" -czf "${backup_path}" "$(basename "${DATA_DIR}")"; then
-        err "数据备份失败，拒绝删除数据"
-        rm -f -- "${backup_path}"
-        [[ "${wipe_container_stopped}" != "true" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
-        return 1
-      fi
-      if ! tar -tzf "${backup_path}" >/dev/null 2>&1; then
-        err "备份完整性校验失败，拒绝删除数据"
-        rm -f -- "${backup_path}"
-        [[ "${wipe_container_stopped}" != "true" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+      log "破坏性清理前备份持久化数据到 ${wipe_backup_path}"
+      if ! tar -C "$(dirname "${DATA_DIR}")" -czf "${wipe_backup_path}" "$(basename "${DATA_DIR}")" ||
+         ! tar -tzf "${wipe_backup_path}" >/dev/null 2>&1; then
+        err "数据备份或完整性校验失败，拒绝删除数据"
+        rm -f -- "${wipe_backup_path}"
+        [[ -z "${backup_container}" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
         return 1
       fi
       log "数据备份及完整性校验通过"
     fi
 
-    # Only remove the old container after a verified archive exists.
-    if container_exists; then
-      if ! docker rm "${CONTAINER_NAME}" >/dev/null 2>&1; then
-        err "删除旧容器失败；为保护数据，保留数据目录并取消清理"
+    if [[ -n "${backup_container}" ]]; then
+      if ! docker rename "${CONTAINER_NAME}" "${backup_container}"; then
+        err "无法保留旧容器回滚副本，取消完整重建"
         docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
         return 1
       fi
-      if docker inspect "${CONTAINER_NAME}" >/dev/null 2>&1; then
-        err "旧容器删除后仍可被检查到；为保护数据，保留数据目录并取消清理"
-        docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+      local wipe_backup_state
+      wipe_backup_state="$(docker inspect "${backup_container}" --format '{{.State.Status}}' 2>/dev/null)" || wipe_backup_state="unknown"
+      if [[ "${wipe_backup_state}" != "exited" && "${wipe_backup_state}" != "created" ]]; then
+        err "旧容器暂存后状态异常（${wipe_backup_state}），取消完整重建"
+        restore_previous_container "${backup_container}" || true
         return 1
       fi
     fi
+
     if [[ -d "${DATA_DIR}" || -L "${DATA_DIR}" ]]; then
       log "删除旧数据目录 ${DATA_DIR}"
-      rm -rf -- "${DATA_DIR}"
+      if ! rm -rf -- "${DATA_DIR}"; then
+        err "删除旧数据目录失败，正在恢复原容器"
+        restore_previous_container "${backup_container}" || true
+        return 1
+      fi
     fi
-    install -d -m 0700 -- "${DATA_DIR}"
+    if ! install -d -m 0700 -- "${DATA_DIR}"; then
+      err "无法创建干净的数据目录，正在恢复原数据和容器"
+      restore_wiped_data "${wipe_backup_path}" || true
+      restore_previous_container "${backup_container}" || true
+      return 1
+    fi
   else
     warn "保留现有数据目录 ${DATA_DIR}"
     if ! install -d -m 0700 -- "${DATA_DIR}"; then
@@ -670,13 +700,15 @@ do_recreate() {
     if docker ps -a --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
       docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
     fi
+    if [[ "${wipe_data}" == "true" ]]; then restore_wiped_data "${wipe_backup_path}" || true; fi
     restore_previous_container "${backup_container}" || true
     return 1
   fi
 
-  if ! verify_container; then
+  if ! verify_container then;
     err "新容器健康检查未通过"
     docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+    if [[ "${wipe_data}" == "true" ]]; then restore_wiped_data "${wipe_backup_path}" || true; fi
     restore_previous_container "${backup_container}" || true
     return 1
   fi
@@ -684,6 +716,7 @@ do_recreate() {
   if ! provision_per_client_ingress "" "" "" "$backup_container"; then
     err "per-client ingress provisioning 未完成，正在回滚新容器"
     docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+    if [[ "${wipe_data}" == "true" ]]; then restore_wiped_data "${wipe_backup_path}" || true; fi
     if restore_previous_container "${backup_container}"; then
       if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" &&
             -x /usr/local/libexec/s5m-agent-ingress/controller.py &&
