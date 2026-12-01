@@ -135,6 +135,12 @@ assert.match(heartbeatBranch[0], /Math\.max\([\s\S]*currentEntry[\s\S]*currentOv
 
 const telemetryBranch = source.match(/else if \(message\.type === 'agent\.telemetry\.updated'[\s\S]*?(?=else if \(\(message\.type === 'agent\.command\.updated')/);
 assert.ok(telemetryBranch, 'live telemetry event handler must exist');
+assert.match(telemetryBranch[0], /if \(remoteIndex >= 0 \|\| index >= 0\)[\s\S]*agentStatusRevision\+\+/,
+  'telemetry that updates only the Agent list must invalidate an in-flight list snapshot');
+const commandBranch = source.match(/else if \(\(message\.type === 'agent\.command\.updated'[\s\S]*?(?=\n        \};)/);
+assert.ok(commandBranch, 'command event handler must exist');
+assert.match(commandBranch[0], /agentStatusRevision\+\+/,
+  'queued/completed command events must invalidate an in-flight Agent list snapshot');
 assert.equal(telemetryBranch[0].includes('online: true'), false, 'telemetry must never mark an Agent online');
 assert.equal(telemetryBranch[0].includes('last_seen:'), false, 'telemetry must never advance heartbeat last_seen');
 assert.equal(telemetryBranch[0].includes('updated_at: formatAgentTimestamp(Math.floor(receivedAt / 1000))'), true,
