@@ -70,6 +70,7 @@ if systemctl is-active --quiet "$UNIT" 2>/dev/null; then : > "$BACKUP/server-act
 
 # 首次配置 HTTPS 前也备份 nginx 站点文件
 if [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 0 ]]; then
+  : > "$BACKUP/https-service-state-snapshot"
   if systemctl is-enabled --quiet nginx 2>/dev/null; then : > "$BACKUP/nginx-enabled"; else : > "$BACKUP/nginx-disabled"; fi
   if systemctl is-active --quiet nginx 2>/dev/null; then : > "$BACKUP/nginx-active"; else : > "$BACKUP/nginx-inactive"; fi
   if systemctl is-enabled --quiet certbot.timer 2>/dev/null; then : > "$BACKUP/certbot-timer-enabled"; else : > "$BACKUP/certbot-timer-disabled"; fi
@@ -140,7 +141,7 @@ rollback_install() {
   else
     rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
   fi
-  if [[ -n "$S5M_DOMAIN" ]]; then
+  if [[ -n "$S5M_DOMAIN" && -f "$BACKUP/https-service-state-snapshot" ]]; then
     if [[ -f "$BACKUP/nginx-s5m-server.conf" ]]; then
       rm -f "$NGINX_SITE"
       cp -a "$BACKUP/nginx-s5m-server.conf" "$NGINX_SITE"
