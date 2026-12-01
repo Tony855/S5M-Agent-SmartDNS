@@ -49,9 +49,9 @@ for (const field of [
   "smartdnsDomesticReported: online && typeof status.smartdns_domestic_listener === 'boolean'",
   'smartdnsDNSHealthy: online && status.smartdns_dns_healthy === true'
 ]) {
-  assert.equal(listBuilder.includes(field), true, \`offline snapshot must not present runtime field: \${field}\`);
+  assert.equal(listBuilder.includes(field), true, 'offline snapshot must not present runtime field: ' + field);
 }
-assert.match(listBuilder, /smartdnsEnabled: typeof item\\.smartdns_enabled === 'boolean'/,
+assert.equal(listBuilder.includes("smartdnsEnabled: typeof item.smartdns_enabled === 'boolean'"), true,
   'server desired SmartDNS setting remains independent of runtime liveness');
 
 const telemetryHelper = source.match(/const normalizeTelemetryFields = \(status, receivedAt\) => \{[\s\S]*?\n    \};/);
