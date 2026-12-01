@@ -15,6 +15,10 @@ if ! flock -n 9; then
   echo "❌ Mihomo 正在后台更新，安装器拒绝继续，避免内核备份或回滚互相覆盖。" >&2
   exit 1
 fi
+if [[ -e "$DB_DIR/.mihomo-update.pending" ]]; then
+  echo "❌ 检测到未完成的 Mihomo 更新恢复标记；请先启动 mihomo.service 触发自动恢复，再运行安装器。" >&2
+  exit 1
+fi
 
 # ===== 备份快照 =====
 STAMP="$(date +%Y%m%d-%H%M%S)"
