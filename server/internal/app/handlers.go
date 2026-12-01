@@ -1125,7 +1125,44 @@ func copyFileAtomic(source, destination string) error {
 	return syncConfigDirectory(destination)
 }
 
-func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([]byte, error)) error {
+func verifyMihomoBackupMatches(sourcePath, backupPath string) error {
+	hashFile := func(path string) ([sha256.Size]byte, int64, error) {
+		var digest [sha256.Size]byte
+		file, err := os.Open(path)
+		if err != nil {
+			return digest, 0, err
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			return digest, 0, err
+		}
+		if !info.Mode().IsRegular() || info.Size() <= 0 {
+			return digest, 0, fmt.Errorf("备份文件不是非空普通文件: %s", path)
+		}
+		hash := sha256.New()
+		size, err := io.Copy(hash, file)
+		if err != nil {
+			return digest, 0, err
+		}
+		copy(digest[:], hash.Sum(nil))
+		return digest, size, nil
+	}
+	sourceHash, sourceSize, err := hashFile(sourcePath)
+	if err != nil {
+		return fmt.Errorf("读取当前 Mihomo 二进制失败: %w", err)
+	}
+	backupHash, backupSize, err := hashFile(backupPath)
+	if err != nil {
+		return fmt.Errorf("读取 Mihomo 备份失败: %w", err)
+	}
+	if sourceSize != backupSize || sourceHash != backupHash {
+		return fmt.Errorf("Mihomo 备份与当前二进制 SHA-256 不一致")
+	}
+	return nil
+}
+
+func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([]byte, error), verify func() error) error {
 	if err := copyFileAtomic(backupPath, binaryPath); err != nil {
 		stopOutput, stopErr := stop()
 		if stopErr != nil {
@@ -1136,6 +1173,13 @@ func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([
 	startOutput, startErr := start()
 	if startErr != nil {
 		return fmt.Errorf("已恢复旧二进制，但旧服务启动失败: %s (%v)", strings.TrimSpace(string(startOutput)), startErr)
+	}
+	if verifyErr := verify(); verifyErr != nil {
+		stopOutput, stopErr := stop()
+		if stopErr != nil {
+			return fmt.Errorf("已恢复旧二进制，但运行版本确认失败: %v; 停止 Mihomo 服务也失败: %s (%v)", verifyErr, strings.TrimSpace(string(stopOutput)), stopErr)
+		}
+		return fmt.Errorf("已恢复旧二进制，但运行版本确认失败: %v; 已停止 Mihomo 服务", verifyErr)
 	}
 	return nil
 }
@@ -1328,15 +1372,24 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "备份当前 Mihomo 失败，未执行更新: "+err.Error())
 		return
 	}
+	if err := verifyMihomoBackupMatches(binaryPath, backupPath); err != nil {
+		writeErr(w, http.StatusInternalServerError, "Mihomo 备份完整性验证失败，未停止服务或执行更新: "+err.Error())
+		return
+	}
 	if output, err := exec.Command("systemctl", "stop", "mihomo").CombinedOutput(); err != nil {
 		writeErr(w, http.StatusInternalServerError, "停止 Mihomo 服务失败，未替换二进制: "+strings.TrimSpace(string(output)))
 		return
 	}
 	if err := os.Rename(candidatePath, binaryPath); err != nil {
-		startOutput, startErr := exec.Command("systemctl", "start", "mihomo").CombinedOutput()
 		msg := "替换 Mihomo 二进制失败: " + err.Error()
-		if startErr != nil {
-			msg += "; 旧服务重新启动失败: " + strings.TrimSpace(string(startOutput))
+		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+			func() ([]byte, error) { return exec.Command("systemctl", "start", "mihomo").CombinedOutput() },
+			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
+		); recoveryErr != nil {
+			msg += "; " + recoveryErr.Error()
+		} else {
+			msg += "; 已确认旧版本恢复并重新启动服务"
 		}
 		writeErr(w, http.StatusInternalServerError, msg)
 		return
@@ -1346,6 +1399,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
 			func() ([]byte, error) { return exec.Command("systemctl", "start", "mihomo").CombinedOutput() },
 			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
 		); recoveryErr != nil {
 			msg += "; " + recoveryErr.Error()
 		} else {
@@ -1359,6 +1413,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
 			func() ([]byte, error) { return exec.Command("systemctl", "start", "mihomo").CombinedOutput() },
 			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
 		); recoveryErr != nil {
 			msg += "; " + recoveryErr.Error()
 		} else {
@@ -1372,6 +1427,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
 			func() ([]byte, error) { return exec.Command("systemctl", "restart", "mihomo").CombinedOutput() },
 			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
 		); recoveryErr != nil {
 			msg += "; " + recoveryErr.Error()
 		} else {
@@ -1388,6 +1444,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
 			func() ([]byte, error) { return exec.Command("systemctl", "restart", "mihomo").CombinedOutput() },
 			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
 		); recoveryErr != nil {
 			msg += "; " + recoveryErr.Error()
 		} else {

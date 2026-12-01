@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -287,6 +288,7 @@ func TestRollbackMihomoAndStartStopsServiceWhenRestoreFails(t *testing.T) {
 			stopCalled = true
 			return []byte("stopped"), nil
 		},
+		func() error { return nil },
 	)
 	if err == nil || !strings.Contains(err.Error(), "未启动未经验证的二进制") {
 		t.Fatalf("rollback error = %v, want explicit stopped-service failure", err)
@@ -328,11 +330,102 @@ func TestRollbackMihomoAndStartRestoresBeforeStartingService(t *testing.T) {
 			stopCalled = true
 			return nil, nil
 		},
+		func() error { return nil },
 	)
 	if err != nil {
 		t.Fatalf("rollback and restart failed: %v", err)
 	}
 	if !startCalled || stopCalled {
 		t.Fatalf("startCalled=%v stopCalled=%v, want true/false", startCalled, stopCalled)
+	}
+}
+
+
+func TestRollbackMihomoAndStartStopsServiceWhenRestoredVersionCannotBeVerified(t *testing.T) {
+	dir := t.TempDir()
+	backup := filepath.Join(dir, "mihomo.bak")
+	binary := filepath.Join(dir, "mihomo")
+	if err := os.WriteFile(backup, []byte("known-good-old-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, []byte("unverified-new-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	startCalled, stopCalled, verifyCalled := false, false, false
+	err := rollbackMihomoAndStart(backup, binary,
+		func() ([]byte, error) { startCalled = true; return nil, nil },
+		func() ([]byte, error) { stopCalled = true; return []byte("stopped"), nil },
+		func() error { verifyCalled = true; return fmt.Errorf("API version mismatch") },
+	)
+	if err == nil || !strings.Contains(err.Error(), "已停止 Mihomo 服务") {
+		t.Fatalf("rollback error = %v, want verification failure and stopped service", err)
+	}
+	if !startCalled || !verifyCalled || !stopCalled {
+		t.Fatalf("start=%v verify=%v stop=%v, want all true", startCalled, verifyCalled, stopCalled)
+	}
+	got, readErr := os.ReadFile(binary)
+	if readErr != nil || string(got) != "known-good-old-binary" {
+		t.Fatalf("restored binary = %q, err=%v", got, readErr)
+	}
+}
+
+func TestRollbackMihomoAndStartKeepsServiceWhenRestoredVersionIsVerified(t *testing.T) {
+	dir := t.TempDir()
+	backup := filepath.Join(dir, "mihomo.bak")
+	binary := filepath.Join(dir, "mihomo")
+	if err := os.WriteFile(backup, []byte("known-good-old-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	startCalled, stopCalled, verifyCalled := false, false, false
+	err := rollbackMihomoAndStart(backup, binary,
+		func() ([]byte, error) { startCalled = true; return nil, nil },
+		func() ([]byte, error) { stopCalled = true; return nil, nil },
+		func() error { verifyCalled = true; return nil },
+	)
+	if err != nil {
+		t.Fatalf("verified rollback failed: %v", err)
+	}
+	if !startCalled || !verifyCalled || stopCalled {
+		t.Fatalf("start=%v verify=%v stop=%v, want true/true/false", startCalled, verifyCalled, stopCalled)
+	}
+}
+
+
+func TestVerifyMihomoBackupMatches(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "mihomo")
+	backup := filepath.Join(dir, "mihomo.bak")
+	if err := os.WriteFile(source, []byte("known-good-mihomo-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(backup, []byte("known-good-mihomo-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyMihomoBackupMatches(source, backup); err != nil {
+		t.Fatalf("matching backup rejected: %v", err)
+	}
+	if err := os.WriteFile(backup, []byte("truncated"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyMihomoBackupMatches(source, backup); err == nil {
+		t.Fatal("mismatched backup was accepted")
+	}
+}
+
+func TestVerifyMihomoBackupMatchesRejectsMissingOrEmptyFiles(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "mihomo")
+	backup := filepath.Join(dir, "mihomo.bak")
+	if err := os.WriteFile(source, []byte("known-good-mihomo-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyMihomoBackupMatches(source, backup); err == nil {
+		t.Fatal("missing backup was accepted")
+	}
+	if err := os.WriteFile(backup, nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyMihomoBackupMatches(source, backup); err == nil {
+		t.Fatal("empty backup was accepted")
 	}
 }
