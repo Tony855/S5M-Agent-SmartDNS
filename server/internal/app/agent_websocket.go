@@ -854,7 +854,7 @@ func (a *App) queueAgentSmartDNSEnabled(machineCode string, enabled bool) error 
 		return fmt.Errorf("目标节点已安装 SmartDNS，但 Agent 版本过旧，请先升级 Agent")
 	}
 	perClient := false
-	if rawRouting := strings.TrimSpace(settings["smartdns_routing_config"]); rawRouting != "" {
+	if rawRouting := strings.TrimSpace(settings["smartdns_routing_config_"+machineCode]); rawRouting != "" {
 		var routing SmartDNSRoutingConfig
 		if err := json.Unmarshal([]byte(rawRouting), &routing); err != nil {
 			return fmt.Errorf("SmartDNS 路由设置 JSON 无效: %w", err)
@@ -897,7 +897,7 @@ func (a *App) queueAgentSmartDNSEnabled(machineCode string, enabled bool) error 
 	yml = normalized
 	if enabled && perClient {
 		var routing SmartDNSRoutingConfig
-		if err := json.Unmarshal([]byte(settings["smartdns_routing_config"]), &routing); err != nil {
+		if err := json.Unmarshal([]byte(settings["smartdns_routing_config_"+machineCode]), &routing); err != nil {
 			return fmt.Errorf("解析 per-client SmartDNS 路由设置失败: %w", err)
 		}
 		proxies, err := a.store.ListProxies()
