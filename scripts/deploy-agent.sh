@@ -181,6 +181,9 @@ fi
 if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" && "$ENABLE_PER_CLIENT_INGRESS" != "1" ]]; then
   die "ENABLE_PER_CLIENT_INGRESS_IPV6=1 requires ENABLE_PER_CLIENT_INGRESS=1."
 fi
+if [[ "$IMAGE" == ghcr.io/tony855/s5m-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
+  die "无 SmartDNS 镜像不支持 per-client DNS ingress。"
+fi
 if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
   ingress_help="$(docker network connect --help 2>&1)"
   [[ "$ingress_help" == *"--gw-priority"* ]] || die "当前 Docker CLI 不支持 network connect --gw-priority，拒绝启用 routed ingress。"
