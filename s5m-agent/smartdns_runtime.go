@@ -238,7 +238,43 @@ var smartDNSConfigMu sync.Mutex
 func readSmartDNSConfig() ([]byte, error) {
 	smartDNSConfigMu.Lock()
 	defer smartDNSConfigMu.Unlock()
-	return readSmartDNSConfigAt(smartDNSConfigPath)
+	return readSmartDNSConfigForRuntimeAt(smartDNSConfigPath, readSmartDNSHostIngressAttestation)
+}
+
+// readSmartDNSConfigForRuntimeAt validates shared-mode configurations with the
+// strict shared policy. Per-client configurations additionally require a fresh,
+// host-owned, read-only ingress attestation before their 6055 binds can be read
+// back to the Master. Reading does not provision listeners or weaken the
+// contract-bound validation required by configuration publication.
+func readSmartDNSConfigForRuntimeAt(path string, readAttestation func() (smartDNSHostIngressAttestation, error)) ([]byte, error) {
+	data, err := readSmartDNSFileNoFollow(path, 8<<10)
+	if err != nil {
+		return nil, fmt.Errorf("读取 SmartDNS 配置失败: %w", err)
+	}
+	if !hasPerClientSmartDNSDirectives(data) {
+		if err := validateSmartDNSConfig(data); err != nil {
+			return nil, fmt.Errorf("当前 SmartDNS 配置不符合安全策略: %w", err)
+		}
+		return data, nil
+	}
+	if readAttestation == nil {
+		return nil, fmt.Errorf("读取 per-client SmartDNS 配置需要有效的宿主机 ingress 证明")
+	}
+	attestation, err := readAttestation()
+	if err != nil {
+		return nil, fmt.Errorf("读取 per-client SmartDNS ingress 证明失败: %w", err)
+	}
+	contract := smartDNSPerClientIngressContract{
+		Version: attestation.Version,
+		Ready: true,
+		IPv4Address: attestation.IPv4Address,
+		IPv6Address: attestation.IPv6Address,
+		ClientCIDRs: attestation.ClientCIDRs,
+	}
+	if err := validateSmartDNSConfigWithIngress(data, contract); err != nil {
+		return nil, fmt.Errorf("当前 per-client SmartDNS 配置不符合安全策略: %w", err)
+	}
+	return data, nil
 }
 
 // readSmartDNSConfigAt opens the file without following symlinks, then validates
