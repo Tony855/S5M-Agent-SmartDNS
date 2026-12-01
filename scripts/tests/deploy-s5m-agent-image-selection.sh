@@ -38,6 +38,36 @@ run_menu() {
     bash "$SCRIPT" menu >"$TMP/output.log" 2>&1
 }
 
+
+run_menu_exit() {
+  local config="$1"
+  printf '0\\n' | sudo env PATH="$TMP/bin:$PATH" \
+    CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" \
+    bash "$SCRIPT" menu >"$TMP/output.log" 2>&1
+}
+
+# Retired generic image references are migrated to the canonical no-SmartDNS
+# package while preserving the tag; migration must not touch the running
+# container or data directory.
+cat > "$TMP/legacy.conf" <<'CONF'
+IMAGE=ghcr.io/tony855/s5m-agent:dev
+CONF
+: > "$TMP/docker.log"
+run_menu_exit "$TMP/legacy.conf"
+grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:dev' "$TMP/legacy.conf"
+grep -Fq '已迁移为：ghcr.io/tony855/s5m-agent-no-smartdns:dev' "$TMP/output.log"
+if grep -Eq '^(stop|rm|run|restart|pull) ' "$TMP/docker.log"; then
+  echo "Legacy image migration unexpectedly changed Docker resources" >&2
+  cat "$TMP/docker.log" >&2
+  exit 1
+fi
+
+# The interactive image selector offers only the two canonical package names.
+grep -Fq 'SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$SCRIPT"
+grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"' "$SCRIPT"
+grep -Fq '只允许使用上述两个官方镜像' "$SCRIPT"
+grep -Fq '127.0.0.1:80:80/tcp' "$SCRIPT"
+
 # Successful pull selects and persists only the no-SmartDNS image.
 cat > "$TMP/success.conf" <<'CONF'
 IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
