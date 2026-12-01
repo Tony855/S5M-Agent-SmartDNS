@@ -1103,11 +1103,11 @@ func acquireMihomoServerUpdateLock(path string) (func(), bool) {
 	}, true
 }
 
-func acquireMihomoServerUpdate() (func(), bool) {
+func acquireMihomoServerUpdateWithLockPath(path string) (func(), bool) {
 	if !mihomoServerUpdateMu.TryLock() {
 		return nil, false
 	}
-	unlockFile, ok := acquireMihomoServerUpdateLock(mihomoServerUpdateLockPath)
+	unlockFile, ok := acquireMihomoServerUpdateLock(path)
 	if !ok {
 		mihomoServerUpdateMu.Unlock()
 		return nil, false
@@ -1116,6 +1116,10 @@ func acquireMihomoServerUpdate() (func(), bool) {
 		unlockFile()
 		mihomoServerUpdateMu.Unlock()
 	}, true
+}
+
+func acquireMihomoServerUpdate() (func(), bool) {
+	return acquireMihomoServerUpdateWithLockPath(mihomoServerUpdateLockPath)
 }
 
 func copyFileAtomic(source, destination string) error {
