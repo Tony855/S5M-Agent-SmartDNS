@@ -1894,7 +1894,7 @@ func TestHandleUpdateSettingsRejectsLegacyGlobalPerClientKey(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	defer store.db.Close()
 	app := &App{store:store}
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings", strings.NewReader(`{"smartdns_routing_config":"{\\"mode\\":\\"per_client\\"}"}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings", strings.NewReader(`{"smartdns_routing_config":"per_client"}`))
 	rec := httptest.NewRecorder()
 	app.handleUpdateSettings(rec, req)
 	if rec.Code != http.StatusBadRequest { t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String()) }
