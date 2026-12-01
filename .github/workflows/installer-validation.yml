@@ -91,6 +91,7 @@ jobs:
       - name: Check Bash syntax
         run: |
           bash -n scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
+          python3 -m py_compile scripts/server-installer/with-mihomo-update-lock.py
           bash -n scripts/install.sh
           for script in scripts/install-server.sh scripts/server-installer/*.sh; do bash -n "$script"; done
           bash -n scripts/deploy-agent.sh
@@ -165,11 +166,16 @@ jobs:
           # Installer and the running API updater must share one cross-process lock.
           transaction = Path("scripts/server-installer/20-transaction.sh").read_text(encoding="utf-8")
           handlers = Path("server/internal/app/handlers.go").read_text(encoding="utf-8")
-          assert 'MIHOMO_UPDATE_LOCK="$DB_DIR/.mihomo-update.lock"' in transaction
-          assert 'exec 9<>"$MIHOMO_UPDATE_LOCK"' in transaction
-          assert 'flock -n 9' in transaction
+          assert 'MIHOMO_UPDATE_LOCK="/run/lock/s5m-server/mihomo-update.lock"' in transaction
+          assert 'systemd-tmpfiles --create /etc/tmpfiles.d/s5m-server.conf' in transaction
+          assert 'root:s5m-server:660' in transaction
           assert 'mihomo-update.pending' in transaction
-          assert 'mihomoServerUpdateLockPath = "/var/lib/s5m-server/.mihomo-update.lock"' in handlers
+          assert 'mihomoServerUpdateLockPath = "/run/lock/s5m-server/mihomo-update.lock"' in handlers
+          lock_helper = Path("scripts/server-installer/with-mihomo-update-lock.py").read_text(encoding="utf-8")
+          assert 'O_NOFOLLOW' in lock_helper
+          assert 'LEGACY_LOCK' in lock_helper
+          assert 's5m-server/mihomo-update.lock' in Path("scripts/server-installer/s5m-server-tmpfiles.conf").read_text(encoding="utf-8")
+          assert 'with-mihomo-update-lock.py' in installer_entry
           assert 'syscall.Flock' in handlers
           assert '"$BACKUP/mihomo.bin"' in installer
           assert '"$BACKUP/mihomo-bin-absent"' in installer
