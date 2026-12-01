@@ -20,7 +20,7 @@ case "${1:-} ${2:-}" in
   "image inspect")
     [[ "${MOCK_INSPECT_FAIL:-0}" != 1 ]] || exit 1
     if [[ "${3:-}" == "--format" ]]; then
-      printf '%s|%s\\n' 'https://github.com/Tony855/S5M-Agent-SmartDNS' '0123456789abcdef0123456789abcdef01234567'
+      printf '%s|%s\n' 'https://github.com/Tony855/S5M-Agent-SmartDNS' '0123456789abcdef0123456789abcdef01234567'
     fi
     exit 0
     ;;
