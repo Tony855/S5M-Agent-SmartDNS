@@ -17,3 +17,7 @@ docker build --platform linux/amd64 --build-arg SMARTDNS_COMMIT=21c940edc6552084
 See [SmartDNS guide](s5m-agent/smartdns/README.md), [installation](docs/INSTALLATION_GUIDE_CN.md), [deployment](docs/DEPLOYMENT_GUIDE_CN.md), and [Agent API contract](docs/AGENT_API_CONTRACT.md).
 
 The S5M Master server remains in [S5M-Master](https://github.com/Tony855/S5M-Master).
+
+## Compose image references
+
+Compose examples accept explicit image overrides: `S5M_AGENT_IMAGE`, `SMARTDNS_IMAGE`, and `MIHOMO_IMAGE`. Set them in a local, uncommitted `.env` file to a verified release tag or content-addressed reference such as `ghcr.io/tony855/s5m-agent-smartdns@sha256:<multi-arch-index-digest>`. Defaults remain unchanged. For production, pin the multi-architecture index digest, verify image platforms with `docker buildx imagetools inspect`, and retain the previous reference for rollback. See [deployment guidance](docs/AGENT-DEPLOYMENT.md#compose-镜像版本固定与覆盖).

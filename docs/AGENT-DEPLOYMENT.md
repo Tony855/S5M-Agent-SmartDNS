@@ -31,6 +31,35 @@ chmod 0755 /usr/local/sbin/s5m-agent-deploy
 | `EXTRA_ENV_FILE` | 空 | 可选 Docker env-file 路径 |
 | `PULL_IMAGE` | `1` | 是否先拉取镜像；设为 `0` 使用本地镜像 |
 
+## Compose 镜像版本固定与覆盖
+
+Compose 示例允许通过环境变量覆盖镜像引用，默认值保持现有行为，不会自动切换到其他版本：
+
+| Compose 服务 | 环境变量 | 默认镜像 |
+|---|---|---|
+| Agent（两个 Compose 示例） | `S5M_AGENT_IMAGE` | `ghcr.io/tony855/s5m-agent-smartdns:dev` |
+| 独立 SmartDNS | `SMARTDNS_IMAGE` | `ghcr.io/tony855/smartdns:latest` |
+| 主控 Mihomo | `MIHOMO_IMAGE` | `metacubex/mihomo:v1.19.12` |
+
+在 Compose 项目目录（通常是执行 `docker compose` 命令的工作目录）创建仅本机使用的 `.env`，并填入经过验证的固定版本标签或 digest。若从其他目录调用 Compose，请使用 `--project-directory` 明确指定项目目录，避免 `.env` 被从错误位置读取：
+
+```dotenv
+S5M_AGENT_IMAGE=ghcr.io/tony855/s5m-agent-smartdns@sha256:替换为已验证的多架构manifest-digest
+SMARTDNS_IMAGE=ghcr.io/tony855/smartdns@sha256:替换为已验证的digest
+MIHOMO_IMAGE=metacubex/mihomo@sha256:替换为已验证的digest
+```
+
+使用前先确认目标镜像确实包含设备所需架构，并核对 digest：
+
+```bash
+docker buildx imagetools inspect ghcr.io/tony855/s5m-agent-smartdns:dev
+docker compose config
+docker compose pull
+docker compose up -d
+```
+
+多架构 Agent 镜像应固定 manifest-list/index digest，而不是只固定某一架构的子镜像 digest，以便 AMD64/ARM64 主机使用同一引用。`:dev` 和 `:latest` 是可变标签；生产环境应使用已验收的发布版本或 digest。`.env` 不要提交包含私有仓库凭据的内容；不要因为更新主分支就自动替换生产 digest。回滚时将 `.env` 中的引用恢复到上一已验证版本，再执行 `docker compose up -d`。
+
 ## Docker Compose 管理页面绑定
 
 `s5m-agent/docker-compose.yml` 与 `s5m-agent/smartdns/docker-compose.example.yml` 的管理页面默认只绑定宿主机回环地址：`127.0.0.1:80`。如需由其他主机上的反向代理访问，应在 Compose 环境中显式设置可信的 `WEB_BIND_IP`，并可通过 `WEB_PORT` 修改宿主机端口；不要将管理页面直接绑定到公网地址。远程维护建议使用 SSH 本地端口转发或受认证的反向代理。
