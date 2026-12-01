@@ -2817,8 +2817,8 @@ func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
 		"agent_mihomo_secret_node-b": "secret-b",
 	}); err != nil { t.Fatalf("UpdateSettings: %v", err) }
 	configs := map[string]string{
-		"node-a": "secret: secret-a\\ntun:\\n  enable: false\\ndns:\\n  enable: true\\n",
-		"node-b": "secret: secret-b\\ntun:\\n  enable: true\\ndns:\\n  enable: false\\n",
+		"node-a": "secret: secret-a\ntun:\n  enable: false\ndns:\n  enable: true\n",
+		"node-b": "secret: secret-b\ntun:\n  enable: true\ndns:\n  enable: false\n",
 	}
 	for code, yamlText := range configs {
 		if err := store.SaveNodeConfig(code, yamlText); err != nil { t.Fatalf("SaveNodeConfig(%s): %v", code, err) }
