@@ -8,8 +8,6 @@ BINARY_FILE="${MIHOMO_UPDATE_BINARY_FILE:-/opt/mihomo/mihomo}"
 MIHOMO_DIR="$(dirname "$BINARY_FILE")"
 STATE_DIR="$(dirname "$PENDING_FILE")"
 
-[[ -e "$PENDING_FILE" ]] || exit 0
-
 # A live updater or installer owns this lock while it intentionally starts
 # Mihomo. Only a later, independent service start may consume the crash marker.
 if [[ -L "$LOCK_FILE" || ! -f "$LOCK_FILE" ]]; then
@@ -18,9 +16,26 @@ if [[ -L "$LOCK_FILE" || ! -f "$LOCK_FILE" ]]; then
 fi
 exec 9<>"$LOCK_FILE"
 if ! flock -n 9; then
-  echo "Mihomo update lock is held; skipping crash recovery during an active transaction."
+  echo "Mihomo update lock is held; skipping crash recovery and temporary-file cleanup during an active transaction."
   exit 0
 fi
+
+# A process killed between CreateTemp and rename/defer cleanup can leave
+# hidden update artifacts. With the shared lock held, no active updater or
+# installer can own these files, so remove only known regular-file patterns.
+if [[ -d "$MIHOMO_DIR" && ! -L "$MIHOMO_DIR" ]]; then
+  if ! find "$MIHOMO_DIR" -mindepth 1 -maxdepth 1 -type f \
+      \( -name '.mihomo-candidate-*' -o -name '.mihomo-copy-*' -o -name '.mihomo-recovery.*' \) -delete; then
+    echo "Warning: unable to remove all stale Mihomo binary temporary files." >&2
+  fi
+fi
+if [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" ]]; then
+  if ! find "$STATE_DIR" -mindepth 1 -maxdepth 1 -type f \
+      -name '.mihomo-update-journal-*' -delete; then
+    echo "Warning: unable to remove all stale Mihomo journal temporary files." >&2
+  fi
+fi
+
 [[ -e "$PENDING_FILE" ]] || exit 0
 
 if [[ ! -s "$PENDING_FILE" || ! -f "$PENDING_FILE" ]]; then
