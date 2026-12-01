@@ -69,6 +69,19 @@ assert 'mv -f -- "$complete_tmp" "$BACKUP/rollback-complete"' in rollback
 assert 'rollback-complete 标记写入失败' in rollback
 assert '文件与关键系统资源回滚步骤均已成功执行。' in rollback
 assert '共 ${#ROLLBACK_ERRORS[@]} 个关键步骤失败' in rollback
+assert ' _rollback_stop_service() {' in rollback or '_rollback_stop_service() {' in rollback
+assert 'systemctl show --property=ActiveState --value "$unit"' in rollback
+assert '停止后仍未确认服务已停止' in rollback
+assert '_rollback_stop_service "停止 S5M-Server 以安全恢复程序和数据库" "$UNIT"' in rollback
+assert '_rollback_stop_service "停止 Mihomo 以安全恢复程序文件" mihomo' in rollback
+assert 'if (( SERVER_STOPPED )); then' in rollback
+assert 'if (( SERVER_STOPPED )) && [[ -f "$BACKUP/s5m.db" ]]; then' in rollback
+assert 'if (( MIHOMO_STOPPED )); then' in rollback
+assert 'if (( MIHOMO_STOPPED )) && [[ -f "$BACKUP/mihomo-active"' in rollback
+assert 'systemctl stop "$UNIT" 2>/dev/null || true' not in rollback
+assert 'systemctl stop mihomo 2>/dev/null || true' not in rollback
+assert rollback.index('_rollback_stop_service "停止 S5M-Server') < rollback.index('恢复 S5M-Server 二进制文件')
+assert rollback.index('_rollback_stop_service "停止 Mihomo') < rollback.index('恢复 Mihomo 二进制文件')
 assert rollback.index('ROLLBACK_ERRORS+=("$1")') < rollback.index('rollback-errors.txt')
 # Preserve best-effort rollback: error collection must not turn set -e back on.
 assert 'set +e' in rollback
