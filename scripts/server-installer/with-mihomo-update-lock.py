@@ -47,6 +47,19 @@ def open_and_lock(path, create=False):
     return fd
 
 
+def validate_lock_directory(path, expected_uid=0):
+    """Require the canonical root-owned, service-traversable lock directory."""
+    try:
+        info = os.stat(path, follow_symlinks=False)
+    except OSError as exc:
+        fail("cannot inspect lock directory %s: %s" % (path, exc))
+    mode = stat.S_IMODE(info.st_mode)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != expected_uid:
+        fail("lock directory must be owned by uid %s and be a real directory" % expected_uid)
+    if mode != 0o755:
+        fail("lock directory must have mode 0755 (got %04o)" % mode)
+
+
 def main():
     if os.geteuid() != 0:
         fail("run the installer as root")
@@ -69,11 +82,7 @@ def main():
             fail("legacy lock is missing while s5m-server is active; stop the service and retry")
 
     os.makedirs(LOCK_DIR, mode=0o755, exist_ok=True)
-    directory = os.stat(LOCK_DIR, follow_symlinks=False)
-    if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != 0:
-        fail("lock directory must be a root-owned directory")
-    if directory.st_mode & 0o022:
-        fail("lock directory must not be group- or world-writable")
+    validate_lock_directory(LOCK_DIR, expected_uid=0)
 
     new_fd = open_and_lock(NEW_LOCK, create=True)
     try:
