@@ -3171,7 +3171,7 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 			info.SmartDNSEnabled = &enabled
 		}
 		if nodeConfig, configErr := a.store.GetNodeConfig(code); configErr == nil && nodeConfig != nil && strings.TrimSpace(nodeConfig.YAML) != "" {
-			sum := sha256.Sum256([]byte(strings.TrimSpace(nodeConfig.YAML)))
+			sum := sha256.Sum256([]byte(nodeConfig.YAML))
 			info.DesiredConfigSHA256 = fmt.Sprintf("%x", sum[:])
 		}
 		result[code] = info
