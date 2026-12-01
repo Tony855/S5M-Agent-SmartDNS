@@ -148,13 +148,46 @@ rollback_install() {
       _record_rollback_error "$description"
     fi
   }
-  echo "❌ 安装失败：${reason}，正在恢复安装前的文件和服务配置..." >&2
-  systemctl stop "$UNIT" 2>/dev/null || true
-  if [[ -f "$BACKUP/S5M-Server.bin" ]]; then
-    install -o root -g root -m 0755 "$BACKUP/S5M-Server.bin" "$BIN" || _record_rollback_error "恢复 S5M-Server 二进制文件"
-    setcap cap_net_bind_service=+ep "$BIN" 2>/dev/null || _record_rollback_error "恢复 S5M-Server 二进制文件 capabilities"
-  elif [[ -f "$BACKUP/server-bin-absent" ]]; then
-    _rollback_fs "清理本次新建的 S5M-Server 二进制文件" rm -f "$BIN"
+  _rollback_stop_service() {
+    local description="$1"
+    local unit="$2"
+    local active_state
+    if ! active_state="$(systemctl show --property=ActiveState --value "$unit" 2>/dev/null)"; then
+      _record_rollback_error "$description（无法确认服务状态：$unit）"
+      return 1
+    fi
+    case "$active_state" in
+      inactive|failed) return 0 ;;
+      active) ;;
+      *)
+        _record_rollback_error "$description（服务状态不明确：$unit=$active_state）"
+        return 1
+        ;;
+    esac
+    if ! systemctl stop "$unit" 2>/dev/null; then
+      _record_rollback_error "$description（停止命令失败：$unit）"
+      return 1
+    fi
+    if ! active_state="$(systemctl show --property=ActiveState --value "$unit" 2>/dev/null)" ||
+       [[ "$active_state" != inactive && "$active_state" != failed ]]; then
+      _record_rollback_error "$description（停止后仍未确认服务已停止：$unit=\${active_state:-unknown}）"
+      return 1
+    fi
+    return 0
+  }
+  echo "❌ 安装失败：\${reason}，正在恢复安装前的文件和服务配置..." >&2
+  local SERVER_STOPPED=1 MIHOMO_STOPPED=1
+  _rollback_stop_service "停止 S5M-Server 以安全恢复程序和数据库" "$UNIT" || SERVER_STOPPED=0
+  _rollback_stop_service "停止 Mihomo 以安全恢复程序文件" mihomo || MIHOMO_STOPPED=0
+  if (( SERVER_STOPPED )); then
+    if [[ -f "$BACKUP/S5M-Server.bin" ]]; then
+      install -o root -g root -m 0755 "$BACKUP/S5M-Server.bin" "$BIN" || _record_rollback_error "恢复 S5M-Server 二进制文件"
+      setcap cap_net_bind_service=+ep "$BIN" 2>/dev/null || _record_rollback_error "恢复 S5M-Server 二进制文件 capabilities"
+    elif [[ -f "$BACKUP/server-bin-absent" ]]; then
+      _rollback_fs "清理本次新建的 S5M-Server 二进制文件" rm -f "$BIN"
+    fi
+  else
+    echo "⚠️ S5M-Server 未能确认停止；跳过二进制、数据库及 SQLite sidecar 恢复，避免覆盖运行中服务的数据。" >&2
   fi
   if [[ -f "$BACKUP/s5m-server.service" ]]; then
     cp -a "$BACKUP/s5m-server.service" /etc/systemd/system/s5m-server.service || _record_rollback_error "恢复 S5M-Server systemd 单元"
@@ -166,14 +199,18 @@ rollback_install() {
   elif [[ -f "$BACKUP/mihomo-service-absent" ]]; then
     _rollback_fs "清理本次新建的 Mihomo systemd 单元" rm -f /etc/systemd/system/mihomo.service
   fi
-  if [[ -f "$BACKUP/mihomo.bin" ]]; then
-    install -o root -g root -m 0755 "$BACKUP/mihomo.bin" "$MIHOMO_BIN" || _record_rollback_error "恢复 Mihomo 二进制文件"
-  elif [[ -f "$BACKUP/mihomo-bin-absent" ]]; then
-    _rollback_fs "清理本次新建的 Mihomo 二进制文件" rm -f "$MIHOMO_BIN"
-    rmdir "$MIHOMO_DIR" 2>/dev/null || true
+  if (( MIHOMO_STOPPED )); then
+    if [[ -f "$BACKUP/mihomo.bin" ]]; then
+      install -o root -g root -m 0755 "$BACKUP/mihomo.bin" "$MIHOMO_BIN" || _record_rollback_error "恢复 Mihomo 二进制文件"
+    elif [[ -f "$BACKUP/mihomo-bin-absent" ]]; then
+      _rollback_fs "清理本次新建的 Mihomo 二进制文件" rm -f "$MIHOMO_BIN"
+      rmdir "$MIHOMO_DIR" 2>/dev/null || true
+    fi
+  else
+    echo "⚠️ Mihomo 未能确认停止；跳过 Mihomo 二进制恢复。" >&2
   fi
   if [[ -f "$BACKUP/mihomo-config.md5" ]]; then _rollback_fs "恢复 Mihomo 配置校验文件" cp -a "$BACKUP/mihomo-config.md5" "$MIHOMO_HASH_FILE"; elif [[ -f "$BACKUP/mihomo-hash-absent" ]]; then _rollback_fs "清理本次新建的 Mihomo 配置校验文件" rm -f "$MIHOMO_HASH_FILE"; fi
-  if [[ -f "$BACKUP/s5m.db" ]]; then
+  if (( SERVER_STOPPED )) && [[ -f "$BACKUP/s5m.db" ]]; then
     install -o s5m-server -g s5m-server -m 0600 "$BACKUP/s5m.db" "$DB_DIR/s5m.db" || _record_rollback_error "恢复 SQLite 数据库备份"
   fi
   if [[ -f "$BACKUP/s5m-server.env" ]]; then cp -a "$BACKUP/s5m-server.env" "$ENV_FILE" || _record_rollback_error "恢复主控环境配置"; elif [[ -f "$BACKUP/env-file-absent" ]]; then _rollback_fs "清理本次新建的主控环境配置" rm -f "$ENV_FILE"; fi
@@ -198,10 +235,12 @@ rollback_install() {
     _rollback_fs "清理本次新建的 systemd-tmpfiles 配置" rm -f "$TMPFILES_CONF"
   fi
   # Remove SQLite sidecars only after ACL restoration; they may be listed in the metadata snapshot.
-  if [[ -f "$BACKUP/database-absent" ]]; then
-    _rollback_fs "清理本次新建的 SQLite 数据库及 sidecar 文件" rm -f "$DB_DIR/s5m.db" "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
-  else
-    _rollback_fs "清理 SQLite WAL/SHM sidecar 文件" rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
+  if (( SERVER_STOPPED )); then
+    if [[ -f "$BACKUP/database-absent" ]]; then
+      _rollback_fs "清理本次新建的 SQLite 数据库及 sidecar 文件" rm -f "$DB_DIR/s5m.db" "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
+    else
+      _rollback_fs "清理 SQLite WAL/SHM sidecar 文件" rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
+    fi
   fi
   if [[ -n "$S5M_DOMAIN" && -f "$BACKUP/https-service-state-snapshot" ]]; then
     # Restore only the snapshotted Certbot lineage/assets. Never remove shared
@@ -261,15 +300,11 @@ rollback_install() {
   _rollback_systemctl "重新加载 systemd 单元" daemon-reload
   if [[ -f "$BACKUP/mihomo-enabled" ]]; then _rollback_systemctl "恢复 Mihomo 开机启用状态" enable mihomo; else _rollback_systemctl "恢复 Mihomo 开机禁用状态" disable mihomo; fi
   if [[ -f "$BACKUP/server-enabled" ]]; then _rollback_systemctl "恢复 S5M-Server 开机启用状态" enable "$UNIT"; else _rollback_systemctl "恢复 S5M-Server 开机禁用状态" disable "$UNIT"; fi
-  if [[ -f "$BACKUP/mihomo-active" && -f "$BACKUP/mihomo.service" ]]; then
+  if (( MIHOMO_STOPPED )) && [[ -f "$BACKUP/mihomo-active" && -f "$BACKUP/mihomo.service" ]]; then
     _rollback_systemctl "恢复 Mihomo 运行状态" restart mihomo
-  else
-    systemctl stop mihomo 2>/dev/null || true
   fi
-  if [[ -f "$BACKUP/server-active" && -f "$BACKUP/S5M-Server.bin" && -f "$BACKUP/s5m-server.service" ]]; then
+  if (( SERVER_STOPPED )) && [[ -f "$BACKUP/server-active" && -f "$BACKUP/S5M-Server.bin" && -f "$BACKUP/s5m-server.service" ]]; then
     _rollback_systemctl "恢复旧版 S5M-Server 运行状态" start "$UNIT"
-  else
-    systemctl stop "$UNIT" 2>/dev/null || true
   fi
   # 只清理本次创建且已空置的目录/账户；不递归删除任何持久化数据。
   if [[ -f "$BACKUP/db-backups-dir-absent" ]]; then rmdir "$DB_DIR/backups" 2>/dev/null || true; fi
