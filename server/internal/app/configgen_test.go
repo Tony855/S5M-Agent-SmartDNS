@@ -2043,7 +2043,7 @@ func TestBuildConfigForMachineRejectsSmartDNSWhenNoEligibleProxy(t *testing.T) {
 	if err != nil { t.Fatalf("OpenStore: %v", err) }
 	defer store.db.Close()
 	if err := store.SetMachineProxyMode("node-a", "return"); err != nil { t.Fatal(err) }
-	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config": `{"mode":"shared","strategy":"url-test"}`}); err != nil { t.Fatal(err) }
+	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config_node-a": `{"mode":"shared","strategy":"url-test"}`}); err != nil { t.Fatal(err) }
 	p := Proxy{Name: "foreign-only", Type: "vmess", Server: "192.0.2.20", Port: 24587, MachineCode: "node-b", Enabled: true}
 	if err := store.CreateProxy(&p); err != nil { t.Fatal(err) }
 	got, err := (&App{store: store}).BuildConfigForMachine("node-a")
