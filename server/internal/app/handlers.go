@@ -1265,7 +1265,7 @@ func verifyMihomoBackupMatchesJournal(backupPath, journalPath string) error {
 	if err != nil {
 		return fmt.Errorf("read Mihomo recovery journal: %w", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(content)), "\n")
+	lines := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
 	if len(lines) < 1 || len(lines) > 2 || !regexp.MustCompile("^v[0-9]+[.][0-9]+[.][0-9]+$").MatchString(lines[0]) {
 		return fmt.Errorf("invalid Mihomo recovery journal format")
 	}
