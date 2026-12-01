@@ -42,7 +42,7 @@ case "$cmd" in
   stop)
     status="$(get_status "$1")" || exit 1
     [[ "${FAIL_STOP:-false}" != "true" ]] || exit 1
-    write_state "$1" stopped
+    write_state "$1" exited
     exit 0
     ;;
   rename)
