@@ -620,7 +620,7 @@ func setCentralRouteExclusions(cfg map[string]interface{}, centralURL string) ([
 	}
 	tun, ok := cfg["tun"].(map[string]interface{})
 	if !ok {
-		return nil, false, fmt.Errorf("Mihomo 配置缺少 tun 块")
+		return nil, domainRuleChanged || dnsBootstrapChanged, fmt.Errorf("Mihomo 配置缺少 tun 块")
 	}
 	managed := readManagedRouteCIDRs()
 	values, _ := tun["route-exclude-address"].([]interface{})
