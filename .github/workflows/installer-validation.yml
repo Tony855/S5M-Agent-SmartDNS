@@ -215,7 +215,7 @@ jobs:
           assert 'systemctl is-active --quiet nginx' in transaction
           assert 'systemctl is-enabled --quiet certbot.timer' in transaction
           assert 'systemctl is-active --quiet certbot.timer' in transaction
-          assert 'systemctl start certbot.timer' in transaction
+          assert '_rollback_systemctl "恢复 Certbot timer 运行状态" start certbot.timer' in transaction
           assert 'systemctl stop certbot.timer' in transaction
           assert 'if [[ -n "$S5M_DOMAIN" && -f "$BACKUP/https-service-state-snapshot" ]]; then' in transaction
           assert 'if [[ -f "$BACKUP/https-service-state-snapshot" ]]; then' in transaction
@@ -227,8 +227,8 @@ jobs:
           assert 'systemctl enable "$UNIT"' in installer
           assert '"$BACKUP/mihomo-active"' in installer
           assert '"$BACKUP/server-active"' in installer
-          assert 'systemctl restart mihomo || echo' in installer
-          assert 'systemctl start "$UNIT" || echo' in installer
+          assert '_rollback_systemctl "恢复 Mihomo 运行状态" restart mihomo' in transaction
+          assert '_rollback_systemctl "恢复旧版 S5M-Server 运行状态" start "$UNIT"' in transaction
           assert 'trap on_install_error ERR' in installer
           assert "trap 'on_install_signal INT 130' INT" in installer
           assert "trap 'on_install_signal TERM 143' TERM" in installer
