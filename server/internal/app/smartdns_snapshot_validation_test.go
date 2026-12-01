@@ -125,8 +125,8 @@ func TestValidateAgentSmartDNSConfigSnapshotRejectsUnsafeListenersPlaintextAndIn
 	valid := validAgentSmartDNSConfigSnapshotForTest()
 	for _, suffix := range []string{
 		"bind 0.0.0.0:53\n",
-		"bind 172.31.10.2:6055\\n",
-		"bind [2001:db8::2]:6055\\n",
+		"bind 172.31.10.2:6055\n",
+		"bind [2001:db8::2]:6055\n",
 		"server 8.8.8.8\n",
 		"include /tmp/untrusted.conf\n",
 	} {
