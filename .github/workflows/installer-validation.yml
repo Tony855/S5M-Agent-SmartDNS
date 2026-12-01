@@ -45,6 +45,8 @@ on:
       - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
+      - "scripts/recover-mihomo-update.sh"
+      - "scripts/tests/mihomo-update-recovery.sh"
       - "scripts/server-installer/**"
       - "scripts/lib/mihomo-release.py"
       - "scripts/tests/test_mihomo_release.py"
