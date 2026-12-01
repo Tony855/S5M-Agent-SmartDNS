@@ -70,7 +70,7 @@ resolve_image_id() {
     err "Docker 返回了无效的镜像 ID：$image_id"
     return 1
   }
-  printf '%s\\n' "$image_id"
+  printf '%s\n' "$image_id"
 }
 
 
