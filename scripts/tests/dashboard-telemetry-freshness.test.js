@@ -155,3 +155,15 @@ assert.equal(source.includes('new Date(receivedAt).toLocaleString()'), false,
   'telemetry timestamps must not use a second display format');
 
 console.log('PASS dashboard telemetry freshness regression tests');
+
+
+const staleTimer = source.match(/const startStaleStatusTimer = \(\) => \{[\s\S]*?\n    \};/);
+assert.ok(staleTimer, 'Agent stale-status timer must exist');
+assert.match(staleTimer[0], /let statusChanged = false;/,
+  'stale timer tracks whether it mutates Agent status');
+assert.match(staleTimer[0], /statusChanged = true;[\s\S]*return \{ \.\.\.item, online: false/,
+  'Agent-list offline transition must be tracked');
+assert.match(staleTimer[0], /if \(changed\) \{[\s\S]*statusChanged = true;[\s\S]*overview\.value = withRemoteNodeCounts/,
+  'overview stale-state changes must also invalidate snapshots');
+assert.match(staleTimer[0], /if \(statusChanged\) agentStatusRevision\+\+/,
+  'timeout mutations must invalidate in-flight Agent-list and overview snapshots');

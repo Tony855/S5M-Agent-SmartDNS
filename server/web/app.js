@@ -343,9 +343,11 @@ createApp({
       if (staleStatusTimer !== null) return;
       staleStatusTimer = setInterval(() => {
         const now = Math.floor(serverNowSeconds());
+        let statusChanged = false;
         agentEntries.value = agentEntries.value.map(item => {
           const age = now - (Number(item.last_seen) || 0);
           if (item.online && (age < 0 || age >= 90)) {
+            statusChanged = true;
             return { ...item, online: false, mihomoRunning: false, mihomoApiHealthy: false, smartdnsRunning: false, smartdnsDNSHealthy: false, smartdnsDomesticListener: false, smartdnsDomesticReported: false, runtimeMessage: '运行状态已记录，但心跳已超时；当前 Mihomo 和 SmartDNS 状态未知' };
           }
           return item;
@@ -368,9 +370,13 @@ createApp({
             return node;
           });
           if (changed) {
+            statusChanged = true;
             overview.value = withRemoteNodeCounts(current, nodes);
           }
         }
+        // A timeout mutation is newer than any list/overview request already in
+        // flight. Invalidate both snapshots so they cannot resurrect stale online state.
+        if (statusChanged) agentStatusRevision++;
       }, 5000);
     };
 
