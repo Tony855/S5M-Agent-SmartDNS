@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -287,6 +288,7 @@ func TestRollbackMihomoAndStartStopsServiceWhenRestoreFails(t *testing.T) {
 			stopCalled = true
 			return []byte("stopped"), nil
 		},
+		func() error { return nil },
 	)
 	if err == nil || !strings.Contains(err.Error(), "未启动未经验证的二进制") {
 		t.Fatalf("rollback error = %v, want explicit stopped-service failure", err)
@@ -328,6 +330,7 @@ func TestRollbackMihomoAndStartRestoresBeforeStartingService(t *testing.T) {
 			stopCalled = true
 			return nil, nil
 		},
+		func() error { return nil },
 	)
 	if err != nil {
 		t.Fatalf("rollback and restart failed: %v", err)
