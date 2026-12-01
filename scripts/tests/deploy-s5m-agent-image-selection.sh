@@ -19,6 +19,15 @@ case "${1:-} ${2:-}" in
     ;;
   "image inspect")
     [[ "${MOCK_INSPECT_FAIL:-0}" != 1 ]] || exit 1
+    if [[ "${3:-}" == "--format" ]]; then
+      if [[ "${4:-}" == *".Id"* ]]; then
+        printf 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n'
+      elif [[ "${MOCK_SOURCE_FAIL:-0}" == 1 ]]; then
+        printf 'https://github.com/Tony855/S5M-Master|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n'
+      else
+        printf 'https://github.com/Tony855/S5M-Agent-SmartDNS|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n'
+      fi
+    fi
     exit 0
     ;;
   "ps"*) exit 0 ;;
@@ -37,12 +46,13 @@ run_menu() {
 
 # Successful pull selects and persists only the no-SmartDNS image.
 cat > "$TMP/success.conf" <<'CONF'
-IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:latest
 CONF
 : > "$TMP/docker.log"
 run_menu "$TMP/success.conf"
-grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:dev' "$TMP/success.conf"
-grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:dev' "$TMP/docker.log"
+grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:latest' "$TMP/success.conf"
+grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:latest' "$TMP/docker.log"
+grep -Fq 'https://github.com/Tony855/S5M-Agent-SmartDNS' "$TMP/output.log"
 if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
   echo "Image selection unexpectedly changed container lifecycle" >&2
   cat "$TMP/docker.log" >&2
@@ -51,7 +61,7 @@ fi
 
 # Failed pull must not change the selected image or persisted configuration.
 cat > "$TMP/failure.conf" <<'CONF'
-IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:latest
 CONF
 cp "$TMP/failure.conf" "$TMP/failure.expected"
 : > "$TMP/docker.log"
@@ -65,12 +75,28 @@ fi
 
 # A successful pull followed by a failed local inspect must also keep selection.
 cat > "$TMP/inspect-failure.conf" <<'CONF'
-IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:latest
 CONF
 cp "$TMP/inspect-failure.conf" "$TMP/inspect-failure.expected"
 : > "$TMP/docker.log"
 run_menu "$TMP/inspect-failure.conf" MOCK_INSPECT_FAIL=1
 cmp -s "$TMP/inspect-failure.expected" "$TMP/inspect-failure.conf"
+
+# A successful registry pull with an image from the wrong repository must not
+# switch the configured image or touch the running container.
+cat > "$TMP/wrong-source.conf" <<'CONF'
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:latest
+CONF
+cp "$TMP/wrong-source.conf" "$TMP/wrong-source.expected"
+: > "$TMP/docker.log"
+run_menu "$TMP/wrong-source.conf" MOCK_SOURCE_FAIL=1
+cmp -s "$TMP/wrong-source.expected" "$TMP/wrong-source.conf"
+if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
+  echo "Wrong-source image unexpectedly changed container lifecycle" >&2
+  cat "$TMP/docker.log" >&2
+  exit 1
+fi
+grep -Fq '镜像来源不匹配' "$TMP/output.log"
 
 echo "No-SmartDNS image pull selection and failure-path tests passed."
 
