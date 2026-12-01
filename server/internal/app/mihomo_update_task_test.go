@@ -104,3 +104,40 @@ func TestMihomoUpdateTaskHistoryKeepsLatestTen(t *testing.T) {
 		t.Fatalf("unexpected bounded task history: %#v", app.mihomoUpdateOrder)
 	}
 }
+
+func TestFinishMihomoUpdateTaskMarksPanicAsFailed(t *testing.T) {
+	task := &mihomoUpdateTask{ID: "task-panic", Status: "running"}
+	app := &App{mihomoUpdateTask: task, mihomoUpdateTasks: map[string]*mihomoUpdateTask{task.ID: task}, mihomoUpdateOrder: []string{task.ID}}
+	app.finishMihomoUpdateTask(task.ID, http.StatusOK, nil, "simulated update panic")
+
+	if task.Status != "failed" {
+		t.Fatalf("task status = %q, want failed", task.Status)
+	}
+	if task.FinishedAt == 0 {
+		t.Fatal("panic-terminated task must record its finish time")
+	}
+	if task.Error != "Mihomo 更新任务异常退出: simulated update panic" {
+		t.Fatalf("task error = %q", task.Error)
+	}
+}
+
+func TestFinishMihomoUpdateTaskMarksInvalidResponseAsFailed(t *testing.T) {
+	task := &mihomoUpdateTask{ID: "task-invalid", Status: "running"}
+	app := &App{mihomoUpdateTask: task, mihomoUpdateTasks: map[string]*mihomoUpdateTask{task.ID: task}, mihomoUpdateOrder: []string{task.ID}}
+	app.finishMihomoUpdateTask(task.ID, http.StatusOK, []byte("{"), nil)
+
+	if task.Status != "failed" || task.Error != "更新程序返回了无效 JSON" {
+		t.Fatalf("unexpected task terminal state: status=%q error=%q", task.Status, task.Error)
+	}
+}
+
+func TestFinishMihomoUpdateTaskIgnoresReplacedTask(t *testing.T) {
+	oldTask := &mihomoUpdateTask{ID: "task-old", Status: "running"}
+	currentTask := &mihomoUpdateTask{ID: "task-current", Status: "running"}
+	app := &App{mihomoUpdateTask: currentTask}
+	app.finishMihomoUpdateTask(oldTask.ID, http.StatusInternalServerError, []byte("{\"error\":\"old\"}"), nil)
+
+	if currentTask.Status != "running" || currentTask.FinishedAt != 0 {
+		t.Fatalf("stale task completion modified current task: %+v", currentTask)
+	}
+}

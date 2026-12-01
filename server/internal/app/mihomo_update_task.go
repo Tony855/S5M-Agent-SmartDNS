@@ -68,40 +68,59 @@ func (a *App) startMihomoUpdateTask(client *browserEventClient, requestID string
 	a.publishBrowserEvent(map[string]any{"type": "mihomo.update.started", "task_id": id, "at": task.StartedAt})
 	go func() {
 		rec := httptest.NewRecorder()
+		defer func() {
+			recovered := recover()
+			a.finishMihomoUpdateTask(id, rec.Code, rec.Body.Bytes(), recovered)
+		}()
 		a.handleUpdateMihomo(rec, httptest.NewRequest(http.MethodPost, "/api/v1/mihomo/update", nil))
-		var payload map[string]any
-		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+	}()
+}
+
+
+func (a *App) finishMihomoUpdateTask(id string, statusCode int, responseBody []byte, recovered any) {
+	var payload map[string]any
+	var responseErr error
+	if recovered != nil {
+		payload = map[string]any{"error": fmt.Sprintf("Mihomo 更新任务异常退出: %v", recovered)}
+	} else {
+		responseErr = json.Unmarshal(responseBody, &payload)
+		if responseErr != nil || payload == nil {
 			payload = map[string]any{"error": "更新程序返回了无效 JSON"}
-		}
-		a.mihomoUpdateMu.Lock()
-		if a.mihomoUpdateTask == nil || a.mihomoUpdateTask.ID != id {
-			a.mihomoUpdateMu.Unlock()
-			return
-		}
-		current := a.mihomoUpdateTask
-		current.FinishedAt = time.Now().Unix()
-		if rec.Code >= 200 && rec.Code < 300 {
-			current.Status = "completed"
-			current.ResultStatus, _ = payload["status"].(string)
-			current.Version, _ = payload["version"].(string)
-			current.Message, _ = payload["message"].(string)
-		} else {
-			current.Status = "failed"
-			current.Error, _ = payload["error"].(string)
-			if strings.TrimSpace(current.Error) == "" {
-				current.Error = "主控 Mihomo 更新失败"
+			if responseErr == nil {
+				responseErr = fmt.Errorf("更新程序响应必须是 JSON 对象")
 			}
 		}
-		snapshot := current.snapshot()
-		status := current.Status
+	}
+
+	a.mihomoUpdateMu.Lock()
+	if a.mihomoUpdateTask == nil || a.mihomoUpdateTask.ID != id {
 		a.mihomoUpdateMu.Unlock()
-		eventType := "mihomo.update.completed"
-		if status == "failed" {
-			eventType = "mihomo.update.failed"
+		return
+	}
+	current := a.mihomoUpdateTask
+	current.FinishedAt = time.Now().Unix()
+	if recovered == nil && responseErr == nil && statusCode >= 200 && statusCode < 300 {
+		current.Status = "completed"
+		current.ResultStatus, _ = payload["status"].(string)
+		current.Version, _ = payload["version"].(string)
+		current.Message, _ = payload["message"].(string)
+	} else {
+		current.Status = "failed"
+		current.Error, _ = payload["error"].(string)
+		if strings.TrimSpace(current.Error) == "" {
+			current.Error = "主控 Mihomo 更新失败"
 		}
-		snapshot["type"] = eventType
-		a.publishBrowserEvent(snapshot)
-	}()
+	}
+	snapshot := current.snapshot()
+	status := current.Status
+	a.mihomoUpdateMu.Unlock()
+
+	eventType := "mihomo.update.completed"
+	if status == "failed" {
+		eventType = "mihomo.update.failed"
+	}
+	snapshot["type"] = eventType
+	a.publishBrowserEvent(snapshot)
 }
 
 func (a *App) handleMihomoUpdateTaskStatus(client *browserEventClient, requestID, taskID string) {
