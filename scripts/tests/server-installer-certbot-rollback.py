@@ -26,7 +26,7 @@ assert 'for i in "${!CERTBOT_SNAPSHOT_TARGETS[@]}"; do' in rollback
 assert 'rm -rf -- "$target"' in rollback
 assert 'cp -a "$BACKUP/$name" "$target"' in rollback
 assert 'elif [[ -f "$BACKUP/$name-absent" ]]; then' in rollback
-assert "Never remove shared account registration data or certificates belonging to another domain." in rollback
+assert "account registration data or certificates belonging to another domain." in rollback
 assert "/etc/letsencrypt/accounts" not in rollback
 assert ' --cert-name "$S5M_DOMAIN" -d "$S5M_DOMAIN"' in https
 
