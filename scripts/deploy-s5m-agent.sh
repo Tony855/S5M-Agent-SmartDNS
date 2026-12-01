@@ -20,7 +20,7 @@ ENABLE_PER_CLIENT_INGRESS="0"
 ENABLE_PER_CLIENT_INGRESS_IPV6="0"
 
 # 端口映射（数组内成对出现：参数 值 参数 值 ...）
-# Publish the Agent web UI on every host interface (public IPv4/IPv6 as configured).
+# Publish the Agent web UI on every host IPv4 interface.
 # Mihomo remains loopback-only and is never exposed by this mapping.
 PORT_MAP=(
   "-p" "0.0.0.0:80:80/tcp"
