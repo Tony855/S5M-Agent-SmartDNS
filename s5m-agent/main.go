@@ -501,6 +501,35 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}) (bool, error) {
 		dns["nameserver-policy"] = policy
 		changed = true
 	}
+	if !strings.EqualFold(strings.TrimSpace(fmt.Sprint(dns["fake-ip-filter-mode"])), "blacklist") {
+		dns["fake-ip-filter-mode"] = "blacklist"
+		changed = true
+	}
+	fakeIPFilter, ok := dns["fake-ip-filter"].([]interface{})
+	if !ok {
+		switch existing := dns["fake-ip-filter"].(type) {
+		case nil:
+			fakeIPFilter = []interface{}{}
+		case string:
+			fakeIPFilter = []interface{}{existing}
+		default:
+			return false, fmt.Errorf("Mihomo dns.fake-ip-filter 必须是字符串数组")
+		}
+	}
+	for _, pattern := range []string{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
+		found := false
+		for _, raw := range fakeIPFilter {
+			if value, ok := raw.(string); ok && strings.EqualFold(strings.TrimSpace(value), pattern) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			fakeIPFilter = append(fakeIPFilter, pattern)
+			changed = true
+		}
+	}
+	dns["fake-ip-filter"] = fakeIPFilter
 	requiredResolvers := []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}
 	currentResolvers, _ := policy["+.v2net.cc"].([]interface{})
 	if len(currentResolvers) != len(requiredResolvers) ||
