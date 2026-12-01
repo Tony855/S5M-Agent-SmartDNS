@@ -389,3 +389,43 @@ func TestRollbackMihomoAndStartKeepsServiceWhenRestoredVersionIsVerified(t *test
 		t.Fatalf("start=%v verify=%v stop=%v, want true/true/false", startCalled, verifyCalled, stopCalled)
 	}
 }
+
+
+func TestVerifyMihomoBackupMatches(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "mihomo")
+	backup := filepath.Join(dir, "mihomo.bak")
+	if err := os.WriteFile(source, []byte("known-good-mihomo-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(backup, []byte("known-good-mihomo-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyMihomoBackupMatches(source, backup); err != nil {
+		t.Fatalf("matching backup rejected: %v", err)
+	}
+	if err := os.WriteFile(backup, []byte("truncated"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyMihomoBackupMatches(source, backup); err == nil {
+		t.Fatal("mismatched backup was accepted")
+	}
+}
+
+func TestVerifyMihomoBackupMatchesRejectsMissingOrEmptyFiles(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "mihomo")
+	backup := filepath.Join(dir, "mihomo.bak")
+	if err := os.WriteFile(source, []byte("known-good-mihomo-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyMihomoBackupMatches(source, backup); err == nil {
+		t.Fatal("missing backup was accepted")
+	}
+	if err := os.WriteFile(backup, nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyMihomoBackupMatches(source, backup); err == nil {
+		t.Fatal("empty backup was accepted")
+	}
+}
