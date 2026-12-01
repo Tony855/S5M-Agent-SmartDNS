@@ -2285,7 +2285,6 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("existing DNS policy was not preserved: %#v", policy)
 	}
-	dns := cfg["dns"].(map[string]interface{})
 	if dns["fake-ip-filter-mode"] != "blacklist" {
 		t.Fatalf("controller hostname must not use Fake-IP: mode=%#v", dns["fake-ip-filter-mode"])
 	}
