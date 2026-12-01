@@ -2210,6 +2210,26 @@ func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.
 	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
 		t.Fatalf("controller domain must use independent DoT resolvers: %#v", policy["+.v2net.cc"])
 	}
+	mode, ok := dns["fake-ip-filter-mode"].(string)
+	if !ok || mode != "blacklist" {
+		t.Fatalf("SmartDNS default must explicitly use Fake-IP blacklist mode: %#v", dns["fake-ip-filter-mode"])
+	}
+	filters, ok := dns["fake-ip-filter"].([]interface{})
+	if !ok {
+		t.Fatalf("SmartDNS default fake-ip-filter missing: %#v", dns["fake-ip-filter"])
+	}
+	for _, required := range []string{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
+		found := false
+		for _, raw := range filters {
+			if raw == required {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("SmartDNS default must exclude controller domain from Fake-IP: %q missing in %#v", required, filters)
+		}
+	}
 	tun, ok := config["tun"].(map[string]interface{})
 	if !ok {
 		t.Fatalf("SmartDNS default TUN section missing: %#v", config["tun"])
