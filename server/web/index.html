@@ -473,7 +473,7 @@
             <div class="settings-grid">
               <div class="setting-item">
                 <span class="setting-label">SmartDNS 程序</span>
-                <strong>{{ smartdnsRuntimeView.version || (selectedSmartDNSNode && selectedSmartDNSNode.smartdnsBinaryAvailable ? '已安装 · 版本未上报' : '未确认') }}</strong>
+                <strong>{{ smartdnsRuntimeView.version || (selectedSmartDNSNode && selectedSmartDNSNode.online && selectedSmartDNSNode.runtimeReported && selectedSmartDNSNode.smartdnsCapabilityReported ? (selectedSmartDNSNode.smartdnsBinaryAvailable ? '已安装 · 版本未上报' : '未安装') : '状态未知') }}</strong>
               </div>
               <div class="setting-item">
                 <span class="setting-label">节点启用配置</span>
@@ -481,15 +481,15 @@
               </div>
               <div class="setting-item">
                 <span class="setting-label">服务进程</span>
-                <strong>{{ selectedSmartDNSNode && selectedSmartDNSNode.online ? (selectedSmartDNSNode.smartdnsRunning ? '运行中' : '未运行') : '状态未知' }}</strong>
+                <strong>{{ selectedSmartDNSNode && selectedSmartDNSNode.online && selectedSmartDNSNode.runtimeReported && selectedSmartDNSNode.smartdnsCapabilityReported ? (selectedSmartDNSNode.smartdnsRunning ? '运行中' : '未运行') : '状态未知' }}</strong>
               </div>
               <div class="setting-item">
                 <span class="setting-label">国内 DNS 监听</span>
-                <strong>{{ !selectedSmartDNSNode || !selectedSmartDNSNode.online || !selectedSmartDNSNode.smartdnsDomesticReported ? '未确认' : (selectedSmartDNSNode.smartdnsDomesticListener ? '正常' : '缺失') }}</strong>
+                <strong>{{ !selectedSmartDNSNode || !selectedSmartDNSNode.online || !selectedSmartDNSNode.runtimeReported || !selectedSmartDNSNode.smartdnsCapabilityReported || !selectedSmartDNSNode.smartdnsDomesticReported ? '未确认' : (selectedSmartDNSNode.smartdnsDomesticListener ? '正常' : '缺失') }}</strong>
               </div>
               <div class="setting-item">
                 <span class="setting-label">DNS 健康检查</span>
-                <strong>{{ !selectedSmartDNSNode || !selectedSmartDNSNode.online || !selectedSmartDNSNode.smartdnsDNSHealthReported ? '未上报' : (selectedSmartDNSNode.smartdnsDNSHealthy ? '通过' : '未通过') }}</strong>
+                <strong>{{ !selectedSmartDNSNode || !selectedSmartDNSNode.online || !selectedSmartDNSNode.runtimeReported || !selectedSmartDNSNode.smartdnsCapabilityReported || !selectedSmartDNSNode.smartdnsDNSHealthReported ? '未上报' : (selectedSmartDNSNode.smartdnsDNSHealthy ? '通过' : '未通过') }}</strong>
               </div>
               <div class="setting-item">
                 <span class="setting-label">配置 SHA-256</span>
