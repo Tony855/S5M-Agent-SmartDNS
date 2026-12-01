@@ -39,7 +39,7 @@ run_recovery
 write_version "$BINARY" v2.0.0
 printf 'v1.2.3\n' > "$PENDING"
 (
-  flock -n 8 "$LOCK"
+  flock -n 8
   run_recovery
 ) 8>"$LOCK"
 [[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v2.0.0" ]]
