@@ -2,8 +2,8 @@ package app
 
 import (
 	"bytes"
-	"context"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -11,8 +11,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseMihomoVersion(t *testing.T) {
@@ -224,5 +226,44 @@ func TestDownloadMihomoAssetRejectsHTTPSDowngradeRedirect(t *testing.T) {
 	}
 	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
 		t.Fatalf("redirect failure left a partial file: stat err=%v", statErr)
+	}
+}
+
+
+func TestRunMihomoVersionCommandEnforcesTimeout(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses a POSIX executable fixture")
+	}
+	path := filepath.Join(t.TempDir(), "mihomo-hangs")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexec sleep 5\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	_, err := runMihomoVersionCommand(context.Background(), path, 100*time.Millisecond)
+	if err == nil {
+		t.Fatal("hanging Mihomo version command was not stopped")
+	}
+	if !strings.Contains(err.Error(), "超时或取消") {
+		t.Fatalf("timeout error = %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("version command exceeded timeout by too much: %v", elapsed)
+	}
+}
+
+func TestRunMihomoVersionCommandReturnsVersionOutput(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses a POSIX executable fixture")
+	}
+	path := filepath.Join(t.TempDir(), "mihomo-version")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho 'Mihomo Meta v1.19.33 linux amd64'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	output, err := runMihomoVersionCommand(context.Background(), path, time.Second)
+	if err != nil {
+		t.Fatalf("version command failed: %v", err)
+	}
+	if got := parseMihomoVersion(output); got != "v1.19.33" {
+		t.Fatalf("parsed version = %q, want v1.19.33", got)
 	}
 }

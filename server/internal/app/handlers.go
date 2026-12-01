@@ -895,6 +895,22 @@ const (
 	maxMihomoBinaryBytes          = 256 << 20
 )
 
+func runMihomoVersionCommand(parent context.Context, binaryPath string, timeout time.Duration) ([]byte, error) {
+	if timeout <= 0 {
+		return nil, fmt.Errorf("Mihomo 版本检查超时配置无效")
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, binaryPath, "-v").CombinedOutput()
+	if ctx.Err() != nil {
+		return output, fmt.Errorf("Mihomo 版本检查命令超时或取消: %w", ctx.Err())
+	}
+	if err != nil {
+		return output, fmt.Errorf("Mihomo 版本检查命令执行失败: %w", err)
+	}
+	return output, nil
+}
+
 func parseMihomoVersion(output []byte) string {
 	match := regexp.MustCompile("Mihomo Meta (v[0-9]+[.][0-9]+[.][0-9]+)").FindSubmatch(output)
 	if len(match) < 2 {
@@ -1135,7 +1151,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "读取当前 Mihomo 版本失败：二进制没有执行权限："+binaryPath)
 		return
 	}
-	out, err := exec.CommandContext(r.Context(), binaryPath, "-v").CombinedOutput()
+	out, err := runMihomoVersionCommand(r.Context(), binaryPath, 10*time.Second)
 	if err != nil {
 		detail := strings.TrimSpace(string(out))
 		if detail == "" {
@@ -1283,7 +1299,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	candidateOutput, err := exec.Command(candidatePath, "-v").CombinedOutput()
+	candidateOutput, err := runMihomoVersionCommand(r.Context(), candidatePath, 10*time.Second)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "候选 Mihomo 二进制无法运行: "+strings.TrimSpace(string(candidateOutput)))
 		return
