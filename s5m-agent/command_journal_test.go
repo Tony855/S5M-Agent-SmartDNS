@@ -407,6 +407,7 @@ func TestCommandJournalCrashHelper(t *testing.T) {
 
 func TestCommandJournalRecoversAfterProcessDiesBetweenSideEffectAndCompletion(t *testing.T) {
 	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
 	marker := filepath.Join(home, "desired-state")
 	child := exec.Command(os.Args[0], "-test.run=^TestCommandJournalCrashHelper$")
 	child.Env = append(os.Environ(),
