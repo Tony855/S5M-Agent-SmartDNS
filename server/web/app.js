@@ -483,10 +483,9 @@ createApp({
                 smartdnsLastError: String(status.smartdns_last_error || ''),
                 smartdnsVersion: String(status.smartdns_version || ''),
                 smartdnsConfigHash: String(status.smartdns_config_sha256 || ''),
-                // Keep smartdnsEnabled from the server's desired setting; heartbeat reports runtime state only.
-                connections: Number.isFinite(Number(status.connections)) ? Math.max(0, Number(status.connections)) : previous.connections,
-                uploadSpeed: Math.max(0, Number(status.upload_speed) || 0),
-                downloadSpeed: Math.max(0, Number(status.download_speed) || 0),
+                // Heartbeats carry the Agent's cached telemetry snapshot, but do not
+                // have the server receive timestamp required to establish freshness.
+                // Only agent.telemetry.updated may advance these displayed metrics.
                 runtimeReported: true,
                 lastError: String(status.last_error || ''),
                 runtimeMessage: status.mihomo_process_running === true && status.mihomo_api_healthy !== true && status.mihomo_healthy !== true
