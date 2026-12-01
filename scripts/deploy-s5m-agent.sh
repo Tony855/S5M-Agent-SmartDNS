@@ -338,7 +338,7 @@ validate_ingress_options() {
     err "ENABLE_PER_CLIENT_INGRESS_IPV6=1 需要同时启用 ENABLE_PER_CLIENT_INGRESS"
     return 1
   fi
-  if [[ "$IMAGE" == "$NO_SMARTDNS_IMAGE" && "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
+  if [[ "$IMAGE" == ghcr.io/tony855/s5m-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
     err "当前选择的是无 SmartDNS 镜像，不能启用 per-client DNS ingress"
     return 1
   fi
