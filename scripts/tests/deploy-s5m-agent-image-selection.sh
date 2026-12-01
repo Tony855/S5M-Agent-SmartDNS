@@ -32,9 +32,12 @@ run_menu() {
   shift
   sudo chown root:root "$config"
   sudo chmod 0600 "$config"
-  printf '20\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
+  if ! printf '20\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" "$@" \
-    bash "$SCRIPT" menu >"$TMP/output.log" 2>&1
+    bash "$SCRIPT" menu >"$TMP/output.log" 2>&1; then
+    cat "$TMP/output.log" >&2
+    return 1
+  fi
 }
 
 # Successful pull selects and persists only the no-SmartDNS image.
