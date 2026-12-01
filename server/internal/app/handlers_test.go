@@ -1954,3 +1954,30 @@ func TestHandleUpdateSettingsRejectsPerClientUntilIngressRuntimeIsReady(t *testi
 		t.Fatal("per-client mode must not be persisted while Agent ingress runtime is unavailable")
 	}
 }
+
+
+func TestValidateNewPasswordPolicy(t *testing.T) {
+	tests := []struct {
+		name string
+		password string
+		want string
+	}{
+		{name: "too short", password: "short123", want: "至少需要 12 个字符"},
+		{name: "exact minimum", password: "correct-horse"},
+		{name: "unicode counts as characters", password: "安全密码测试一二三"},
+		{name: "bcrypt byte limit", password: strings.Repeat("a", 73), want: "不能超过 72 个 UTF-8 字节"},
+		{name: "unicode byte limit", password: strings.Repeat("安", 25), want: "不能超过 72 个 UTF-8 字节"},
+		{name: "exact bcrypt byte limit", password: strings.Repeat("a", 72)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := validateNewPassword(tt.password)
+			if tt.want == "" && got != "" {
+				t.Fatalf("validateNewPassword() = %q, want success", got)
+			}
+			if tt.want != "" && !strings.Contains(got, tt.want) {
+				t.Fatalf("validateNewPassword() = %q, want error containing %q", got, tt.want)
+			}
+		})
+	}
+}
