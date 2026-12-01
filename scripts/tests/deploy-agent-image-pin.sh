@@ -72,9 +72,9 @@ for deploy_script in scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh; do
   docker() {
     [[ "$1" == image && "$2" == inspect && "$3" == --format ]] || return 90
     case "${MOCK_PROVENANCE:-valid}" in
-      valid) printf 'https://github.com/Tony855/S5M-Agent-SmartDNS|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n' ;;
-      wrong-source) printf 'https://github.com/Tony855/S5M-Master|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n' ;;
-      missing-revision) printf 'https://github.com/Tony855/S5M-Agent-SmartDNS|\\n' ;;
+      valid) printf 'https://github.com/Tony855/S5M-Agent-SmartDNS|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' ;;
+      wrong-source) printf 'https://github.com/Tony855/S5M-Master|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' ;;
+      missing-revision) printf 'https://github.com/Tony855/S5M-Agent-SmartDNS|\n' ;;
     esac
   }
   # shellcheck disable=SC1091
