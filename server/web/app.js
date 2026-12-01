@@ -436,11 +436,21 @@ createApp({
             return;
           }
           if (message.type === 'agent.status.updated' && message.machine_code) {
-            agentStatusRevision++;
             const code = String(message.machine_code);
             const status = message.status && typeof message.status === 'object' ? message.status : {};
             syncServerClock(message.server_time);
             const receivedAt = Number(message.last_seen) || Math.floor(serverNowSeconds());
+            const currentEntry = agentEntries.value.find(item => item.code === code);
+            const currentOverviewNode = (Array.isArray(overview.value.remote_nodes) ? overview.value.remote_nodes : [])
+              .find(node => String(node.machine_code || '') === code);
+            const latestKnownHeartbeat = Math.max(
+              Number(currentEntry && currentEntry.last_seen) || 0,
+              Number(currentOverviewNode && currentOverviewNode.last_seen) || 0
+            );
+            // WebSocket delivery can be delayed or reordered. Never let an older
+            // authenticated heartbeat move this Agent's liveness backwards.
+            if (receivedAt < latestKnownHeartbeat) return;
+            agentStatusRevision++;
             // Live telemetry is authoritative per Agent; dashboard totals are
             // derived from all remote_nodes rather than whichever Agent reported last.
             updateDashboardAgentStatus(code, status, receivedAt);
