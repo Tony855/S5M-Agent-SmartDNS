@@ -34,6 +34,29 @@ class MihomoInstallerLockTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 MODULE.open_and_lock(link)
 
+    def test_lock_directory_requires_canonical_service_traversal_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            os.chmod(directory, 0o755)
+            MODULE.validate_lock_directory(directory, expected_uid=os.getuid())
+            os.chmod(directory, 0o700)
+            with self.assertRaises(SystemExit):
+                MODULE.validate_lock_directory(directory, expected_uid=os.getuid())
+
+    def test_lock_directory_rejects_group_or_world_writable_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            os.chmod(directory, 0o777)
+            with self.assertRaises(SystemExit):
+                MODULE.validate_lock_directory(directory, expected_uid=os.getuid())
+
+    def test_lock_directory_rejects_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = os.path.join(directory, "target")
+            link = os.path.join(directory, "link")
+            os.mkdir(target, 0o755)
+            os.symlink(target, link)
+            with self.assertRaises(SystemExit):
+                MODULE.validate_lock_directory(link, expected_uid=os.getuid())
+
     def test_non_regular_lock_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(SystemExit):
