@@ -79,10 +79,17 @@ func (a *App) startMihomoUpdateTask(client *browserEventClient, requestID string
 
 func (a *App) finishMihomoUpdateTask(id string, statusCode int, responseBody []byte, recovered any) {
 	var payload map[string]any
+	var responseErr error
 	if recovered != nil {
 		payload = map[string]any{"error": fmt.Sprintf("Mihomo 更新任务异常退出: %v", recovered)}
-	} else if err := json.Unmarshal(responseBody, &payload); err != nil {
-		payload = map[string]any{"error": "更新程序返回了无效 JSON"}
+	} else {
+		responseErr = json.Unmarshal(responseBody, &payload)
+		if responseErr != nil || payload == nil {
+			payload = map[string]any{"error": "更新程序返回了无效 JSON"}
+			if responseErr == nil {
+				responseErr = fmt.Errorf("更新程序响应必须是 JSON 对象")
+			}
+		}
 	}
 
 	a.mihomoUpdateMu.Lock()
@@ -92,7 +99,7 @@ func (a *App) finishMihomoUpdateTask(id string, statusCode int, responseBody []b
 	}
 	current := a.mihomoUpdateTask
 	current.FinishedAt = time.Now().Unix()
-	if recovered == nil && statusCode >= 200 && statusCode < 300 {
+	if recovered == nil && responseErr == nil && statusCode >= 200 && statusCode < 300 {
 		current.Status = "completed"
 		current.ResultStatus, _ = payload["status"].(string)
 		current.Version, _ = payload["version"].(string)
