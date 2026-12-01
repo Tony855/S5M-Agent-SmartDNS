@@ -1999,7 +1999,7 @@ func TestHandleSetMachineSmartDNSRoutingOnlyRegeneratesTargetNode(t *testing.T) 
 	if err := store.SaveNodeConfig("node-a", originalA); err != nil { t.Fatal(err) }
 	if err := store.SaveNodeConfig("node-b", originalB); err != nil { t.Fatal(err) }
 	app := &App{store:store}
-	body := `{"config":"{\\"mode\\":\\"shared\\",\\"strategy\\":\\"fallback\\"}"}`
+	body := `{"config":"{\"mode\":\"shared\",\"strategy\":\"fallback\"}"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/node-a/smartdns-routing", strings.NewReader(body))
 	req.SetPathValue("code","node-a")
 	rec := httptest.NewRecorder()
