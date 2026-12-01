@@ -697,9 +697,11 @@ func TestLegacySmartDNSRoutingMigratesOncePerAuthorizedNode(t *testing.T) {
 		"agent_token":"global-token",
 		"agent_machine_node-a":"token-a",
 		"agent_machine_node-b":"token-b",
+		"agent_machine_node-d":"token-d",
 		"agent_machine_revoked":"global-token",
 		"smartdns_routing_config":`{"mode":"shared","strategy":"url-test"}`,
 		"smartdns_routing_config_node-b":`{"mode":"shared","strategy":"select"}`,
+		"smartdns_routing_config_node-d":"",
 	}); err != nil { t.Fatal(err) }
 	// Re-run the migration SQL as a restart would. Existing node values win and
 	// only currently dedicated-token bindings are eligible.
@@ -710,11 +712,11 @@ func TestLegacySmartDNSRoutingMigratesOncePerAuthorizedNode(t *testing.T) {
 		LEFT JOIN settings AS global_token ON global_token.key='agent_token'
 		WHERE substr(machine.key,1,14)='agent_machine_'
 			AND trim(machine.value) <> '' AND trim(machine.value) <> trim(COALESCE(global_token.value,''))
-			AND trim(legacy.value) <> ''
 			AND NOT EXISTS (SELECT 1 FROM settings WHERE key='smartdns_routing_migrated_v1')`); err != nil { t.Fatal(err) }
 	for key, want := range map[string]string{
 		"smartdns_routing_config_node-a": `{"mode":"shared","strategy":"url-test"}`,
 		"smartdns_routing_config_node-b": `{"mode":"shared","strategy":"select"}`,
+		"smartdns_routing_config_node-d": "",
 	} {
 		got, err := store.GetSetting(key)
 		if err != nil || got != want { t.Fatalf("%s = %q, err=%v; want %q", key, got, err, want) }
