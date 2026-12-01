@@ -135,23 +135,29 @@ if grep -Eq '^(rename|run) ' "$TMP/docker.log"; then
   exit 1
 fi
 
-# A failed container removal during explicit wipe must never delete the data
-# directory, even though the old container has already stopped.
-mkdir -p "$TMP/rm-failure-data"
-printf 'preserve-me-too\n' > "$TMP/rm-failure-data/identity"
-cat > "$TMP/rm-failure.conf" <<EOF
-DATA_DIR="$TMP/rm-failure-data"
+# A failed replacement during explicit full reset must restore both the
+# archived data directory and the original container configuration.
+mkdir -p "$TMP/reset-rollback-data"
+printf 'restore-this-state\n' > "$TMP/reset-rollback-data/identity"
+cat > "$TMP/reset-rollback.conf" <<EOF
+DATA_DIR="$TMP/reset-rollback-data"
 EOF
 printf 's5m-agent|running\n' > "$TMP/state"
 : > "$TMP/docker.log"
-if run_deploy CONFIG_FILE="$TMP/rm-failure.conf" FAIL_RM=true FULL_RESET=true \
-  WIPE_DATA=true ALLOW_DATA_WIPE=true CONFIRM_DATA_WIPE="DELETE:$TMP/rm-failure-data"; then
-  echo "data wipe unexpectedly proceeded after docker rm failure" >&2
+if run_deploy CONFIG_FILE="$TMP/reset-rollback.conf" FAIL_RUN=true FULL_RESET=true \
+  WIPE_DATA=true ALLOW_DATA_WIPE=true CONFIRM_DATA_WIPE="DELETE:$TMP/reset-rollback-data"; then
+  echo "full reset unexpectedly succeeded after replacement container failure" >&2
   exit 1
 fi
-[[ -f "$TMP/rm-failure-data/identity" ]]
-[[ "$(cat "$TMP/rm-failure-data/identity")" == "preserve-me-too" ]]
-[[ "$(cat "$TMP/state")" == "s5m-agent|stopped" ]]
+[[ -f "$TMP/reset-rollback-data/identity" ]]
+[[ "$(cat "$TMP/reset-rollback-data/identity")" == "restore-this-state" ]]
+[[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
+grep -Eq '^rename s5m-agent s5m-agent-rollback-' "$TMP/docker.log"
+grep -Eq '^rename s5m-agent-rollback-[^ ]+ s5m-agent$' "$TMP/docker.log"
+compgen -G "$TMP/reset-rollback-data.backup.*.tar.gz" >/dev/null || {
+  echo "verified pre-reset archive should be retained for manual recovery" >&2
+  exit 1
+}
 
 # Exercise the explicit ingress gate independently from Docker and prove the
 # old-container deletion is ordered after routed network provisioning.
