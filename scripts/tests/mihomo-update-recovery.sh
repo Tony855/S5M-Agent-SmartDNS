@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT="$(cd "$(dirname "$0")/.." && pwd)/recover-mihomo-update.sh"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+LOCK="$TMP/state/.mihomo-update.lock"
+PENDING="$TMP/state/.mihomo-update.pending"
+BACKUP="$TMP/mihomo.bak"
+BINARY="$TMP/mihomo"
+mkdir -p "$TMP/state" "$TMP/bin"
+: > "$LOCK"
+
+write_version() {
+  local path="$1" version="$2"
+  cat > "$path" <<EOF
+#!/bin/sh
+echo "Mihomo Meta $version linux amd64"
+EOF
+  chmod 0755 "$path"
+}
+run_recovery() {
+  MIHOMO_UPDATE_LOCK_FILE="$LOCK" \
+  MIHOMO_UPDATE_PENDING_FILE="$PENDING" \
+  MIHOMO_UPDATE_BACKUP_FILE="$BACKUP" \
+  MIHOMO_UPDATE_BINARY_FILE="$BINARY" \
+    bash "$SCRIPT"
+}
+
+# A pending update with an unlocked transaction restores the verified backup.
+write_version "$BACKUP" v1.2.3
+write_version "$BINARY" v2.0.0
+printf 'v1.2.3\n' > "$PENDING"
+run_recovery
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v1.2.3" ]]
+[[ ! -e "$PENDING" ]]
+
+# While the updater/installer owns the shared lock, recovery must not race it.
+write_version "$BINARY" v2.0.0
+printf 'v1.2.3\n' > "$PENDING"
+(
+  flock -n 8 "$LOCK"
+  run_recovery
+) 8>"$LOCK"
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v2.0.0" ]]
+[[ -s "$PENDING" ]]
+run_recovery
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v1.2.3" ]]
+[[ ! -e "$PENDING" ]]
+
+# Missing backup fails closed and preserves the marker for operator diagnosis.
+write_version "$BINARY" v2.0.0
+printf 'v1.2.3\n' > "$PENDING"
+rm -f "$BACKUP"
+if run_recovery; then
+  echo "recovery unexpectedly accepted a missing backup" >&2
+  exit 1
+fi
+[[ -s "$PENDING" ]]
+
+echo "Mihomo interrupted-update recovery tests passed."
