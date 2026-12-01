@@ -135,6 +135,7 @@ func TestDeleteAgentBindingRemovesLiveTemplateBindingAndAgentSettings(t *testing
 	if err := store.UpdateSettings(map[string]string{
 		"agent_machine_node-a":        "dedicated-token",
 		"agent_lastseen_node-a":       "123",
+		"agent_config_requested_at_node-a": "456",
 		"agent_status_node-a":         "online",
 		"agent_secret_node-a":         "secret",
 		"agent_mihomo_secret_node-a":  "mihomo-secret",
@@ -154,7 +155,7 @@ func TestDeleteAgentBindingRemovesLiveTemplateBindingAndAgentSettings(t *testing
 		t.Fatalf("DeleteAgentBinding: %v", err)
 	}
 
-	for _, key := range []string{"agent_machine_node-a", "agent_lastseen_node-a", "agent_status_node-a", "agent_secret_node-a", "agent_mihomo_secret_node-a", "agent_command_node-a", "agent_command_result_node-a", "smartdns_config_node-a", "smartdns_enabled_node-a"} {
+	for _, key := range []string{"agent_machine_node-a", "agent_lastseen_node-a", "agent_config_requested_at_node-a", "agent_status_node-a", "agent_secret_node-a", "agent_mihomo_secret_node-a", "agent_command_node-a", "agent_command_result_node-a", "smartdns_config_node-a", "smartdns_enabled_node-a"} {
 		value, err := store.GetSetting(key)
 		if err == nil && value != "" {
 			t.Errorf("setting %q = %q, want deleted or empty after deletion", key, value)
