@@ -2333,3 +2333,46 @@ func TestAgentSmartDNSReadPersistsValidatedSnapshot(t *testing.T) {
 		t.Fatalf("valid snapshot result status = %v, want success", result["status"])
 	}
 }
+
+func TestBrowserEventsWebSocketRejectsDuplicateControlMembersBeforeMutation(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	if err := app.store.CreateUser("browser-duplicate-admin", "test-hash", "admin"); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	user, err := app.store.UserByUsername("browser-duplicate-admin")
+	if err != nil {
+		t.Fatalf("UserByUsername: %v", err)
+	}
+	const ticket = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+	app.browserTickets = map[string]browserWSTicket{
+		ticket: {Username: user.Username, AuthVersion: user.AuthVersion, ExpiresAt: time.Now().Add(time.Minute)},
+	}
+	server := httptest.NewServer(http.HandlerFunc(app.handleBrowserEventsWebSocket))
+	defer server.Close()
+
+	origin := "http" + server.URL[len("http"):]
+	header := http.Header{"Origin": []string{origin}}
+	conn, response, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):]+"/?ticket="+ticket, header)
+	if err != nil {
+		t.Fatalf("dial browser WebSocket: err=%v response=%v", err, response)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var welcome map[string]any
+	if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "connected" {
+		t.Fatalf("read connected event: payload=%#v err=%v", welcome, err)
+	}
+
+	// The second type member would otherwise be silently selected by encoding/json.
+	payload := []byte(`{"type":"monitor.overview.get","type":"agent.binding.revoke","request_id":"duplicate-type","machine_code":"ws_node_01"}`)
+	if err := conn.WriteMessage(websocket.TextMessage, payload); err != nil {
+		t.Fatalf("send duplicate-member message: %v", err)
+	}
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("browser WebSocket remained open after an ambiguous control message")
+	}
+	stored, err := app.store.GetSetting("agent_machine_" + code)
+	if err != nil || stored == "" {
+		t.Fatalf("ambiguous browser request revoked Agent binding: stored=%q err=%v", stored, err)
+	}
+}
