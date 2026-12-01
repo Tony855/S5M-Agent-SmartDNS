@@ -1,12 +1,15 @@
-# S5M Agent + SmartDNS
+# S5M Server + Agent + SmartDNS
 
-Independent repository for the S5M Agent combined image with Mihomo and SmartDNS.
+Unified source repository for both the S5M-Server controller and the S5M Agent. The two components are built and deployed independently from this repository:
 
-- Image: `ghcr.io/tony855/s5m-agent-smartdns:dev`
-- Architectures: Linux AMD64 and ARM64
-- Runtime: s6-overlay supervises Agent, Mihomo and SmartDNS
-- SmartDNS listener: container loopback `127.0.0.1:6053` (UDP/TCP)
-- Persistent data: `/data`
+- **Controller (S5M-Server):** native Linux service, installed with `sudo bash scripts/install.sh`; systemd service `s5m-server`.
+- **Agent with SmartDNS:** `ghcr.io/tony855/s5m-agent-smartdns:dev`.
+- **Agent without SmartDNS:** `ghcr.io/tony855/s5m-agent-no-smartdns:dev` (separate GHCR package to prevent collisions with legacy images from other repositories).
+- **Architectures:** Linux AMD64 and ARM64 for both Agent image variants.
+- **SmartDNS listener (SmartDNS image only):** container loopback `127.0.0.1:6053` (UDP/TCP).
+- **Persistent Agent data:** `/data`.
+
+Use the controller and Agent sources from the same repository revision/release to keep their WebSocket protocol, capability telemetry, and command handling compatible. The no-SmartDNS Agent image remains a supported independent variant; it reports that SmartDNS is not included and must not receive SmartDNS-only commands.
 
 ## Build
 
@@ -16,7 +19,7 @@ docker build --platform linux/amd64 --build-arg SMARTDNS_COMMIT=21c940edc6552084
 
 See [SmartDNS guide](s5m-agent/smartdns/README.md), [installation](docs/INSTALLATION_GUIDE_CN.md), [deployment](docs/DEPLOYMENT_GUIDE_CN.md), and [Agent API contract](docs/AGENT_API_CONTRACT.md).
 
-The S5M Master server remains in [S5M-Master](https://github.com/Tony855/S5M-Master).
+The controller and Agent in this repository are the deployment pair for this project. Do not substitute the separate `Tony855/S5M-Master` repository when following this installation guide.
 
 ## Compose image references
 

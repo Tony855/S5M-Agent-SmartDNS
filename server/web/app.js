@@ -1811,6 +1811,12 @@ createApp({
     const loadSmartDNSConfig = async () => {
       const code = String(selectedConfigNode.value || '').trim();
       if (!code || loadingSmartDNS.value) return;
+      const node = selectedSmartDNSNode.value;
+      if (node && node.online && node.runtimeReported && node.smartdnsImageIncludedReported && !node.smartdnsImageIncluded) {
+        smartdnsYaml.value = '';
+        smartdnsResult.value = '当前 Agent 使用无 SmartDNS 镜像，不支持读取或应用 SmartDNS 配置。';
+        return;
+      }
       loadingSmartDNS.value = true;
       const generation = ++smartdnsLoadGeneration;
       try {
