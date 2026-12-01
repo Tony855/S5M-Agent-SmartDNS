@@ -76,6 +76,15 @@ run_recovery
 [[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v1.2.3" ]]
 [[ ! -e "$PENDING" ]]
 
+# Recovery must also restore a missing installed binary; systemd must not
+# gate ExecStartPre on ConditionPathExists for the binary itself.
+write_version "$BACKUP" v1.2.3
+rm -f "$BINARY"
+write_marker v1.2.3
+run_recovery
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v1.2.3" ]]
+[[ ! -e "$PENDING" ]]
+
 # Missing backup fails closed and preserves the marker for operator diagnosis.
 write_version "$BINARY" v2.0.0
 write_marker v1.2.3
