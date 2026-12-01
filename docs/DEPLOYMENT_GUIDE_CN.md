@@ -66,7 +66,14 @@ sudo docker pull ghcr.io/tony855/s5m-agent-smartdns:dev
 sudo docker image inspect ghcr.io/tony855/s5m-agent-smartdns:dev --format 'OS={{.Os}} ARCH={{.Architecture}}'
 ```
 
-Docker 会按宿主机架构自动选择 `linux/amd64` 或 `linux/arm64`，无需手动下载不同架构的 Actions Artifact。生产环境建议固定经过验证的版本标签或镜像 digest；`dev` 会随 main 更新，不适合作为不可变版本。
+Docker 会按宿主机架构自动选择 `linux/amd64` 或 `linux/arm64`，无需手动下载不同架构的 Actions Artifact。生产环境建议固定经过验证的版本标签或镜像 digest；`dev` 会随 main 更新，不适合作为不可变版本。Agent Compose 示例支持通过 `S5M_AGENT_IMAGE` 覆盖镜像，独立 SmartDNS Compose 支持通过 `SMARTDNS_IMAGE` 覆盖镜像。生产环境建议使用已验证的多架构 manifest digest，例如：
+
+```bash
+S5M_AGENT_IMAGE=ghcr.io/tony855/s5m-agent-smartdns@sha256:<verified-manifest-digest> docker compose -f s5m-agent/docker-compose.yml up -d
+SMARTDNS_IMAGE=ghcr.io/tony855/smartdns@sha256:<verified-manifest-digest> docker compose -f docker/smartdns/compose.example.yaml up -d
+```
+
+更新前记录当前镜像 digest；回滚时恢复原来的 digest。不要把单架构 image config digest 当作多架构 manifest digest。
 
 如需离线传输，可在联网的 Docker 主机拉取对应架构镜像后导出：
 
