@@ -530,7 +530,6 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}) (bool, error) {
 			if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "IP-CIDR") {
 				cidr := strings.TrimSpace(parts[1])
 				if cidr == "223.5.5.5/32" || cidr == "223.6.6.6/32" {
-					changed = true
 					continue
 				}
 			}
