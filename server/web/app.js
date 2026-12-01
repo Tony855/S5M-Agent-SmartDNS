@@ -401,6 +401,11 @@ createApp({
             return;
           }
           realtimeStatus.value = 'connected';
+          // A reconnect establishes a new event-stream epoch. Drop per-Agent
+          // server timestamp watermarks so a server clock correction/restart
+          // cannot make every new telemetry sample look older than the old socket.
+          telemetryLastReceivedAt.clear();
+          telemetryLastRenderAt.clear();
           // Resync the full snapshot after every connect/reconnect; WebSocket events are deltas.
           loadAgentsData();
           loadOverview();
@@ -430,6 +435,8 @@ createApp({
             // Invalidate snapshots already in flight: an older agents.list.get
             // response must never resurrect a binding removed by this event.
             agentBindingRevision++;
+            telemetryLastRenderAt.delete(revokedCode);
+            telemetryLastReceivedAt.delete(revokedCode);
             agentEntries.value = agentEntries.value.filter(item => item.code !== revokedCode);
             loadAgentsData();
             return;
