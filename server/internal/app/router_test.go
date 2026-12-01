@@ -566,3 +566,61 @@ func TestPasswordUpdateRejectsStaleVerifiedHash(t *testing.T) {
 		t.Fatalf("stale UpdatePassword error = %v, want sql.ErrNoRows", err)
 	}
 }
+
+
+func TestRestoredDatabaseInvalidatesOldSessionsAndPendingCommands(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "restore-security-state.db"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer store.db.Close()
+	if err := store.CreateUser("admin", "test-hash", "admin"); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	user, err := store.UserByUsername("admin")
+	if err != nil {
+		t.Fatalf("UserByUsername: %v", err)
+	}
+	a := &App{store: store, jwtKey: []byte("test-signing-key")}
+	oldToken, err := a.signToken(user)
+	if err != nil {
+		t.Fatalf("signToken: %v", err)
+	}
+	if err := store.UpdateSettings(map[string]string{
+		"agent_command_node-1":        `{"id":"pending-old-command","type":"update_mihomo"}`,
+		"agent_command_result_node-1": `{"id":"completed-old-command","status":"success"}`,
+		"agent_machine_node-1":        "machine-secret-must-remain",
+	}); err != nil {
+		t.Fatalf("seed restored state: %v", err)
+	}
+	if err := store.InvalidateRestoredSecurityState(); err != nil {
+		t.Fatalf("InvalidateRestoredSecurityState: %v", err)
+	}
+
+	updated, err := store.UserByUsername("admin")
+	if err != nil {
+		t.Fatalf("read updated user: %v", err)
+	}
+	if updated.AuthVersion != user.AuthVersion+1 {
+		t.Fatalf("auth version after restore = %d, want %d", updated.AuthVersion, user.AuthVersion+1)
+	}
+	for _, key := range []string{"agent_command_node-1", "agent_command_result_node-1"} {
+		if _, err := store.GetSetting(key); err != sql.ErrNoRows {
+			t.Fatalf("%s remained after restore invalidation; err=%v", key, err)
+		}
+	}
+	if value, err := store.GetSetting("agent_machine_node-1"); err != nil || value != "machine-secret-must-remain" {
+		t.Fatalf("Agent binding credential changed: value=%q err=%v", value, err)
+	}
+
+	handler := a.auth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, currentUser(r))
+	})
+	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	req.Header.Set("Authorization", "Bearer "+oldToken)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, req)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("pre-restore JWT returned HTTP %d, want %d", response.Code, http.StatusUnauthorized)
+	}
+}
