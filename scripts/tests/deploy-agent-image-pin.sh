@@ -12,7 +12,7 @@ mock_docker() {
     return 90
   }
   [[ "${MOCK_INSPECT_FAIL:-0}" != 1 ]] || return 1
-  printf '%s\\n' "${MOCK_IMAGE_ID:-$IMAGE_ID_OK}"
+  printf '%s\n' "${MOCK_IMAGE_ID:-$IMAGE_ID_OK}"
 }
 
 for deploy_script in scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh; do
