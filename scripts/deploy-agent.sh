@@ -231,8 +231,9 @@ install -d -m 0700 "$DATA_DIR"
 prepare_ingress_attestation_dir
 if [[ "$PULL_IMAGE" == "1" ]]; then
   log "拉取镜像：$IMAGE"
-  docker pull "$IMAGE"
+  docker pull "$IMAGE" || die "镜像拉取失败，现有容器保持不变。"
 fi
+verify_image_provenance "$IMAGE" || die "镜像来源校验失败，现有容器和数据保持不变。"
 # Resolve before stopping/renaming the existing container. The original IMAGE
 # remains in the config; only this deployment transaction uses the immutable ID.
 IMAGE_ID="$(resolve_image_id "$IMAGE")" || die "镜像校验失败，未触碰现有容器。"
