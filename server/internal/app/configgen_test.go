@@ -1864,7 +1864,7 @@ func TestBuildConfigForMachineFailsClosedForPerClientRouting(t *testing.T) {
 		t.Fatalf("marshal routing config: %v", err)
 	}
 	if err := store.UpdateSettings(map[string]string{
-		"smartdns_routing_config": string(routing),
+		"smartdns_routing_config_node-a": string(routing),
 		"agent_machine_node-a":    "token-a",
 	}); err != nil {
 		t.Fatalf("UpdateSettings: %v", err)
@@ -1958,7 +1958,7 @@ func TestBuildConfigForMachineExplicitlyEnablesScopedSmartDNSURLTest(t *testing.
 	if err != nil { t.Fatalf("OpenStore: %v", err) }
 	defer store.db.Close()
 	if err := store.SetMachineProxyMode("node-a", "return"); err != nil { t.Fatal(err) }
-	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config": `{"mode":"shared","strategy":"url-test"}`}); err != nil { t.Fatal(err) }
+	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config_node-a": `{"mode":"shared","strategy":"url-test"}`}); err != nil { t.Fatal(err) }
 	proxies := []Proxy{
 		{Name: "24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "__GLOBAL__", Enabled: true},
 		{Name: "24588", Type: "vmess", Server: "192.0.2.11", Port: 24588, MachineCode: "node-a", Enabled: true},
@@ -2029,7 +2029,7 @@ func TestBuildConfigForMachineExplicitlyDisablesSmartDNSRouting(t *testing.T) {
 	if err := store.SetMachineProxyMode("node-a", "return"); err != nil { t.Fatal(err) }
 	p := Proxy{Name: "24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "__GLOBAL__", Enabled: true}
 	if err := store.CreateProxy(&p); err != nil { t.Fatal(err) }
-	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config": ""}); err != nil { t.Fatal(err) }
+	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config_node-a": ""}); err != nil { t.Fatal(err) }
 	got, err := (&App{store: store}).BuildConfigForMachine("node-a")
 	if err != nil { t.Fatalf("BuildConfigForMachine: %v", err) }
 	if strings.Contains(got, SmartDNSGroupName) { t.Fatalf("explicit opt-out unexpectedly generated fallback group:\n%s", got) }
