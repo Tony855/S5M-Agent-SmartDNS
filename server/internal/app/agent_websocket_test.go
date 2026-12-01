@@ -2299,3 +2299,37 @@ func TestAgentSmartDNSReadRejectsUnsafeSnapshotAndPreservesLastKnownGood(t *test
 		t.Fatalf("invalid snapshot result status = %v, want failed", result["status"])
 	}
 }
+
+
+func TestAgentSmartDNSReadPersistsValidatedSnapshot(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	const commandID = "read-valid-snapshot"
+	payload, err := json.Marshal(map[string]string{"id": commandID, "type": "read_smartdns_config"})
+	if err != nil {
+		t.Fatalf("marshal read command: %v", err)
+	}
+	if err := app.store.QueueAgentSmartDNSReadCommand(code, string(payload)); err != nil {
+		t.Fatalf("queue SmartDNS read: %v", err)
+	}
+
+	valid := validAgentSmartDNSConfigSnapshotForTest()
+	_, matched, err := app.store.AckAgentCommandWithConfig(code, commandID, "success", "read complete", valid, time.Now().Unix())
+	if err != nil || !matched {
+		t.Fatalf("ack valid snapshot: matched=%v err=%v", matched, err)
+	}
+	got, err := app.store.GetSetting("smartdns_config_" + code)
+	if err != nil || got != valid {
+		t.Fatalf("validated snapshot was not persisted: got=%q err=%v", got, err)
+	}
+	resultRaw, err := app.store.GetSetting("agent_command_result_" + code)
+	if err != nil {
+		t.Fatalf("read command result: %v", err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal([]byte(resultRaw), &result); err != nil {
+		t.Fatalf("decode command result: %v", err)
+	}
+	if result["status"] != "success" {
+		t.Fatalf("valid snapshot result status = %v, want success", result["status"])
+	}
+}
