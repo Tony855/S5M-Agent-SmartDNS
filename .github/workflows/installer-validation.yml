@@ -8,6 +8,8 @@ on:
       - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
+      - "scripts/recover-mihomo-update.sh"
+      - "scripts/tests/mihomo-update-recovery.sh"
       - "scripts/server-installer/**"
       - "scripts/lib/mihomo-release.py"
       - "scripts/tests/test_mihomo_release.py"
@@ -86,6 +88,7 @@ jobs:
 
       - name: Check Bash syntax
         run: |
+          bash -n scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
           bash -n scripts/install.sh
           for script in scripts/install-server.sh scripts/server-installer/*.sh; do bash -n "$script"; done
           bash -n scripts/deploy-agent.sh
@@ -139,6 +142,11 @@ jobs:
 
           # Upgrade rollback must include every mutable runtime dependency.
           assert 'MIHOMO_EXISTED_BEFORE_INSTALL=0' in installer
+          runtime = Path("scripts/server-installer/30-runtime.sh").read_text(encoding="utf-8")
+          assert 'scripts/recover-mihomo-update.sh' in runtime
+          assert 'ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh' in runtime
+          assert 'mihomoUpdateJournalPath = "/var/lib/s5m-server/.mihomo-update.pending"' in handlers
+          assert 'writeMihomoUpdateJournal(mihomoUpdateJournalPath, currentVersion)' in handlers
           # Installer and the running API updater must share one cross-process lock.
           transaction = Path("scripts/server-installer/20-transaction.sh").read_text(encoding="utf-8")
           handlers = Path("server/internal/app/handlers.go").read_text(encoding="utf-8")
@@ -216,7 +224,7 @@ jobs:
 
           PY
 
-      - name: Verify Agent deployment immutable image pinning
+      - name: Test interrupted Mihomo update recovery\n        run: bash scripts/tests/mihomo-update-recovery.sh\n\n      - name: Verify Agent deployment immutable image pinning
         run: bash scripts/tests/deploy-agent-image-pin.sh
 
       - name: Verify Compose management Web loopback binding
