@@ -41,7 +41,7 @@ IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
 CONF
 : > "$TMP/docker.log"
 run_menu "$TMP/success.conf"
-grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent:dev' "$TMP/success.conf"
+sudo grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent:dev' "$TMP/success.conf"
 grep -Fq 'pull ghcr.io/tony855/s5m-agent:dev' "$TMP/docker.log"
 if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
   echo "Image selection unexpectedly changed container lifecycle" >&2
