@@ -9,7 +9,7 @@ PENDING="$TMP/state/.mihomo-update.pending"
 BACKUP="$TMP/mihomo.bak"
 BINARY="$TMP/mihomo-dir/mihomo"
 mkdir -p "$TMP/state" "$(dirname "$LOCK")" "$TMP/mihomo-dir" "$TMP/bin"
- : > "$LOCK"
+: > "$LOCK"
 chmod 0660 "$LOCK"
 
 write_version() {
