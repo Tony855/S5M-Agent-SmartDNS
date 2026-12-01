@@ -204,6 +204,7 @@ jobs:
           assert 'rm -f "$OLD_ENV_FILE.unused.$STAMP"' in transaction
           assert 'getfacl --recursive --physical --absolute-names --numeric "$DB_DIR"' in transaction
           assert 'setfacl --restore="$BACKUP/db-dir.acl"' in transaction
+          assert transaction.index('setfacl --restore="$BACKUP/db-dir.acl"') < transaction.index("# Remove SQLite sidecars only after ACL restoration")
           assert "acl)" in Path("scripts/server-installer/00-preflight.sh").read_text(encoding="utf-8")
           assert 'allow-lan: false' in installer
           assert 'systemctl enable mihomo' in installer
