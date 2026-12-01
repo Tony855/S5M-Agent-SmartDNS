@@ -1964,7 +1964,7 @@ func TestValidateNewPasswordPolicy(t *testing.T) {
 	}{
 		{name: "too short", password: "short123", want: "至少需要 12 个字符"},
 		{name: "exact minimum", password: "correct-horse"},
-		{name: "unicode counts as characters", password: "安全密码测试一二三"},
+		{name: "unicode counts as characters", password: "安全密码测试一二三四五六七"},
 		{name: "bcrypt byte limit", password: strings.Repeat("a", 73), want: "不能超过 72 个 UTF-8 字节"},
 		{name: "unicode byte limit", password: strings.Repeat("安", 25), want: "不能超过 72 个 UTF-8 字节"},
 		{name: "exact bcrypt byte limit", password: strings.Repeat("a", 72)},
