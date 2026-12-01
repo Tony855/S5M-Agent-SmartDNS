@@ -483,9 +483,11 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 		}
 	}
 	if len(cleanupErrors) > 0 {
-		// The joint apply is already healthy. Retain any sidecar that could not
-		// be removed and report a warning without misreporting the apply itself.
-		fmt.Printf("联合配置已健康应用，但部分事务备份清理失败: %v\n", errors.Join(cleanupErrors...))
+		// The joint apply is already healthy, but keep the committed journal so
+		// startup recovery can retry deleting every remaining sidecar. Removing
+		// the journal here would orphan a failed-to-clean backup permanently.
+		fmt.Printf("联合配置已健康应用，但部分事务备份清理失败；保留提交记录等待下次启动重试: %v\n", errors.Join(cleanupErrors...))
+		return nil
 	}
 	if err := removeConfigTransactionRecoveryRecord(); err != nil {
 		fmt.Printf("联合配置已健康提交，但清理事务恢复记录失败: %v\n", err)
