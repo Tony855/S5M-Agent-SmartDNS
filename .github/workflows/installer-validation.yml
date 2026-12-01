@@ -19,6 +19,16 @@ on:
       - "scripts/tests/s5m-deploy-image-identity.sh"
       - "s5m-agent/docker-compose.yml"
       - "s5m-agent/smartdns/docker-compose.example.yml"
+      - "docker/smartdns/compose.example.yaml"
+      - "server/docker-compose.yml"
+      - "docs/AGENT-DEPLOYMENT.md"
+      - "README.md"
+      - "scripts/tests/compose-image-overrides.sh"
+      - "docker/smartdns/compose.example.yaml"
+      - "server/docker-compose.yml"
+      - "docs/AGENT-DEPLOYMENT.md"
+      - "README.md"
+      - "scripts/tests/compose-image-overrides.sh"
       - "scripts/tests/compose-web-bind.sh"
       - "scripts/tests/data-dir-safety.sh"
       - "scripts/tests/verify-workflow-action-pins.sh"
@@ -81,7 +91,7 @@ jobs:
           bash -n scripts/deploy-s5m-agent.sh
           bash -n scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh
           bash -n scripts/s5m-deploy.sh
-          bash -n scripts/tests/s5m-deploy-image-identity.sh
+          bash -n scripts/tests/s5m-deploy-image-identity.sh scripts/tests/compose-image-overrides.sh
           bash -n scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/verify-workflow-action-pins.sh
 
       - name: Verify self-contained server installer contract
@@ -202,6 +212,9 @@ jobs:
 
       - name: Verify Compose management Web loopback binding
         run: bash scripts/tests/compose-web-bind.sh
+
+      - name: Verify Compose image reference overrides
+        run: bash scripts/tests/compose-image-overrides.sh
 
       - name: Test Mihomo release resolver and verified downloader
         run: python3 -m unittest discover -s scripts/tests -p 'test_mihomo_release.py'
