@@ -47,14 +47,64 @@ def open_and_lock(path, create=False):
     return fd
 
 
+def create_and_lock_legacy(path, service_gid, owner_uid=0):
+    """Create the missing compatibility lock atomically, then hold it.
+
+    O_EXCL ensures an old updater racing to create the same path either owns
+    the same inode (and is serialized by flock) or observes our completed
+    creation. Existing lock files are never re-owned or chmod'ed.
+    """
+    flags = (
+        os.O_RDWR
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    try:
+        fd = os.open(path, flags, 0o600)
+    except FileExistsError:
+        return open_and_lock(path)
+    except OSError as exc:
+        fail("cannot create legacy compatibility lock %s: %s" % (path, exc))
+
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        fail("not a regular file: %s" % path)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.fchown(fd, owner_uid, service_gid)
+        os.fchmod(fd, 0o660)
+    except OSError as exc:
+        os.close(fd)
+        fail("cannot initialize legacy compatibility lock %s: %s" % (path, exc))
+    os.set_inheritable(fd, True)
+    return fd
+
+
+def validate_lock_directory(path, expected_uid=0):
+    """Require the canonical root-owned, service-traversable lock directory."""
+    try:
+        info = os.stat(path, follow_symlinks=False)
+    except OSError as exc:
+        fail("cannot inspect lock directory %s: %s" % (path, exc))
+    mode = stat.S_IMODE(info.st_mode)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != expected_uid:
+        fail("lock directory must be owned by uid %s and be a real directory" % expected_uid)
+    if mode != 0o755:
+        fail("lock directory must have mode 0755 (got %04o)" % mode)
+
+
 def main():
     if os.geteuid() != 0:
         fail("run the installer as root")
     if len(sys.argv) < 3 or sys.argv[1] != "--":
         fail("expected -- followed by the installer command")
 
-    # The legacy lock is opened read/write with O_NOFOLLOW but is never
-    # chmod'ed or chown'ed. This bridges upgrades from the old running binary.
+    # Bridge old binaries that still lock the state-directory path. If the
+    # service is active but the file is absent, create the same path and hold
+    # it rather than aborting. The new lock is acquired below in all cases.
     legacy_fd = None
     if os.path.lexists(LEGACY_LOCK):
         legacy_fd = open_and_lock(LEGACY_LOCK)
@@ -66,14 +116,14 @@ def main():
             check=False,
         )
         if active.returncode == 0:
-            fail("legacy lock is missing while s5m-server is active; stop the service and retry")
+            try:
+                service_gid = grp.getgrnam("s5m-server").gr_gid
+            except KeyError:
+                fail("s5m-server group is missing while the service is active")
+            legacy_fd = create_and_lock_legacy(LEGACY_LOCK, service_gid)
 
     os.makedirs(LOCK_DIR, mode=0o755, exist_ok=True)
-    directory = os.stat(LOCK_DIR, follow_symlinks=False)
-    if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != 0:
-        fail("lock directory must be a root-owned directory")
-    if directory.st_mode & 0o022:
-        fail("lock directory must not be group- or world-writable")
+    validate_lock_directory(LOCK_DIR, expected_uid=0)
 
     new_fd = open_and_lock(NEW_LOCK, create=True)
     try:
