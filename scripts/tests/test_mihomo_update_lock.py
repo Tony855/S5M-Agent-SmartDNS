@@ -3,6 +3,7 @@ import importlib.util
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -163,6 +164,54 @@ class MihomoInstallerLockTests(unittest.TestCase):
                 self.assertIn("INHERITED_LOCK_HELD", result.stdout)
             finally:
                 os.close(fd)
+
+
+    def test_parent_holds_lock_until_installer_child_exits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "lock")
+            marker = os.path.join(directory, "child-ready")
+            Path(path).touch()
+            fd = MODULE.open_and_lock(path)
+            result = []
+
+            def run_child():
+                result.append(MODULE.run_locked_command(
+                    [sys.executable, "-c",
+                     "import pathlib,time,sys; pathlib.Path(sys.argv[1]).write_text('ready'); time.sleep(0.4)",
+                     marker],
+                    [fd],
+                    env=os.environ.copy(),
+                ))
+
+            thread = threading.Thread(target=run_child)
+            thread.start()
+            try:
+                import time
+                deadline = time.monotonic() + 3
+                while not os.path.exists(marker) and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(os.path.exists(marker), "installer child did not start")
+                with self.assertRaises(SystemExit):
+                    MODULE.open_and_lock(path)
+            finally:
+                thread.join(timeout=5)
+            self.assertFalse(thread.is_alive(), "installer child did not finish")
+            self.assertEqual(result, [0])
+            next_fd = MODULE.open_and_lock(path)
+            os.close(next_fd)
+
+    def test_parent_preserves_installer_exit_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "lock")
+            Path(path).touch()
+            fd = MODULE.open_and_lock(path)
+            status = MODULE.run_locked_command(
+                [sys.executable, "-c", "raise SystemExit(37)"],
+                [fd],
+                env=os.environ.copy(),
+            )
+            self.assertEqual(status, 37)
+
 
 
 if __name__ == "__main__":
