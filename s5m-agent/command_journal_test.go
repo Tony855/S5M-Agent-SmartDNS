@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -381,5 +382,78 @@ func TestReadAgentCommandJournalRejectsAmbiguousHistory(t *testing.T) {
 				t.Fatal("ambiguous command history was accepted")
 			}
 		})
+	}
+}
+
+
+func TestCommandJournalCrashHelper(t *testing.T) {
+	if os.Getenv("S5M_COMMAND_JOURNAL_CRASH_CHILD") != "1" {
+		return
+	}
+	marker := os.Getenv("S5M_COMMAND_JOURNAL_CRASH_MARKER")
+	enabled := true
+	cmd := agentCommand{ID: "cmd-crash-after-side-effect", Type: "set_smartdns_enabled", Enabled: &enabled}
+	_, _, _, _ = executeAgentCommandWithJournal(cmd, func() (string, string, error) {
+		if err := os.WriteFile(marker, []byte("enabled"), 0600); err != nil {
+			os.Exit(24)
+		}
+		// Simulate a process kill after the desired state has changed but before
+		// the completed result can be durably written to the journal.
+		os.Exit(23)
+		return "unreachable", "", nil
+	})
+	os.Exit(25)
+}
+
+func TestCommandJournalRecoversAfterProcessDiesBetweenSideEffectAndCompletion(t *testing.T) {
+	home := t.TempDir()
+	marker := filepath.Join(home, "desired-state")
+	child := exec.Command(os.Args[0], "-test.run=^TestCommandJournalCrashHelper$")
+	child.Env = append(os.Environ(),
+		"MIHOMO_HOME="+home,
+		"S5M_COMMAND_JOURNAL_CRASH_CHILD=1",
+		"S5M_COMMAND_JOURNAL_CRASH_MARKER="+marker,
+	)
+	err := child.Run()
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != 23 {
+		t.Fatalf("crash helper error = %v, want exit code 23", err)
+	}
+
+	entry, err := readAgentCommandJournal()
+	if err != nil {
+		t.Fatalf("read journal after child crash: %v", err)
+	}
+	if entry.ID != "cmd-crash-after-side-effect" || entry.State != "running" {
+		t.Fatalf("journal after crash = %+v, want running command record", entry)
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != "enabled" {
+		t.Fatalf("side effect marker = %q, err=%v", got, err)
+	}
+
+	enabled := true
+	cmd := agentCommand{ID: "cmd-crash-after-side-effect", Type: "set_smartdns_enabled", Enabled: &enabled}
+	executions := 0
+	applyDesiredState := func() (string, string, error) {
+		executions++
+		if err := os.WriteFile(marker, []byte("enabled"), 0600); err != nil {
+			return "", "", err
+		}
+		return "desired state reconciled", "", nil
+	}
+	status, message, _, err := executeAgentCommandWithJournal(cmd, applyDesiredState)
+	if err != nil || status != "success" || message != "desired state reconciled" {
+		t.Fatalf("restart reconciliation: status=%q message=%q err=%v", status, message, err)
+	}
+	status, message, _, err = executeAgentCommandWithJournal(cmd, applyDesiredState)
+	if err != nil || status != "success" || message != "desired state reconciled" {
+		t.Fatalf("completed ACK replay: status=%q message=%q err=%v", status, message, err)
+	}
+	if executions != 1 {
+		t.Fatalf("restart reconciliation executed %d times after completion; want exactly once", executions)
+	}
+	entry, err = readAgentCommandJournal()
+	if err != nil || entry.State != "completed" || entry.Status != "success" {
+		t.Fatalf("journal after reconciliation = %+v, err=%v", entry, err)
 	}
 }
