@@ -2257,6 +2257,8 @@ func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.
 func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	cfg := map[string]interface{}{
 		"dns": map[string]interface{}{
+			"fake-ip-filter-mode": "whitelist",
+			"fake-ip-filter": []interface{}{"*.lan"},
 			"nameserver-policy": map[string]interface{}{
 				"geosite:cn": "127.0.0.1:6054",
 			},
