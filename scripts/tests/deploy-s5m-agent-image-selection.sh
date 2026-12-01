@@ -62,11 +62,29 @@ if grep -Eq '^(stop|rm|run|restart|pull) ' "$TMP/docker.log"; then
   exit 1
 fi
 
+# Existing saved configs must migrate the previous loopback-only Web default
+# without changing the Mihomo loopback mappings.
+cat > "$TMP/legacy-ports.conf" <<'CONF'
+PORT_MAP=(
+  "-p" "127.0.0.1:80:80/tcp"
+  "-p" "127.0.0.1:7890:7890/tcp"
+  "-p" "127.0.0.1:7890:7890/udp"
+)
+CONF
+run_menu_exit "$TMP/legacy-ports.conf"
+grep -Fq '0.0.0.0:80:80/tcp' "$TMP/output.log"
+grep -Fq '127.0.0.1:7890:7890/tcp' "$TMP/output.log"
+grep -Fq '127.0.0.1:7890:7890/udp' "$TMP/output.log"
+
 # The interactive image selector offers only the two canonical package names.
 grep -Fq 'SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$SCRIPT"
 grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"' "$SCRIPT"
 grep -Fq '只允许使用上述两个官方镜像' "$SCRIPT"
-grep -Fq '127.0.0.1:80:80/tcp' "$SCRIPT"
+grep -Fq '0.0.0.0:80:80/tcp' "$SCRIPT"
+grep -Fq '127.0.0.1:7890:7890/tcp' "$SCRIPT"
+grep -Fq '127.0.0.1:7890:7890/udp' "$SCRIPT"
+grep -Fq 'ALLOW_PUBLIC_WEB_BIND:-true' "$SCRIPT"
+grep -Fq 'HTTP 无 TLS' "$SCRIPT"
 
 # Successful pull selects and persists only the no-SmartDNS image.
 cat > "$TMP/success.conf" <<'CONF'
