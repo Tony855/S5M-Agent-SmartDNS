@@ -76,6 +76,7 @@ createApp({
     let staleStatusTimer = null;
     const browserWSRequests = new Map();
     const telemetryLastRenderAt = new Map();
+    const telemetryLastReceivedAt = new Map();
     let overviewTimer = null;
     let overviewResyncRequested = false;
     const proxies = ref([]);
@@ -500,9 +501,19 @@ createApp({
           } else if (message.type === 'agent.telemetry.updated' && message.machine_code) {
             const code = String(message.machine_code);
             const status = message.status && typeof message.status === 'object' ? message.status : {};
-            const receivedAt = Number(message.received_at_ms) || Date.now();
-            if (receivedAt - (telemetryLastRenderAt.get(code) || 0) < 450) return;
-            telemetryLastRenderAt.set(code, receivedAt);
+            const receivedAt = Number(message.received_at_ms);
+            // The server receive timestamp is part of the telemetry event contract.
+            // Do not substitute the browser clock: that can disguise malformed
+            // events and poison per-Agent ordering when the clocks differ.
+            if (!Number.isFinite(receivedAt) || receivedAt <= 0) return;
+            const lastReceivedAt = telemetryLastReceivedAt.get(code) || 0;
+            if (receivedAt <= lastReceivedAt) return;
+            // Throttle rendering with the browser's local clock; server timestamps
+            // are used only to reject duplicate or out-of-order telemetry samples.
+            const renderedAt = Date.now();
+            if (renderedAt - (telemetryLastRenderAt.get(code) || 0) < 450) return;
+            telemetryLastReceivedAt.set(code, receivedAt);
+            telemetryLastRenderAt.set(code, renderedAt);
             const remoteNodes = Array.isArray(overview.value.remote_nodes) ? overview.value.remote_nodes.slice() : [];
             const remoteIndex = remoteNodes.findIndex(node => String(node.machine_code || '') === code);
             const index = agentEntries.value.findIndex(item => item.code === code);
