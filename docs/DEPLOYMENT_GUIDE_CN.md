@@ -249,11 +249,14 @@ BACKUP="s5m-agent.rollback.$(date +%s)"
 DATA_DIR='/opt/s5m-agent/data'
 HAD_OLD=0
 OLD_STAGED=0
+NEW_ATTEMPTED=0
 
 rollback() {
   local status=$?
   if (( status != 0 )); then
-    docker rm -f "$NAME" >/dev/null 2>&1 || true
+    if (( NEW_ATTEMPTED )); then
+      docker rm -f "$NAME" >/dev/null 2>&1 || true
+    fi
     if (( OLD_STAGED )); then
       docker rename "$BACKUP" "$NAME" || {
         echo "回滚失败：旧容器仍保留为 $BACKUP" >&2
@@ -275,6 +278,7 @@ if docker container inspect "$NAME" >/dev/null 2>&1; then
   OLD_STAGED=1
 fi
 
+NEW_ATTEMPTED=1
 docker run -d \
   --name "$NAME" \
   --restart unless-stopped \
