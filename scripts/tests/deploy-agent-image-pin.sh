@@ -58,4 +58,40 @@ if grep -Fq '"${IMAGE}" >/dev/null; then' "$legacy"; then
 fi
 
 bash -n "$agent" "$legacy"
-echo "Agent deployment immutable local image-ID pinning tests passed."
+
+# Both deploy entry points must verify OCI source and a full Git revision.
+for deploy_script in scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh; do
+  awk '
+    /^verify_image_provenance\(\)/ { copy=1 }
+    copy { print }
+    copy && /^}/ { exit }
+  ' "$ROOT/$deploy_script" >"$TMP/provenance.sh"
+  [[ -s "$TMP/provenance.sh" ]] || { echo "$deploy_script: provenance verifier missing" >&2; exit 1; }
+  log() { :; }
+  err() { :; }
+  docker() {
+    [[ "$1" == image && "$2" == inspect && "$3" == --format ]] || return 90
+    case "${MOCK_PROVENANCE:-valid}" in
+      valid) printf 'https://github.com/Tony855/S5M-Agent-SmartDNS|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n' ;;
+      wrong-source) printf 'https://github.com/Tony855/S5M-Master|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n' ;;
+      missing-revision) printf 'https://github.com/Tony855/S5M-Agent-SmartDNS|\\n' ;;
+    esac
+  }
+  # shellcheck disable=SC1091
+  source "$TMP/provenance.sh"
+  verify_image_provenance test:latest
+  if MOCK_PROVENANCE=wrong-source verify_image_provenance test:latest >/dev/null 2>&1; then
+    echo "$deploy_script accepted an image from the wrong repository" >&2
+    exit 1
+  fi
+  if MOCK_PROVENANCE=missing-revision verify_image_provenance test:latest >/dev/null 2>&1; then
+    echo "$deploy_script accepted an image without a Git revision" >&2
+    exit 1
+  fi
+done
+
+grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' scripts/deploy-agent.sh
+grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' scripts/deploy-s5m-agent.sh
+grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"' scripts/deploy-s5m-agent.sh
+
+echo "Agent deployment immutable image-ID and OCI provenance tests passed."
