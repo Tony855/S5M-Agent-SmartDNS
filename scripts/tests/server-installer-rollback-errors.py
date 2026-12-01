@@ -7,6 +7,36 @@ rollback = source[source.index("rollback_install() {"):source.index("on_install_
 
 assert 'local -a ROLLBACK_ERRORS=()' in rollback
 assert '_rollback_systemctl() {' in rollback
+assert '_rollback_fs() {' in rollback
+assert 'if ! "$@"; then' in rollback
+assert '_record_rollback_error "$description"' in rollback
+for operation in (
+    '清理本次新建的 S5M-Server 二进制文件',
+    '清理本次新建的 S5M-Server systemd 单元',
+    '清理本次新建的 Mihomo systemd 单元',
+    '清理本次新建的 Mihomo 二进制文件',
+    '恢复 Mihomo 配置校验文件',
+    '清理本次新建的 Mihomo 配置校验文件',
+    '清理本次新建的主控环境配置',
+    '准备旧版环境配置目录',
+    '恢复旧版环境配置',
+    '清理迁移产生的旧版环境配置副本',
+    '清理本次新建的主控凭据文件',
+    '清理本次新建的 config.yaml',
+    '移除待替换的 systemd-tmpfiles 配置',
+    '清理本次新建的 systemd-tmpfiles 配置',
+    '清理本次新建的 SQLite 数据库及 sidecar 文件',
+    '清理 SQLite WAL/SHM sidecar 文件',
+    '移除待恢复的 Certbot 资源：$target',
+    '准备 Certbot 资源父目录：$target',
+    '恢复 Certbot 资源：$target',
+    '清理本次新建的 Certbot 资源：$target',
+    '移除待恢复的 Nginx 站点配置',
+    '清理本次新建的 Nginx 站点配置',
+    '移除待恢复的 Nginx 站点启用链接',
+    '清理本次新建的 Nginx 站点启用链接',
+):
+    assert operation in rollback, f"missing filesystem error accounting: {operation}"
 assert 'if ! systemctl "$@"; then' in rollback
 assert '_record_rollback_error "$description"' in rollback
 for operation in (
