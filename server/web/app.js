@@ -1955,33 +1955,6 @@ createApp({
       } finally {
         savingSmartDNSRouting.value = false;
       }
-    };;
-
-    const saveSmartDNSRoutingStrategy = async () => {
-      if (savingSmartDNSRouting.value) return;
-      const strategy = String(smartdnsRoutingStrategy.value || 'fallback');
-      if (!['url-test', 'select', 'fallback', 'legacy'].includes(strategy)) {
-        showMsg('SmartDNS 出口策略无效', 'error');
-        return;
-      }
-      savingSmartDNSRouting.value = true;
-      try {
-        const routing = strategy === 'legacy' ? '' : JSON.stringify({ mode: 'shared', strategy });
-        const res = await api('/api/v1/settings', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ smartdns_routing_config: routing })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || data.message || '保存 SmartDNS 出口策略失败');
-        showMsg(data.message || 'SmartDNS 出口策略已保存，节点配置已同步', 'success');
-        await loadSettings();
-      } catch (e) {
-        showMsg(e.message || '保存 SmartDNS 出口策略失败', 'error');
-        await loadSettings();
-      } finally {
-        savingSmartDNSRouting.value = false;
-      }
     };
 
     onMounted(() => {
