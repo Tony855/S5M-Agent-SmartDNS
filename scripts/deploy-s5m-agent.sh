@@ -637,7 +637,8 @@ do_recreate() {
     if [[ -d "${DATA_DIR}" || -L "${DATA_DIR}" ]]; then
       log "删除旧数据目录 ${DATA_DIR}"
       if ! rm -rf -- "${DATA_DIR}"; then
-        err "删除旧数据目录失败，正在恢复原容器"
+        err "删除旧数据目录失败，正在恢复原数据和容器"
+        restore_wiped_data "${wipe_backup_path}" || true
         restore_previous_container "${backup_container}" || true
         return 1
       fi
@@ -705,7 +706,7 @@ do_recreate() {
     return 1
   fi
 
-  if ! verify_container then;
+  if ! verify_container; then
     err "新容器健康检查未通过"
     docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
     if [[ "${wipe_data}" == "true" ]]; then restore_wiped_data "${wipe_backup_path}" || true; fi
