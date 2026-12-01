@@ -348,7 +348,14 @@ func (a *App) handleSetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Req
 		if rollback != nil { writeErr(w, http.StatusInternalServerError, "配置生成失败且策略回滚失败: "+err.Error()+"; "+rollback.Error()); return }
 		writeErr(w, http.StatusBadRequest, "配置生成失败，已回滚节点策略: "+err.Error()); return
 	}
-	if err := a.store.SaveNodeConfig(code, generated); err != nil {
+	nodeConfig, configErr := a.store.GetNodeConfig(code)
+	if configErr != nil { err = configErr } else if nodeConfig != nil && strings.TrimSpace(nodeConfig.YAML) != "" {
+		var normalized string
+		normalized, err = normalizeAgentProxyConfig(nodeConfig.YAML)
+		if err == nil { generated, err = mergeManagedProxySections(normalized, generated) }
+	}
+	if err == nil { err = a.store.SaveNodeConfig(code, generated) }
+	if err != nil {
 		if oldErr == sql.ErrNoRows { _, _ = a.store.db.Exec("DELETE FROM settings WHERE key=?", key) } else { _ = a.store.UpdateSettings(map[string]string{key:old}) }
 		writeErr(w, http.StatusInternalServerError, "策略已校验但节点配置保存失败，已尝试回滚: "+err.Error()); return
 	}
