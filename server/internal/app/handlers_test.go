@@ -1567,44 +1567,17 @@ func TestMachineProxyModeAPIStoresModeIndependently(t *testing.T) {
 	if badRec.Code != http.StatusBadRequest { t.Fatalf("invalid mode status=%d body=%s", badRec.Code, badRec.Body.String()) }
 }
 
-func TestHandleUpdateSettingsReportsNodeSyncFailureAfterPersistingSettings(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "settings-node-sync.db"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
+func TestHandleUpdateSettingsRejectsLegacyGlobalSmartDNSRoutingKey(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "settings-global-smartdns-rejected.db"))
+	if err != nil { t.Fatal(err) }
 	defer store.db.Close()
-
-	if err := store.UpdateSettings(map[string]string{
-		"agent_machine_node-a": "authorized-token",
-		"agent_mihomo_secret_node-a": "test-secret",
-	}); err != nil {
-		t.Fatalf("seed Agent authorization: %v", err)
-	}
-	if err := store.SaveNodeConfig("node-a", "not: [valid: yaml"); err != nil {
-		t.Fatalf("seed invalid node YAML: %v", err)
-	}
-
-	app := &App{store: store}
-	body := `{"smartdns_routing_config":"{\"mode\":\"shared\",\"strategy\":\"fallback\"}"}`
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings", strings.NewReader(body))
+	app := &App{store:store}
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings", strings.NewReader(`{"smartdns_routing_config":"{}"}`))
 	rec := httptest.NewRecorder()
 	app.handleUpdateSettings(rec, req)
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusInternalServerError, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "设置已保存，但节点配置同步失败") {
-		t.Fatalf("response must clearly report persisted settings and failed node sync: %s", rec.Body.String())
-	}
-	settings, err := store.GetSettings()
-	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
-	}
-	if settings["smartdns_routing_config"] == "" {
-		t.Fatal("validated setting should remain persisted when node sync fails")
-	}
+	if rec.Code != http.StatusBadRequest { t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String()) }
+	if _, err := store.GetSetting("smartdns_routing_config"); err == nil { t.Fatal("legacy global setting must not be writable through generic settings API") }
 }
-
 
 func TestParseProxyLineAcceptsSocks5HAliasAndCredentials(t *testing.T) {
 	proxy, err := parseProxyLine("socks5h://user%40name:p%3A%40ss@proxy.example:1080#remote-dns")
@@ -1760,35 +1733,17 @@ func TestValidateProxyRejectsWhitespaceInServer(t *testing.T) {
 	}
 }
 
-func TestHandleUpdateSettingsAcceptsSmartDNSUpstreamStrategies(t *testing.T) {
-	cases := []struct {
-		name, strategy, want string
-	}{
-		{name: "default-empty", strategy: "", want: SmartDNSStrategyFallback},
-		{name: "fallback", strategy: SmartDNSStrategyFallback, want: SmartDNSStrategyFallback},
-		{name: "url-test", strategy: SmartDNSStrategyURLTest, want: SmartDNSStrategyURLTest},
-		{name: "select", strategy: SmartDNSStrategySelect, want: SmartDNSStrategySelect},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-strategy-"+tc.name+".db"))
-			if err != nil { t.Fatal(err) }
-			defer store.db.Close()
-			app := &App{store: store}
-			inner, _ := json.Marshal(SmartDNSRoutingConfig{Mode: SmartDNSProxyModeShared, Strategy: tc.strategy})
-			bodyBytes, _ := json.Marshal(map[string]string{"smartdns_routing_config": string(inner)})
-			req := httptest.NewRequest(http.MethodPut, "/api/v1/settings", bytes.NewReader(bodyBytes))
-			rec := httptest.NewRecorder()
-			app.handleUpdateSettings(rec, req)
-			if rec.Code != http.StatusOK { t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String()) }
-			settings, err := store.GetSettings()
-			if err != nil { t.Fatal(err) }
-			var got SmartDNSRoutingConfig
-			if err := json.Unmarshal([]byte(settings["smartdns_routing_config"]), &got); err != nil { t.Fatal(err) }
-			if got.Mode != SmartDNSProxyModeShared || got.Strategy != tc.want {
-				t.Fatalf("stored SmartDNS routing config = %#v, want strategy %s", got, tc.want)
-			}
-		})
+func TestValidateSmartDNSUpstreamStrategies(t *testing.T) {
+	proxies := []Proxy{{Name:"node-a-proxy",MachineCode:"node-a",Enabled:true}}
+	for _, strategy := range []string{"", SmartDNSStrategyFallback, SmartDNSStrategyURLTest, SmartDNSStrategySelect} {
+		raw := `{"mode":"shared","strategy":"`+strategy+`"}`
+		got, err := validateSmartDNSRoutingConfig(raw, proxies, "node-a")
+		if err != nil { t.Fatalf("strategy %q rejected: %v",strategy,err) }
+		var cfg SmartDNSRoutingConfig
+		if err := json.Unmarshal([]byte(got), &cfg); err != nil { t.Fatal(err) }
+		want := strategy
+		if want == "" { want = SmartDNSDefaultStrategy }
+		if cfg.Mode != SmartDNSProxyModeShared || cfg.Strategy != want { t.Fatalf("normalized config=%#v want strategy %q",cfg,want) }
 	}
 }
 
@@ -1934,44 +1889,17 @@ func TestHandleRestoreBackupKeepsDurablePreviousDatabase(t *testing.T) {
 	}
 }
 
-func TestHandleUpdateSettingsRejectsPerClientUntilIngressRuntimeIsReady(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "settings-per-client-fail-closed.db"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
+func TestHandleUpdateSettingsRejectsLegacyGlobalPerClientKey(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "settings-global-per-client-rejected.db"))
+	if err != nil { t.Fatal(err) }
 	defer store.db.Close()
-
-	app := &App{store: store}
-	routing, err := json.Marshal(SmartDNSRoutingConfig{
-		Mode: SmartDNSProxyModePerClient, Strategy: SmartDNSStrategyFallback,
-		Clients: []SmartDNSClientRoute{{ClientCIDR: "192.168.50.0/24", ProxyName: "proxy-a"}},
-	})
-	if err != nil {
-		t.Fatalf("marshal SmartDNS routing config: %v", err)
-	}
-	body, err := json.Marshal(map[string]string{"smartdns_routing_config": string(routing)})
-	if err != nil {
-		t.Fatalf("marshal settings request: %v", err)
-	}
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings", bytes.NewReader(body))
+	app := &App{store:store}
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings", strings.NewReader(`{"smartdns_routing_config":"{\\"mode\\":\\"per_client\\"}"}`))
 	rec := httptest.NewRecorder()
 	app.handleUpdateSettings(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusBadRequest, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "暂不允许启用") {
-		t.Fatalf("response must explain per-client mode is still gated: %s", rec.Body.String())
-	}
-	settings, err := store.GetSettings()
-	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
-	}
-	if _, exists := settings["smartdns_routing_config"]; exists {
-		t.Fatal("per-client mode must not be persisted while Agent ingress runtime is unavailable")
-	}
+	if rec.Code != http.StatusBadRequest { t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String()) }
+	if _, err := store.GetSetting("smartdns_routing_config"); err == nil { t.Fatal("legacy global key unexpectedly persisted") }
 }
-
 
 func TestValidateNewPasswordPolicy(t *testing.T) {
 	tests := []struct {
