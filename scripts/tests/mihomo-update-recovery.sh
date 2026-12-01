@@ -4,12 +4,13 @@ set -euo pipefail
 SCRIPT="$(cd "$(dirname "$0")/.." && pwd)/recover-mihomo-update.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-LOCK="$TMP/state/.mihomo-update.lock"
+LOCK="$TMP/run/lock/s5m-server/mihomo-update.lock"
 PENDING="$TMP/state/.mihomo-update.pending"
 BACKUP="$TMP/mihomo.bak"
 BINARY="$TMP/mihomo"
-mkdir -p "$TMP/state" "$TMP/bin"
-: > "$LOCK"
+mkdir -p "$TMP/state" "$(dirname "$LOCK")" "$TMP/bin"
+ : > "$LOCK"
+chmod 0660 "$LOCK"
 
 write_version() {
   local path="$1" version="$2"
@@ -93,6 +94,21 @@ if run_recovery; then
   echo "recovery unexpectedly accepted a missing backup" >&2
   exit 1
 fi
+[[ -s "$PENDING" ]]
+
+# Recovery must reject a symlinked lock file rather than following it.
+write_version "$BACKUP" v1.2.3
+write_version "$BINARY" v2.0.0
+write_marker v1.2.3
+mv "$LOCK" "$TMP/real-lock"
+ln -s "$TMP/real-lock" "$LOCK"
+if run_recovery; then
+  echo "recovery unexpectedly followed a symlinked lock file" >&2
+  exit 1
+fi
+rm -f "$LOCK"
+mv "$TMP/real-lock" "$LOCK"
+[[ "$( "$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' )" == "v2.0.0" ]]
 [[ -s "$PENDING" ]]
 
 echo "Mihomo interrupted-update recovery tests passed."
