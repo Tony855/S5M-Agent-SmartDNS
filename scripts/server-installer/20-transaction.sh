@@ -3,6 +3,19 @@
 if ! getent passwd s5m-server >/dev/null; then useradd --system --home-dir "$DB_DIR" --shell /usr/sbin/nologin s5m-server; fi
 mkdir -p "$DB_DIR/backups"
 
+# 与后台 Mihomo 更新 API 使用同一把跨进程锁，避免安装快照/回滚覆盖更新中的内核。
+MIHOMO_UPDATE_LOCK="$DB_DIR/.mihomo-update.lock"
+if [[ ! -e "$MIHOMO_UPDATE_LOCK" ]]; then
+  install -o s5m-server -g s5m-server -m 0600 /dev/null "$MIHOMO_UPDATE_LOCK"
+fi
+chown s5m-server:s5m-server "$MIHOMO_UPDATE_LOCK"
+chmod 0600 "$MIHOMO_UPDATE_LOCK"
+exec 9<>"$MIHOMO_UPDATE_LOCK"
+if ! flock -n 9; then
+  echo "❌ Mihomo 正在后台更新，安装器拒绝继续，避免内核备份或回滚互相覆盖。" >&2
+  exit 1
+fi
+
 # ===== 备份快照 =====
 STAMP="$(date +%Y%m%d-%H%M%S)"
 install -d -m 0755 /var/backups
