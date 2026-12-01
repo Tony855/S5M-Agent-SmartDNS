@@ -30,4 +30,11 @@ for mode in wrong-source missing-revision malformed-revision; do
     echo "Invalid OCI identity was accepted: $mode" >&2; exit 1
   fi
 done
+for script in "$ROOT/scripts/deploy-agent.sh" "$ROOT/scripts/deploy-s5m-agent.sh"; do
+  grep -Fq 's5m_validate_image_identity()' "$script"
+  grep -Fq 'https://github.com/Tony855/S5M-Agent-SmartDNS' "$script"
+done
+grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
+grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
+grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$ROOT/scripts/deploy-agent.sh"
 echo "Official GHCR image source, revision and variant validation tests passed."
