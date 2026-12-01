@@ -183,22 +183,7 @@ CREATE INDEX IF NOT EXISTS idx_cv_version ON config_versions(version DESC);
 		return fmt.Errorf("迁移旧代理模式到机器设置失败: %w", err)
 	}
 
-	// One-time migration of the legacy global SmartDNS routing policy.
-	// Existing per-node values always win; new nodes never inherit later global edits.
-	if _, err := s.db.Exec(`INSERT OR IGNORE INTO settings(key,value)
-		SELECT 'smartdns_routing_config_' || substr(machine.key,15), legacy.value
-		FROM settings AS machine
-		JOIN settings AS legacy ON legacy.key='smartdns_routing_config'
-		LEFT JOIN settings AS global_token ON global_token.key='agent_token'
-		WHERE substr(machine.key,1,14)='agent_machine_'
-			AND trim(machine.value) <> '' AND trim(machine.value) <> trim(COALESCE(global_token.value,'')) AND trim(legacy.value) <> ''
-			AND NOT EXISTS (SELECT 1 FROM settings WHERE key='smartdns_routing_migrated_v1')`); err != nil {
-		return fmt.Errorf("迁移旧 SmartDNS 出口策略到节点设置失败: %w", err)
-	}
-	if _, err := s.db.Exec(`INSERT INTO settings(key,value) VALUES('smartdns_routing_migrated_v1','true')
-		ON CONFLICT(key) DO NOTHING`); err != nil {
-		return fmt.Errorf("记录 SmartDNS 节点策略迁移状态失败: %w", err)
-	}
+	if err := s.migrateLegacySmartDNSRoutingSettings(); err != nil { return err }
 
 	// 首次启动时自动生成随机 Agent 注册密钥（不再硬编码默认值）
 	var atCount int
@@ -224,6 +209,26 @@ CREATE INDEX IF NOT EXISTS idx_cv_version ON config_versions(version DESC);
 		if strings.TrimSpace(savedToken) == "" {
 			return fmt.Errorf("Agent 注册密钥初始化后仍为空")
 		}
+	}
+	return nil
+}
+
+
+func (s *Store) migrateLegacySmartDNSRoutingSettings() error {
+	// Existing per-node values always win; new nodes never inherit later global edits.
+	if _, err := s.db.Exec(`INSERT OR IGNORE INTO settings(key,value)
+		SELECT 'smartdns_routing_config_' || substr(machine.key,15), legacy.value
+		FROM settings AS machine
+		JOIN settings AS legacy ON legacy.key='smartdns_routing_config'
+		LEFT JOIN settings AS global_token ON global_token.key='agent_token'
+		WHERE substr(machine.key,1,14)='agent_machine_'
+			AND trim(machine.value) <> '' AND trim(machine.value) <> trim(COALESCE(global_token.value,''))
+			AND NOT EXISTS (SELECT 1 FROM settings WHERE key='smartdns_routing_migrated_v1')`); err != nil {
+		return fmt.Errorf("迁移旧 SmartDNS 出口策略到节点设置失败: %w", err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO settings(key,value) VALUES('smartdns_routing_migrated_v1','true')
+		ON CONFLICT(key) DO NOTHING`); err != nil {
+		return fmt.Errorf("记录 SmartDNS 节点策略迁移状态失败: %w", err)
 	}
 	return nil
 }
