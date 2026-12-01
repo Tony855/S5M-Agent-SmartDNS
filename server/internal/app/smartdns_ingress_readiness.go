@@ -294,7 +294,7 @@ func (a *App) smartDNSIngressProvisioningContractForMachine(machineCode string) 
 }
 
 func (a *App) smartDNSIngressContractForMachineMode(machineCode string, requireRuntimeListener bool) (*SmartDNSAgentIngressContract, error) {
-	raw, err := a.store.GetSetting("smartdns_routing_config")
+	raw, err := a.store.GetSetting("smartdns_routing_config_" + strings.TrimSpace(machineCode))
 	if err != nil && err != sql.ErrNoRows { return nil, fmt.Errorf("读取 SmartDNS 路由模式失败: %w", err) }
 	if err == sql.ErrNoRows || strings.TrimSpace(raw) == "" { return nil, nil }
 	var routing SmartDNSRoutingConfig

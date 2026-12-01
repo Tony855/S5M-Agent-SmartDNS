@@ -18,7 +18,7 @@ func TestAgentWebSocketRejectsPerClientConfigWithoutFreshIngressAttestation(t *t
 		t.Fatalf("SaveNodeConfig: %v", err)
 	}
 	if err := app.store.UpdateSettings(map[string]string{
-		"smartdns_routing_config": `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.0/24","proxy_name":"proxy-a"}]}`,
+		"smartdns_routing_config_" + code: `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.0/24","proxy_name":"proxy-a"}]}`,
 	}); err != nil {
 		t.Fatalf("UpdateSettings: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestAgentWebSocketRejectsPerClientConfigWithoutFreshIngressAttestation(t *t
 func TestQueueAgentSmartDNSConfigAlsoRequiresIngressReadinessForPerClientMode(t *testing.T) {
 	app, code, _ := websocketTestApp(t)
 	if err := app.store.UpdateSettings(map[string]string{
-		"smartdns_routing_config": `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.0/24","proxy_name":"proxy-a"}]}`,
+		"smartdns_routing_config_" + code: `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.0/24","proxy_name":"proxy-a"}]}`,
 	}); err != nil {
 		t.Fatalf("set per-client routing mode: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestAgentWebSocketRecoversPerClientConfigWhenSmartDNSRuntimeIsUnhealthy(t *
 	statusJSON, err := json.Marshal(status)
 	if err != nil { t.Fatal(err) }
 	if err := app.store.UpdateSettings(map[string]string{
-		"smartdns_routing_config": `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.0/24","proxy_name":"proxy-a","listen_port":16000}]}`,
+		"smartdns_routing_config_" + code: `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.0/24","proxy_name":"proxy-a","listen_port":16000}]}`,
 		"smartdns_enabled_" + code: "true",
 		"agent_lastseen_" + code: strconv.FormatInt(now.Unix(), 10),
 		"agent_status_" + code: string(statusJSON),

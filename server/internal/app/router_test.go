@@ -159,6 +159,8 @@ func TestOperatorCannotAccessAdministrativeRouteMatrix(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/agents"},
 		{http.MethodPut, "/api/v1/settings"},
+		{http.MethodGet, "/api/v1/nodes/node-a/smartdns-routing"},
+		{http.MethodPut, "/api/v1/nodes/node-a/smartdns-routing"},
 		{http.MethodPost, "/api/v1/config/publish"},
 		{http.MethodPost, "/api/v1/config/rollback"},
 		{http.MethodGet, "/api/v1/logs"},

@@ -9,7 +9,7 @@
 - SmartDNS 健康检查分别执行本机 UDP 和 TCP DNS A、AAAA 查询；四项查询都成功且进程、配置策略正常时，主控才将 Agent 的普通 `dns.nameserver` 切换到 `127.0.0.1:6053`。
 - SmartDNS 不健康时，下一次 Agent WebSocket 配置同步自动恢复节点原有 `dns.nameserver`；运行时切换不写回节点持久配置。
 - SmartDNS 默认上游使用 Cloudflare/Google 的 IPv4 与 IPv6 字面地址 DoT；国内 `china-dot` 组包含阿里 DNS 的 IPv4/IPv6 DoT，以及 DNSPod 的 IPv4 DoT。所有上游均保留 TLS SNI 与证书主机名校验。对于 SOCKS5 入口可经 IPv4 连接、但代理出口仅支持 IPv6 的节点，IPv4 DoT 端点不可达，解析应依靠 IPv6 上游；国内组中的 DNSPod IPv4 端点也不可达，不能把它们视为已验证可用。Bootstrap DNS 与 SmartDNS 的代理 DoT 上游是不同链路。
-- Agent 默认生成独立的 `SMARTDNS-PROXY` fallback 组，成员仅为当前机器绑定节点和全局节点中已启用的代理；通过 `PROCESS-NAME,smartdns,SMARTDNS-PROXY` 路由 SmartDNS 的全部上游连接。组内每 30 秒主动探测 HTTPS 204 健康地址，优先使用列表中第一个健康节点；节点失效时自动切换到下一个健康节点。组不包含 `DIRECT`，全部代理不可用时 SmartDNS 上游连接失败关闭，不会直连泄漏。普通 `PROXY` 手动选择组不受影响。按客户端独立出口仍需 SmartDNS 的客户端 IP 分组与隔离运行时，当前不自动启用。显式设置空的 `smartdns_routing_config` 可恢复旧版路由行为。
+- Agent 默认生成独立的 `SMARTDNS-PROXY` fallback 组，成员仅为当前机器绑定节点和全局节点中已启用的代理；通过 `PROCESS-NAME,smartdns,SMARTDNS-PROXY` 路由 SmartDNS 的全部上游连接。组内每 30 秒主动探测 HTTPS 204 健康地址，优先使用列表中第一个健康节点；节点失效时自动切换到下一个健康节点。组不包含 `DIRECT`，全部代理不可用时 SmartDNS 上游连接失败关闭，不会直连泄漏。普通 `PROXY` 手动选择组不受影响。按客户端独立出口仍需 SmartDNS 的客户端 IP 分组与隔离运行时，当前不自动启用。SmartDNS 上游出口策略按 Agent 机器码独立保存；旧版全局 `smartdns_routing_config` 仅在首次升级时迁移到当时已授权的节点，节点已有策略优先保留，迁移完成后新节点不会继承旧全局值。节点级显式空策略表示保持该节点旧版路由行为。
 - TUN 同时劫持 UDP/TCP 53；默认只排除本地/私有网段和代理节点出口地址，不再把公共 bootstrap DNS 地址自动加入 `route-exclude-address`，避免强制它们绕过 TUN。
 - SmartDNS 不健康时，自动回退的普通 DNS 上游改为 Cloudflare/Google DoH，而不是自动降级到明文 UDP DNS。
 - Agent 拒绝明文 SmartDNS 上游 `server` / `server-tcp`，并在下发配置前做语法预检；配置替换失败会恢复旧文件、重启旧服务并重新验证 UDP/TCP。

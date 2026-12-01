@@ -221,7 +221,7 @@ func isInternalSettingKey(key string) bool {
 			return true
 		}
 	}
-	return key == "agent_token" || key == "tun_enable"
+	return key == "agent_token" || key == "tun_enable" || key == "smartdns_routing_config" || strings.HasPrefix(key, "smartdns_routing_config_") || key == "smartdns_routing_migrated_v1"
 }
 
 func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
@@ -261,39 +261,7 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if raw, ok := in["smartdns_routing_config"]; ok {
-		var cfg SmartDNSRoutingConfig
-		if strings.TrimSpace(raw) == "" {
-			// Empty value explicitly opts out of the default shared SmartDNS fallback and restores legacy behavior.
-			in["smartdns_routing_config"] = ""
-		} else {
-			if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-				writeErr(w, http.StatusBadRequest, "SmartDNS 路由设置必须是有效 JSON: "+err.Error())
-				return
-			}
-			if cfg.Mode == SmartDNSProxyModePerClient {
-				writeErr(w, http.StatusBadRequest, "按客户端独立出口尚未完成隔离 DNS 运行时，暂不允许启用")
-				return
-			}
-			if cfg.Mode != SmartDNSProxyModeShared {
-				writeErr(w, http.StatusBadRequest, "SmartDNS 模式必须是 shared；留空可恢复旧行为")
-				return
-			}
-			if cfg.Strategy != "" && cfg.Strategy != SmartDNSStrategyFallback && cfg.Strategy != SmartDNSStrategyURLTest && cfg.Strategy != SmartDNSStrategySelect {
-				writeErr(w, http.StatusBadRequest, "SmartDNS 策略必须是 fallback、url-test 或 select")
-				return
-			}
-			if cfg.Strategy == "" {
-				cfg.Strategy = SmartDNSDefaultStrategy
-			}
-			normalized, err := json.Marshal(cfg)
-			if err != nil {
-				writeErr(w, http.StatusBadRequest, "SmartDNS 路由设置无法序列化")
-				return
-			}
-			in["smartdns_routing_config"] = string(normalized)
-		}
-	}
+	
 	if err := a.store.UpdateSettings(in); err != nil {
 		writeErr(w, http.StatusInternalServerError, "设置保存失败")
 		return
@@ -307,6 +275,102 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"message": "设置已保存，已重新生成并保存已授权节点配置；在线 Agent 将在下次拉取时应用"})
+}
+
+func validateSmartDNSRoutingConfig(raw string, proxies []Proxy, machineCode string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" { return "", nil } // legacy mode for this node
+	var cfg SmartDNSRoutingConfig
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil { return "", fmt.Errorf("SmartDNS 路由设置必须是有效 JSON: %w", err) }
+	if cfg.Mode == SmartDNSProxyModePerClient { return "", fmt.Errorf("按客户端独立出口尚未完成隔离 DNS 运行时，暂不允许启用") }
+	if cfg.Mode != SmartDNSProxyModeShared { return "", fmt.Errorf("SmartDNS 模式必须是 shared；留空可恢复旧行为") }
+	if cfg.Strategy == "" { cfg.Strategy = SmartDNSDefaultStrategy }
+	if cfg.Strategy != SmartDNSStrategyFallback && cfg.Strategy != SmartDNSStrategyURLTest && cfg.Strategy != SmartDNSStrategySelect {
+		return "", fmt.Errorf("SmartDNS 策略必须是 fallback、url-test 或 select")
+	}
+	refs := make([]SmartDNSProxyRef, 0, len(proxies))
+	for _, p := range proxies {
+		machine := strings.TrimSpace(p.MachineCode)
+		if machine == "__GLOBAL__" || machine == machineCode { refs = append(refs, SmartDNSProxyRef{Name:p.Name, Enabled:p.Enabled}) }
+	}
+	if _, err := BuildSmartDNSRoutingPlan(cfg, refs); err != nil { return "", fmt.Errorf("SmartDNS 路由计划无效: %w", err) }
+	normalized, err := json.Marshal(cfg)
+	if err != nil { return "", err }
+	return string(normalized), nil
+}
+
+func (a *App) handleGetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(r.PathValue("code"))
+	if code == "" || code == "__GLOBAL__" || len(code) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(code) {
+		writeErr(w, http.StatusBadRequest, "机器码格式无效"); return
+	}
+	settings, err := a.store.GetSettings()
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取节点授权失败"); return }
+	token := strings.TrimSpace(settings["agent_machine_"+code])
+	if token == "" || token == strings.TrimSpace(settings["agent_token"]) {
+		writeErr(w, http.StatusNotFound, "节点不存在或未授权"); return
+	}
+	key := "smartdns_routing_config_"+code
+	raw, exists := settings[key]
+	strategy := SmartDNSDefaultStrategy
+	if exists && strings.TrimSpace(raw) == "" {
+		strategy = "legacy"
+	} else if strings.TrimSpace(raw) != "" {
+		var cfg SmartDNSRoutingConfig
+		if err := json.Unmarshal([]byte(raw), &cfg); err != nil { writeErr(w, http.StatusInternalServerError, "节点 SmartDNS 策略数据无效"); return }
+		strategy = cfg.Strategy
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"machine_code":code,"config":raw,"strategy":strategy})
+}
+
+func (a *App) handleSetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(r.PathValue("code"))
+	if code == "" || code == "__GLOBAL__" || len(code) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(code) {
+		writeErr(w, http.StatusBadRequest, "机器码格式无效"); return
+	}
+	settings, err := a.store.GetSettings()
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取节点授权失败"); return }
+	token := strings.TrimSpace(settings["agent_machine_"+code])
+	if token == "" || token == strings.TrimSpace(settings["agent_token"]) {
+		writeErr(w, http.StatusNotFound, "节点不存在或未授权"); return
+	}
+	var in struct { Config string `json:"config"` }
+	if err := decodeLimited(r, 8<<10, "8 KiB", &in); err != nil { writeErr(w, http.StatusBadRequest, "参数错误"); return }
+	proxies, err := a.store.ListProxies()
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取代理列表失败"); return }
+	normalized, err := validateSmartDNSRoutingConfig(in.Config, proxies, code)
+	if err != nil { writeErr(w, http.StatusBadRequest, err.Error()); return }
+	key := "smartdns_routing_config_"+code
+	old, oldErr := a.store.GetSetting(key)
+	if oldErr != nil && oldErr != sql.ErrNoRows { writeErr(w, http.StatusInternalServerError, "读取原节点策略失败"); return }
+	if err := a.store.UpdateSettings(map[string]string{key:normalized}); err != nil { writeErr(w, http.StatusInternalServerError, "节点策略保存失败"); return }
+	generated, err := a.BuildConfigForMachine(code)
+	if err != nil {
+		rollback := a.store.UpdateSettings(map[string]string{key:old})
+		if oldErr == sql.ErrNoRows { _, _ = a.store.db.Exec("DELETE FROM settings WHERE key=?", key) }
+		if rollback != nil { writeErr(w, http.StatusInternalServerError, "配置生成失败且策略回滚失败: "+err.Error()+"; "+rollback.Error()); return }
+		writeErr(w, http.StatusBadRequest, "配置生成失败，已回滚节点策略: "+err.Error()); return
+	}
+	expectedYAML := ""
+	nodeConfig, configErr := a.store.GetNodeConfig(code)
+	if configErr != nil { err = configErr } else if nodeConfig != nil {
+		expectedYAML = nodeConfig.YAML
+		if strings.TrimSpace(nodeConfig.YAML) != "" {
+			var current string
+			current, err = normalizeAgentProxyConfig(nodeConfig.YAML)
+			if err == nil { generated, err = mergeManagedProxySections(current, generated) }
+		}
+	}
+	if err == nil {
+		var saved bool
+		saved, err = a.store.SaveNodeConfigIfUnchanged(code, expectedYAML, generated)
+		if err == nil && !saved { err = fmt.Errorf("节点配置在策略更新期间发生变化；已取消写入，请重新加载后重试") }
+	}
+	if err != nil {
+		if oldErr == sql.ErrNoRows { _, _ = a.store.db.Exec("DELETE FROM settings WHERE key=?", key) } else { _ = a.store.UpdateSettings(map[string]string{key:old}) }
+		writeErr(w, http.StatusInternalServerError, "策略已校验但节点配置保存失败，已尝试回滚: "+err.Error()); return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"machine_code":code,"config":normalized,"message":"节点 SmartDNS 出口策略已保存，并已重新生成该节点配置"})
 }
 
 func (a *App) handleListInstances(w http.ResponseWriter, r *http.Request) {

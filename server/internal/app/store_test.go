@@ -687,3 +687,41 @@ func TestQueueAuthorizedAgentCommandCannotSurviveConcurrentBindingRevocation(t *
 		t.Fatal("pending command survived concurrent Agent revocation")
 	}
 }
+
+func TestLegacySmartDNSRoutingMigratesOncePerAuthorizedNode(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-routing-migration.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.db.Close()
+	if _, err := store.db.Exec("DELETE FROM settings WHERE key='smartdns_routing_migrated_v1'"); err != nil { t.Fatal(err) }
+	if err := store.UpdateSettings(map[string]string{
+		"agent_token":"global-token",
+		"agent_machine_node-a":"token-a",
+		"agent_machine_node-b":"token-b",
+		"agent_machine_node-d":"token-d",
+		"agent_machine_revoked":"global-token",
+		"smartdns_routing_config":`{"mode":"shared","strategy":"url-test"}`,
+		"smartdns_routing_config_node-b":`{"mode":"shared","strategy":"select"}`,
+		"smartdns_routing_config_node-d":"",
+	}); err != nil { t.Fatal(err) }
+	// Re-run the migration SQL as a restart would. Existing node values win and
+	// only currently dedicated-token bindings are eligible.
+	if err := store.migrateLegacySmartDNSRoutingSettings(); err != nil { t.Fatal(err) }
+	for key, want := range map[string]string{
+		"smartdns_routing_config_node-a": `{"mode":"shared","strategy":"url-test"}`,
+		"smartdns_routing_config_node-b": `{"mode":"shared","strategy":"select"}`,
+		"smartdns_routing_config_node-d": "",
+	} {
+		got, err := store.GetSetting(key)
+		if err != nil || got != want { t.Fatalf("%s = %q, err=%v; want %q", key, got, err, want) }
+	}
+	if _, err := store.GetSetting("smartdns_routing_config_revoked"); err == nil {
+		t.Fatal("global registration token must not be treated as an authorized node")
+	}
+	// Mark migration complete; adding a new node later must not inherit the legacy value.
+	if err := store.UpdateSettings(map[string]string{"smartdns_routing_migrated_v1":"true","agent_machine_node-c":"token-c"}); err != nil { t.Fatal(err) }
+	if err := store.migrateLegacySmartDNSRoutingSettings(); err != nil { t.Fatal(err) }
+	if _, err := store.GetSetting("smartdns_routing_config_node-c"); err == nil {
+		t.Fatal("new node must not inherit the legacy global strategy after migration")
+	}
+}
+

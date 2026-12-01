@@ -144,10 +144,13 @@ createApp({
     const smartdnsRoutingStrategy = ref('fallback');
     const savingSmartDNSRouting = ref(false);
     let smartdnsLoadGeneration = 0;
+    let smartdnsRoutingLoadGeneration = 0;
     let smartdnsApplyGeneration = 0;
     watch(selectedConfigNode, (code) => {
       smartdnsLoadGeneration++;
+      smartdnsRoutingLoadGeneration++;
       smartdnsApplyGeneration++;
+      smartdnsRoutingStrategy.value = 'fallback';
       applyingSmartDNS.value = false;
       loadingSmartDNS.value = false;
       smartdnsYaml.value = '';
@@ -159,6 +162,7 @@ createApp({
         // Both editors follow the same node selection; load immediately on every change.
         loadNodeConfig();
         loadSmartDNSConfig();
+        loadSmartDNSRoutingStrategy();
       }
     });
     let nodeConfigLoadGeneration = 0;
@@ -1899,27 +1903,34 @@ createApp({
       } catch (e) {
         subUrl.value = fallback;
       }
+      // Node-specific routing is loaded by the selected-node watcher.
+    }; 
+
+    const loadSmartDNSRoutingStrategy = async () => {
+      const code = String(selectedConfigNode.value || '').trim();
+      const generation = ++smartdnsRoutingLoadGeneration;
+      if (!code) { smartdnsRoutingStrategy.value = 'fallback'; return; }
       try {
-        const res = await api('/api/v1/settings');
-        const settings = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(settings.error || '读取 SmartDNS 出口策略失败');
-        const hasRoutingSetting = Object.prototype.hasOwnProperty.call(settings, 'smartdns_routing_config');
-        const raw = String(settings.smartdns_routing_config || '').trim();
-        if (!hasRoutingSetting) {
-          smartdnsRoutingStrategy.value = 'fallback';
-        } else if (!raw) {
-          smartdnsRoutingStrategy.value = 'legacy';
-        } else {
-          const routing = JSON.parse(raw);
-          smartdnsRoutingStrategy.value = ['url-test', 'select', 'fallback'].includes(routing.strategy)
-            ? routing.strategy : 'fallback';
+        const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/smartdns-routing');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || '读取节点 SmartDNS 出口策略失败');
+        if (generation !== smartdnsRoutingLoadGeneration || String(selectedConfigNode.value || '').trim() !== code) return;
+        if (!String(data.config || '').trim()) smartdnsRoutingStrategy.value = data.strategy === 'legacy' ? 'legacy' : 'fallback';
+        else {
+          const routing = JSON.parse(data.config);
+          smartdnsRoutingStrategy.value = ['url-test', 'select', 'fallback'].includes(routing.strategy) ? routing.strategy : 'fallback';
         }
       } catch (e) {
-        console.warn('读取 SmartDNS 上游出口策略失败', e);
+        if (generation === smartdnsRoutingLoadGeneration) {
+          smartdnsRoutingStrategy.value = 'fallback';
+          showMsg(e.message || '读取节点 SmartDNS 出口策略失败', 'error');
+        }
       }
     };
 
     const saveSmartDNSRoutingStrategy = async () => {
+      const code = String(selectedConfigNode.value || '').trim();
+      if (!code) return showMsg('请先选择节点', 'warning');
       if (savingSmartDNSRouting.value) return;
       const strategy = String(smartdnsRoutingStrategy.value || 'fallback');
       if (!['url-test', 'select', 'fallback', 'legacy'].includes(strategy)) {
@@ -1929,18 +1940,18 @@ createApp({
       savingSmartDNSRouting.value = true;
       try {
         const routing = strategy === 'legacy' ? '' : JSON.stringify({ mode: 'shared', strategy });
-        const res = await api('/api/v1/settings', {
+        const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/smartdns-routing', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ smartdns_routing_config: routing })
+          body: JSON.stringify({ config: routing })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || data.message || '保存 SmartDNS 出口策略失败');
-        showMsg(data.message || 'SmartDNS 出口策略已保存，节点配置已同步', 'success');
-        await loadSettings();
+        if (!res.ok) throw new Error(data.error || data.message || '保存节点 SmartDNS 出口策略失败');
+        showMsg(data.message || '当前节点 SmartDNS 出口策略已保存', 'success');
+        await loadSmartDNSRoutingStrategy();
       } catch (e) {
-        showMsg(e.message || '保存 SmartDNS 出口策略失败', 'error');
-        await loadSettings();
+        showMsg(e.message || '保存节点 SmartDNS 出口策略失败', 'error');
+        await loadSmartDNSRoutingStrategy();
       } finally {
         savingSmartDNSRouting.value = false;
       }
@@ -1975,7 +1986,7 @@ createApp({
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
       selectedConfigNode, savingConfig, publishing, updatingKernel,
       smartdnsYaml, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
-      smartdnsRoutingStrategy, savingSmartDNSRouting, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
+      smartdnsRoutingStrategy, savingSmartDNSRouting, loadSmartDNSRoutingStrategy, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
       kernelUpdateDialog, kernelUpdateMachineCode, kernelUpdateVersion, kernelUpdateSHA256, queueingKernelUpdate, kernelUpdateInfo, kernelUpdateInfoLoading,
       openAgentKernelUpdate, loadAgentKernelUpdateInfo, queueAgentKernelUpdate,
       systemLogs, loadingSystemLogs, restoringBackup, loadSystemLogs, downloadBackup, restoreBackup,
