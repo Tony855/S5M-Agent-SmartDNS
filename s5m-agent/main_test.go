@@ -2060,7 +2060,17 @@ func TestSetCentralRouteExclusionsKeepsCurrentManagedCIDRWithoutChange(t *testin
 		t.Fatalf("write managed route CIDRs: %v", err)
 	}
 	cfg := map[string]interface{}{
-		"rules": []interface{}{"DOMAIN-SUFFIX,v2net.cc,DIRECT", "MATCH,Proxy"},
+		"dns": map[string]interface{}{
+			"nameserver-policy": map[string]interface{}{
+				"+.v2net.cc": []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"},
+			},
+		},
+		"rules": []interface{}{
+			"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+			"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+			"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+			"MATCH,Proxy",
+		},
 		"tun": map[string]interface{}{
 			"enable": true,
 			"route-exclude-address": []interface{}{
