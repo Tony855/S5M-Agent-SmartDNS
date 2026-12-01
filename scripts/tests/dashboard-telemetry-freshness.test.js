@@ -27,10 +27,10 @@ assert.doesNotMatch(source, /telemetryUpdatedAt: Number\(lastSeen\)/,
 assert.match(source, /!isTelemetryFresh\(node\)/,
   'stale timer must expire live telemetry while heartbeat remains online');
 
-const staleAgentBranch = source.match(/if \(item\.online && \(age < 0 \|\| age >= 90\)\) \{([\s\S]*?)\n          \}/);
+const staleAgentBranch = source.match(/if (item\.online && (age < 0 || age >= 90)) \{([\s\S]*?)\n          \}/);
 assert.ok(staleAgentBranch, 'Agent heartbeat timeout branch must exist');
 for (const field of ['smartdnsRunning: false', 'smartdnsDNSHealthy: false', 'smartdnsDomesticReported: false']) {
-  assert.equal(staleAgentBranch[1].includes(field), true, \`offline Agent must mark \${field.split(':')[0]} as unknown/not healthy\`);
+  assert.equal(staleAgentBranch[1].includes(field), true, `offline Agent must mark ${field.split(':')[0]} as unknown/not healthy`);
 }
 assert.equal(staleAgentBranch[1].includes('smartdnsEnabled:'), false,
   'heartbeat timeout must preserve the server desired SmartDNS setting');
