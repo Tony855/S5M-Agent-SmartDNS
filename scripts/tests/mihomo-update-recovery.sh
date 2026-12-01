@@ -7,8 +7,8 @@ trap 'rm -rf "$TMP"' EXIT
 LOCK="$TMP/run/lock/s5m-server/mihomo-update.lock"
 PENDING="$TMP/state/.mihomo-update.pending"
 BACKUP="$TMP/mihomo.bak"
-BINARY="$TMP/mihomo"
-mkdir -p "$TMP/state" "$(dirname "$LOCK")" "$TMP/bin"
+BINARY="$TMP/mihomo-dir/mihomo"
+mkdir -p "$TMP/state" "$(dirname "$LOCK")" "$TMP/mihomo-dir" "$TMP/bin"
  : > "$LOCK"
 chmod 0660 "$LOCK"
 
@@ -46,15 +46,26 @@ run_recovery
 # While the updater/installer owns the shared lock, recovery must not race it.
 write_version "$BINARY" v2.0.0
 write_marker v1.2.3
+touch "$TMP/mihomo-dir/.mihomo-candidate-stale" "$TMP/mihomo-dir/.mihomo-copy-stale" "$TMP/mihomo-dir/.mihomo-recovery.stale"
+touch "$TMP/state/.mihomo-update-journal-stale"
+touch "$TMP/symlink-target"
+ln -s "$TMP/symlink-target" "$TMP/mihomo-dir/.mihomo-candidate-link"
 (
   flock -n 8
   run_recovery
 ) 8>"$LOCK"
 [[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v2.0.0" ]]
 [[ -s "$PENDING" ]]
+[[ -e "$TMP/mihomo-dir/.mihomo-candidate-stale" ]]
+[[ -e "$TMP/state/.mihomo-update-journal-stale" ]]
 run_recovery
 [[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v1.2.3" ]]
 [[ ! -e "$PENDING" ]]
+[[ ! -e "$TMP/mihomo-dir/.mihomo-candidate-stale" ]]
+[[ ! -e "$TMP/mihomo-dir/.mihomo-copy-stale" ]]
+[[ ! -e "$TMP/mihomo-dir/.mihomo-recovery.stale" ]]
+[[ ! -e "$TMP/state/.mihomo-update-journal-stale" ]]
+[[ -L "$TMP/mihomo-dir/.mihomo-candidate-link" ]]
 
 # A digest mismatch must fail closed without replacing the installed binary.
 write_version "$BACKUP" v1.2.3
