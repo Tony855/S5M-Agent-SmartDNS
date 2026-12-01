@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, "fix/**"]
     paths:
+      - "docs/DEPLOYMENT_GUIDE_CN.md"
+      -       - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
       - "scripts/server-installer/**"
@@ -36,6 +38,8 @@ on:
       - ".github/workflows/installer-validation.yml"
   pull_request:
     paths:
+      - "docs/DEPLOYMENT_GUIDE_CN.md"
+      -       - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
       - "scripts/server-installer/**"
@@ -88,7 +92,7 @@ jobs:
           bash -n scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh
           bash -n scripts/s5m-deploy.sh
           bash -n scripts/tests/s5m-deploy-image-identity.sh scripts/tests/compose-image-overrides.sh
-          bash -n scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/verify-workflow-action-pins.sh
+          bash -n scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/verify-workflow-action-pins.sh scripts/tests/agent-upgrade-doc-safety.sh
 
       - name: Verify self-contained server installer contract
         run: |
@@ -211,6 +215,9 @@ jobs:
 
       - name: Verify Compose image reference overrides
         run: bash scripts/tests/compose-image-overrides.sh
+
+      - name: Verify manual Agent upgrade and rollback documentation
+        run: bash scripts/tests/agent-upgrade-doc-safety.sh
 
       - name: Test Mihomo release resolver and verified downloader
         run: python3 -m unittest discover -s scripts/tests -p 'test_mihomo_release.py'
