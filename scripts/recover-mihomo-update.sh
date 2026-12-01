@@ -36,6 +36,12 @@ if [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" ]]; then
   fi
 fi
 
+# Treat dangling and valid-target symlinks as invalid recovery state. A missing
+# regular marker means there is no pending recovery transaction.
+if [[ -L "$PENDING_FILE" ]]; then
+  echo "Invalid Mihomo update recovery marker: symlinks are not allowed: $PENDING_FILE" >&2
+  exit 1
+fi
 [[ -e "$PENDING_FILE" ]] || exit 0
 
 if [[ ! -s "$PENDING_FILE" || ! -f "$PENDING_FILE" ]]; then

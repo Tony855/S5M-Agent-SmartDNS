@@ -122,6 +122,29 @@ mv "$TMP/real-lock" "$LOCK"
 [[ "$( "$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' )" == "v2.0.0" ]]
 [[ -s "$PENDING" ]]
 
+# Recovery markers must never be followed through symlinks, including links
+# whose targets are valid marker files or do not exist.
+write_version "$BINARY" v2.0.0
+write_marker v1.2.3
+cp "$PENDING" "$TMP/valid-marker-target"
+rm -f "$PENDING"
+ln -s "$TMP/valid-marker-target" "$PENDING"
+if run_recovery; then
+  echo "recovery unexpectedly followed a symlinked marker" >&2
+  exit 1
+fi
+[[ -L "$PENDING" ]]
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v2.0.0" ]]
+rm -f "$PENDING"
+ln -s "$TMP/missing-marker-target" "$PENDING"
+if run_recovery; then
+  echo "recovery unexpectedly ignored a dangling symlinked marker" >&2
+  exit 1
+fi
+[[ -L "$PENDING" ]]
+[[ "$("$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')" == "v2.0.0" ]]
+rm -f "$PENDING"
+
 # Cleanup also runs on normal starts when no recovery journal is present.
 rm -f "$PENDING"
 touch "$TMP/mihomo-dir/.mihomo-candidate-no-journal"
