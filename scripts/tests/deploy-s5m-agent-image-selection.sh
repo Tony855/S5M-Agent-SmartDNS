@@ -19,6 +19,7 @@ case "${1:-} ${2:-}" in
     ;;
   "image inspect")
     [[ "${MOCK_INSPECT_FAIL:-0}" != 1 ]] || exit 1
+    printf '%s\\n' 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
     exit 0
     ;;
   "ps"*) exit 0 ;;
