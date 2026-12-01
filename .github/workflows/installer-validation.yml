@@ -148,12 +148,15 @@ jobs:
           assert 'ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh' in runtime
           assert 'mihomoUpdateJournalPath = "/var/lib/s5m-server/.mihomo-update.pending"' in handlers
           assert 'writeMihomoUpdateJournal(mihomoUpdateJournalPath, currentVersion)' in handlers
+          assert 'ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh' in runtime
+          assert '检测到未完成的 Mihomo 更新恢复标记' in handlers
           # Installer and the running API updater must share one cross-process lock.
           transaction = Path("scripts/server-installer/20-transaction.sh").read_text(encoding="utf-8")
           handlers = Path("server/internal/app/handlers.go").read_text(encoding="utf-8")
           assert 'MIHOMO_UPDATE_LOCK="$DB_DIR/.mihomo-update.lock"' in transaction
           assert 'exec 9<>"$MIHOMO_UPDATE_LOCK"' in transaction
           assert 'flock -n 9' in transaction
+          assert 'mihomo-update.pending' in transaction
           assert 'mihomoServerUpdateLockPath = "/var/lib/s5m-server/.mihomo-update.lock"' in handlers
           assert 'syscall.Flock' in handlers
           assert '"$BACKUP/mihomo.bin"' in installer
