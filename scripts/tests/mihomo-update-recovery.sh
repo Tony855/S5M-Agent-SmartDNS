@@ -122,4 +122,12 @@ mv "$TMP/real-lock" "$LOCK"
 [[ "$( "$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' )" == "v2.0.0" ]]
 [[ -s "$PENDING" ]]
 
+# Cleanup also runs on normal starts when no recovery journal is present.
+rm -f "$PENDING"
+touch "$TMP/mihomo-dir/.mihomo-candidate-no-journal"
+touch "$TMP/state/.mihomo-update-journal-no-journal"
+run_recovery
+[[ ! -e "$TMP/mihomo-dir/.mihomo-candidate-no-journal" ]]
+[[ ! -e "$TMP/state/.mihomo-update-journal-no-journal" ]]
+
 echo "Mihomo interrupted-update recovery tests passed."
