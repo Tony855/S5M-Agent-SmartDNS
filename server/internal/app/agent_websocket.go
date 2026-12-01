@@ -788,7 +788,8 @@ func (a *App) queueAgentMihomoUpdate(machineCode, version, sha256sum string) err
 		}
 		return fmt.Errorf("Agent 未授权或保存内核更新命令失败: %w", err)
 	}
-	a.publishBrowserEvent(map[string]any{"type": "agent.command.queued", "machine_code": machineCode, "command_id": command["id"], "command_type": command["type"], "version": version, "at": time.Now().Unix()})
+	now := time.Now()
+	a.publishBrowserEvent(map[string]any{"type": "agent.command.queued", "machine_code": machineCode, "command_id": command["id"], "command_type": command["type"], "version": version, "at": now.Unix(), "at_ms": now.UnixMilli()})
 	return nil
 }
 
@@ -813,9 +814,11 @@ func (a *App) queueAgentSmartDNSRead(machineCode string) error {
 		}
 		return fmt.Errorf("Agent 授权已失效或读取命令排队失败: %w", err)
 	}
+	now := time.Now()
 	a.publishBrowserEvent(map[string]any{
 		"type": "agent.command.queued", "machine_code": machineCode,
-		"command_type": "read_smartdns_config", "at": time.Now().Unix(),
+		"command_id": commandID, "command_type": "read_smartdns_config",
+		"at": now.Unix(), "at_ms": now.UnixMilli(),
 	})
 	return nil
 }
@@ -1649,6 +1652,7 @@ func (a *App) ackAgentWSCommand(machineCode, commandID, status, message, config 
 		return fmt.Errorf("命令已被替换或不存在")
 	}
 	fmt.Printf("agent_ws: command ack persisted machine_code=%q command_id=%q status=%q message=%q\n", machineCode, commandID, status, message)
-	a.publishBrowserEvent(map[string]any{"type": "agent.command.updated", "machine_code": machineCode, "command_id": commandID, "status": status, "message": message, "at": time.Now().Unix()})
+	now := time.Now()
+	a.publishBrowserEvent(map[string]any{"type": "agent.command.updated", "machine_code": machineCode, "command_id": commandID, "status": status, "message": message, "at": now.Unix(), "at_ms": now.UnixMilli()})
 	return nil
 }
