@@ -73,6 +73,8 @@ ACME_WEBROOT="/var/www/s5m-server-acme"
 if [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 0 ]]; then
   : > "$BACKUP/https-service-state-snapshot"
   if [[ -d "$ACME_WEBROOT" ]]; then : > "$BACKUP/acme-webroot-present"; else : > "$BACKUP/acme-webroot-absent"; fi
+  if [[ -d "$ACME_WEBROOT/.well-known" ]]; then : > "$BACKUP/acme-well-known-present"; else : > "$BACKUP/acme-well-known-absent"; fi
+  if [[ -d "$ACME_WEBROOT/.well-known/acme-challenge" ]]; then : > "$BACKUP/acme-challenge-present"; else : > "$BACKUP/acme-challenge-absent"; fi
   if systemctl is-enabled --quiet nginx 2>/dev/null; then : > "$BACKUP/nginx-enabled"; else : > "$BACKUP/nginx-disabled"; fi
   if systemctl is-active --quiet nginx 2>/dev/null; then : > "$BACKUP/nginx-active"; else : > "$BACKUP/nginx-inactive"; fi
   if systemctl is-enabled --quiet certbot.timer 2>/dev/null; then : > "$BACKUP/certbot-timer-enabled"; else : > "$BACKUP/certbot-timer-disabled"; fi
@@ -207,9 +209,13 @@ rollback_install() {
     elif [[ -f "$BACKUP/nginx-site-absent" ]]; then
       rm -f "$NGINX_SITE"
     fi
-    if [[ -f "$BACKUP/acme-webroot-absent" ]]; then
+    if [[ -f "$BACKUP/acme-challenge-absent" ]]; then
       rmdir "$ACME_WEBROOT/.well-known/acme-challenge" 2>/dev/null || true
+    fi
+    if [[ -f "$BACKUP/acme-well-known-absent" ]]; then
       rmdir "$ACME_WEBROOT/.well-known" 2>/dev/null || true
+    fi
+    if [[ -f "$BACKUP/acme-webroot-absent" ]]; then
       rmdir "$ACME_WEBROOT" 2>/dev/null || true
     fi
     if [[ -e "$BACKUP/nginx-s5m-server.enabled" || -L "$BACKUP/nginx-s5m-server.enabled" ]]; then
