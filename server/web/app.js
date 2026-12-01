@@ -519,12 +519,15 @@ createApp({
             if (!Number.isSafeInteger(eventSeq) || eventSeq <= 0) return;
             const lastEventSeq = telemetryLastSeq.get(code) || 0;
             if (eventSeq <= lastEventSeq) return;
-            // Throttle rendering with the browser's local clock; server timestamps
-            // are used only to reject duplicate or out-of-order telemetry samples.
+            // Advance the ordering watermark before render throttling. A newer
+            // event may be intentionally skipped for UI performance; older events
+            // arriving later must still be rejected rather than rolling metrics back.
+            telemetryLastSeq.set(code, eventSeq);
+            // Throttle rendering with the browser's local clock, independent of
+            // server wall-clock corrections.
             const renderedAt = Date.now();
             if (renderedAt - (telemetryLastRenderAt.get(code) || 0) < 450) return;
             telemetryLastReceivedAt.set(code, receivedAt);
-            telemetryLastSeq.set(code, eventSeq);
             telemetryLastRenderAt.set(code, renderedAt);
             const remoteNodes = Array.isArray(overview.value.remote_nodes) ? overview.value.remote_nodes.slice() : [];
             const remoteIndex = remoteNodes.findIndex(node => String(node.machine_code || '') === code);
