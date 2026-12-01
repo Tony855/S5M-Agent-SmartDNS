@@ -72,6 +72,28 @@ cp "$TMP/inspect-failure.conf" "$TMP/inspect-failure.expected"
 run_menu "$TMP/inspect-failure.conf" MOCK_INSPECT_FAIL=1
 cmp -s "$TMP/inspect-failure.expected" "$TMP/inspect-failure.conf"
 
+# Saving configuration must round-trip arrays and use private file permissions.
+cat > "$TMP/roundtrip.conf" <<'CONF'
+CONTAINER_NAME='agent test'
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+PORT_MAP=("-p" "127.0.0.1:8080:80/tcp")
+DEVICE_MAP=("--device" "/dev/net/tun:/dev/net/tun")
+CAP_ADD=("--cap-add" "NET_ADMIN")
+EXTRA_ENVS=("-e" "CUSTOM_VALUE=hello world")
+CONF
+printf '21\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
+  CONFIG_FILE="$TMP/roundtrip.conf" DOCKER_CALL_LOG="$TMP/docker.log" \
+  bash "$SCRIPT" menu >"$TMP/save-config.log" 2>&1
+sudo test "$(stat -c '%a' "$TMP/roundtrip.conf")" = "600"
+sudo bash -c '
+  source "$1"
+  [[ "$CONTAINER_NAME" == "agent test" ]]
+  [[ "${PORT_MAP[*]}" == "-p 127.0.0.1:8080:80/tcp" ]]
+  [[ "${DEVICE_MAP[*]}" == "--device /dev/net/tun:/dev/net/tun" ]]
+  [[ "${CAP_ADD[*]}" == "--cap-add NET_ADMIN" ]]
+  [[ "${EXTRA_ENVS[*]}" == "-e CUSTOM_VALUE=hello world" ]]
+' _ "$TMP/roundtrip.conf"
+
 echo "No-SmartDNS image pull selection and failure-path tests passed."
 
 
