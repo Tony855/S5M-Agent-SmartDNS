@@ -36,7 +36,7 @@ NGINXEOF
     exit 1
   fi
 
-  if ! certbot certonly --webroot --webroot-path "$ACME_WEBROOT" --non-interactive --agree-tos --email "$S5M_EMAIL" --cert-name "$S5M_DOMAIN" -d "$S5M_DOMAIN"; then
+  if ! certbot certonly --webroot --webroot-path "$ACME_WEBROOT" --non-interactive --agree-tos --email "$S5M_EMAIL" --cert-name "$S5M_DOMAIN" --deploy-hook "systemctl reload nginx" -d "$S5M_DOMAIN"; then
     echo "❌ Let's Encrypt 证书签发失败。请确认域名 DNS 已指向本机，且公网 TCP 80 可访问。" >&2
     rollback_install "HTTPS 证书签发失败"
     exit 1
