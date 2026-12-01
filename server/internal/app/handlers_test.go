@@ -811,7 +811,7 @@ func TestHandleGetAgentsExposesPendingAndCompletedCommandState(t *testing.T) {
 	const machineCode = "node_status"
 	pending := `{"id":"cmd-2","type":"update_mihomo","version":"v1.2.3","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`
 	previous := `{"id":"cmd-1","type":"update_mihomo","status":"failed","message":"previous update failed","updated_at":123}`
-	desiredYAML := "mixed-port: 7890\\nsecret: test-secret\\n\\n"
+	desiredYAML := "mixed-port: 7890\nsecret: test-secret\n\n"
 	if err := store.SaveNodeConfig(machineCode, desiredYAML); err != nil {
 		t.Fatalf("SaveNodeConfig: %v", err)
 	}
