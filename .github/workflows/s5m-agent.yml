@@ -92,11 +92,12 @@ jobs:
           set -euo pipefail
           name="s5m-no-smartdns-${{ matrix.runner_arch }}"
           data="$(mktemp -d)"
+          printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\noptions timeout:2 attempts:1\n' > "$data/resolv.conf"
           cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; if [[ -n "${legacy_name:-}" ]]; then docker rm -f "$legacy_name" >/dev/null 2>&1 || true; fi; sudo rm -rf "$data" "${legacy_data:-}"; }
           trap cleanup EXIT
           sudo modprobe tun || true
           if [[ ! -c /dev/net/tun ]]; then sudo mkdir -p /dev/net; sudo mknod /dev/net/tun c 10 200; sudo chmod 600 /dev/net/tun; fi
-          docker run -d --name "$name" --platform "${{ matrix.platform }}" --restart no --cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun -p 127.0.0.1::80/tcp -v "$data:/data" "${{ matrix.tag }}" >/dev/null
+          docker run -d --name "$name" --platform "${{ matrix.platform }}" --restart no --cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun --dns=8.8.8.8 --dns=1.1.1.1 -p 127.0.0.1::80/tcp -v "$data:/data" -v "$data/resolv.conf:/etc/resolv.conf:ro" "${{ matrix.tag }}" >/dev/null
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$name")"
             health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$name")"
@@ -107,6 +108,29 @@ jobs:
           if [[ "$(docker inspect --format '{{.State.Health.Status}}' "$name")" != healthy ]]; then docker inspect --format '{{json .State.Health}}' "$name"; docker logs "$name"; docker exec "$name" /healthcheck.sh || true; exit 1; fi
           docker exec "$name" pidof mihomo
           docker exec "$name" /healthcheck.sh
+          # Verify both the container system resolver (8.8.8.8/1.1.1.1, DNS-hijacked)
+          # and Mihomo's local listener can resolve the controller hostname.
+          docker exec "$name" sh -ec '
+            set -x
+            system_soa="$(dig +short +time=6 +tries=1 v2net.cc SOA)"
+            printf "system DNS v2net.cc SOA -> %s\n" "$system_soa"
+            printf "%s\n" "$system_soa" | grep -q .
+            mihomo_soa="$(dig +short +time=6 +tries=1 @127.0.0.1 -p 5353 v2net.cc SOA)"
+            printf "Mihomo DNS v2net.cc SOA -> %s\n" "$mihomo_soa"
+            printf "%s\n" "$mihomo_soa" | grep -q .
+            system_bind="$(dig +short +time=6 +tries=1 bind.v2net.cc A)"
+            printf "system DNS bind.v2net.cc A -> %s\n" "$system_bind"
+            printf "%s\n" "$system_bind" | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
+            mihomo_bind="$(dig +short +time=6 +tries=1 @127.0.0.1 -p 5353 bind.v2net.cc A)"
+            printf "Mihomo DNS bind.v2net.cc A -> %s\n" "$mihomo_bind"
+            printf "%s\n" "$mihomo_bind" | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
+            case "$system_bind" in 198.18.*) echo "system resolver returned Mihomo Fake-IP for bind.v2net.cc" >&2; exit 1 ;; esac
+            case "$mihomo_bind" in 198.18.*) echo "Mihomo resolver returned Fake-IP for bind.v2net.cc" >&2; exit 1 ;; esac
+            controller_health="$(wget -O- https://bind.v2net.cc/api/v1/health)"
+            printf "Controller HTTPS health: %s\n" "$controller_health"
+            printf "%s" "$controller_health" | grep -q "\"status\""
+          '
+
           docker exec "$name" sh -ec 'test ! -e /usr/sbin/smartdns; ! pidof smartdns; ! grep -Eq "6053|6054|smartdns" /app/default-config.yaml; grep -q "127.0.0.1:5353" /app/default-config.yaml'
           if docker port "$name" 8088/tcp 2>/dev/null | grep -q .; then echo "Mihomo controller API 8088 must not be published" >&2; exit 1; fi
           # Upgrade-path smoke: seed an old SmartDNS config and prove startup

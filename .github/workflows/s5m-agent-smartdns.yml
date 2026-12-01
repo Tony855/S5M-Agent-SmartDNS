@@ -363,6 +363,7 @@ jobs:
           container="s5m-agent-smartdns-test"
           network="s5m-agent-smartdns-ipv6-test"
           data_dir="$(mktemp -d)"
+          printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\noptions timeout:2 attempts:1\n' > "$data_dir/resolv.conf"
           cleanup() {
             docker rm -f "$container" >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
@@ -389,6 +390,8 @@ jobs:
             --network "$network" \
             --cap-add=NET_ADMIN \
             --device=/dev/net/tun:/dev/net/tun \
+            --dns=8.8.8.8 --dns=1.1.1.1 \
+            -v "$data_dir/resolv.conf:/etc/resolv.conf:ro" \
             --sysctl net.ipv6.conf.all.disable_ipv6=0 \
             --sysctl net.ipv6.conf.default.disable_ipv6=0 \
             -p 127.0.0.1::80/tcp \
@@ -412,21 +415,44 @@ jobs:
           fi
           docker exec "$container" pidof mihomo >/dev/null
           docker exec "$container" pidof smartdns >/dev/null
+          # The Agent system resolver must resolve the controller through TUN DNS hijack,
+          # and the Mihomo listener must answer the same v2net.cc-specific DoT policy.
+          docker exec "$container" sh -ec '
+            set -x
+            system_soa="$(dig +short +time=6 +tries=1 v2net.cc SOA)"
+            printf "system DNS v2net.cc SOA -> %s\n" "$system_soa"
+            printf "%s\n" "$system_soa" | grep -q .
+            mihomo_soa="$(dig +short +time=6 +tries=1 @127.0.0.1 -p 5353 v2net.cc SOA)"
+            printf "Mihomo DNS v2net.cc SOA -> %s\n" "$mihomo_soa"
+            printf "%s\n" "$mihomo_soa" | grep -q .
+            system_bind="$(dig +short +time=6 +tries=1 bind.v2net.cc A)"
+            printf "system DNS bind.v2net.cc A -> %s\n" "$system_bind"
+            printf "%s\n" "$system_bind" | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
+            mihomo_bind="$(dig +short +time=6 +tries=1 @127.0.0.1 -p 5353 bind.v2net.cc A)"
+            printf "Mihomo DNS bind.v2net.cc A -> %s\n" "$mihomo_bind"
+            printf "%s\n" "$mihomo_bind" | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
+            case "$system_bind" in 198.18.*) echo "system resolver returned Mihomo Fake-IP for bind.v2net.cc" >&2; exit 1 ;; esac
+            case "$mihomo_bind" in 198.18.*) echo "Mihomo resolver returned Fake-IP for bind.v2net.cc" >&2; exit 1 ;; esac
+            controller_health="$(wget -O- https://bind.v2net.cc/api/v1/health)"
+            printf "Controller HTTPS health: %s\n" "$controller_health"
+            printf "%s" "$controller_health" | grep -q "\"status\""
+          '
+
 
           # Prove Mihomo actually installs an IPv6 default route through its TUN
           # interface. AAAA DNS answers alone do not prove IPv6 packet routing.
           docker exec "$container" sh -ec '
             route4="$(ip -4 route get 1.1.1.1)"
-            printf "IPv4 TUN route: %s\\n" "$route4"
-            printf "%s\\n" "$route4" | grep -Eq "dev Meta([[:space:]]|$)" || {
+            printf "IPv4 TUN route: %s\n" "$route4"
+            printf "%s\n" "$route4" | grep -Eq "dev Meta([[:space:]]|$)" || {
               echo "IPv4 destination is not routed through Mihomo TUN (Meta)" >&2
               ip -4 route show >&2
               ip -4 addr show >&2
               exit 1
             }
             route6="$(ip -6 route get 2606:4700:4700::1111)"
-            printf "IPv6 TUN route: %s\\n" "$route6"
-            printf "%s\\n" "$route6" | grep -Eq "dev Meta([[:space:]]|$)" || {
+            printf "IPv6 TUN route: %s\n" "$route6"
+            printf "%s\n" "$route6" | grep -Eq "dev Meta([[:space:]]|$)" || {
               echo "IPv6 destination is not routed through Mihomo TUN (Meta)" >&2
               ip -6 route show >&2
               ip -6 addr show >&2
@@ -435,15 +461,15 @@ jobs:
             # SOCKS5 server ingress must bypass TUN in both address families,
             # otherwise the proxy transport can recurse into itself.
             proxy4="$(ip -4 route get 203.0.113.10)"
-            printf "IPv4 SOCKS endpoint route: %s\\n" "$proxy4"
-            if printf "%s\\n" "$proxy4" | grep -Eq "dev Meta([[:space:]]|$)"; then
+            printf "IPv4 SOCKS endpoint route: %s\n" "$proxy4"
+            if printf "%s\n" "$proxy4" | grep -Eq "dev Meta([[:space:]]|$)"; then
               echo "IPv4 SOCKS endpoint was recursively captured by TUN" >&2
               ip -4 route show >&2
               exit 1
             fi
             proxy6="$(ip -6 route get fd42:534d:5:1::20)"
-            printf "IPv6 SOCKS endpoint route: %s\\n" "$proxy6"
-            if printf "%s\\n" "$proxy6" | grep -Eq "dev Meta([[:space:]]|$)"; then
+            printf "IPv6 SOCKS endpoint route: %s\n" "$proxy6"
+            if printf "%s\n" "$proxy6" | grep -Eq "dev Meta([[:space:]]|$)"; then
               echo "IPv6 SOCKS endpoint was recursively captured by TUN" >&2
               ip -6 route show >&2
               exit 1
@@ -520,11 +546,11 @@ jobs:
             A_RESULT=""
             for attempt in $(seq 1 20); do
               A_RESULT="$(dig +short +time=1 +tries=1 @127.0.0.1 -p 5354 cloudflare.com A || true)"
-              if printf "%s\\n" "$A_RESULT" | grep -Eq "^[0-9.]+$"; then break; fi
+              if printf "%s\n" "$A_RESULT" | grep -Eq "^[0-9.]+$"; then break; fi
               sleep 1
             done
-            printf "Mihomo isolated A answer: %s\\n" "$A_RESULT"
-            printf "%s\\n" "$A_RESULT" | grep -Eq "^[0-9.]+$" || { echo "Mihomo isolated A query did not return an answer" >&2; exit 1; }
+            printf "Mihomo isolated A answer: %s\n" "$A_RESULT"
+            printf "%s\n" "$A_RESULT" | grep -Eq "^[0-9.]+$" || { echo "Mihomo isolated A query did not return an answer" >&2; exit 1; }
             AAAA_RESULT="$(dig +short +time=6 +tries=1 @127.0.0.1 -p 5354 cloudflare.com AAAA || true)"
             printf "Mihomo isolated AAAA answer: %s\n" "$AAAA_RESULT"
             printf "%s\n" "$AAAA_RESULT" | grep -Eq "^[0-9a-fA-F:]+$" || { echo "Mihomo Fake-IP DNS did not return an AAAA answer" >&2; exit 1; }
@@ -630,6 +656,7 @@ jobs:
           container="s5m-agent-smartdns-arm64-test"
           network="s5m-agent-smartdns-arm64-ipv6-test"
           data_dir="$(mktemp -d)"
+          printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\noptions timeout:2 attempts:1\n' > "$data_dir/resolv.conf"
           cleanup() {
             docker rm -f "$container" >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
@@ -652,6 +679,8 @@ jobs:
             --network "$network" \
             --cap-add=NET_ADMIN \
             --device=/dev/net/tun:/dev/net/tun \
+            --dns=8.8.8.8 --dns=1.1.1.1 \
+            -v "$data_dir/resolv.conf:/etc/resolv.conf:ro" \
             --sysctl net.ipv6.conf.all.disable_ipv6=0 \
             --sysctl net.ipv6.conf.default.disable_ipv6=0 \
             -p 127.0.0.1::80/tcp \

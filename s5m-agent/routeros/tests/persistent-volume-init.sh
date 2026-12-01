@@ -8,10 +8,13 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 printf '#!/bin/sh\nexit 0\n' > "$TMP/mihomo.initial"
 chmod 0755 "$TMP/mihomo.initial"
 printf 'secret: test-secret\n' > "$TMP/default-config.yaml"
+printf '#!/bin/sh\n[ "$1" = "--ensure-v2net-dns-bootstrap-before-services" ] || exit 2\nexit 0\n' > "$TMP/s5m-agent-stub"
+chmod 0755 "$TMP/s5m-agent-stub"
 
 run_init() {
   MIHOMO_HOME="$1" MIHOMO_INITIAL_BIN="$TMP/mihomo.initial" \
-    DEFAULT_CONFIG_PATH="$TMP/default-config.yaml" sh "$INIT"
+    DEFAULT_CONFIG_PATH="$TMP/default-config.yaml" \
+    S5M_AGENT_BINARY="$TMP/s5m-agent-stub" sh "$INIT"
 }
 
 DATA="$TMP/data"

@@ -45,9 +45,13 @@ dns:
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-range6: fdfe:dcba:9876::1/64
+  fake-ip-filter-mode: blacklist
   fake-ip-filter:
     - "*.lan"
+    - "v2net.cc"
+    - "*.v2net.cc"
     - "+.v2net.cc"
+    - "bind.v2net.cc"
   nameserver:
     - 127.0.0.1:6053
 

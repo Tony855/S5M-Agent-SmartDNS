@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"gopkg.in/yaml.v3"
 )
 
 func TestAgentBindRequestsAreSerialized(t *testing.T) {
@@ -2059,7 +2060,19 @@ func TestSetCentralRouteExclusionsKeepsCurrentManagedCIDRWithoutChange(t *testin
 		t.Fatalf("write managed route CIDRs: %v", err)
 	}
 	cfg := map[string]interface{}{
-		"rules": []interface{}{"DOMAIN-SUFFIX,v2net.cc,DIRECT", "MATCH,Proxy"},
+		"dns": map[string]interface{}{
+			"fake-ip-filter-mode": "blacklist",
+			"fake-ip-filter": []interface{}{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"},
+			"nameserver-policy": map[string]interface{}{
+				"+.v2net.cc": []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"},
+			},
+		},
+		"rules": []interface{}{
+			"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+			"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+			"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+			"MATCH,Proxy",
+		},
 		"tun": map[string]interface{}{
 			"enable": true,
 			"route-exclude-address": []interface{}{
@@ -2175,6 +2188,169 @@ func TestEnsureV2NetDirectRuleDeduplicatesExistingRules(t *testing.T) {
 	rules := cfg["rules"].([]interface{})
 	if len(rules) != 3 || rules[0] != "DOMAIN,example.com,DIRECT" || rules[1] != "DOMAIN-SUFFIX,v2net.cc,DIRECT" || rules[2] != "MATCH,Proxy" {
 		t.Fatalf("unexpected deduplicated rule order: %#v", rules)
+	}
+}
+
+func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.T) {
+	data, err := os.ReadFile("smartdns/default-config-smartdns.yaml")
+	if err != nil {
+		t.Fatalf("read SmartDNS default config: %v", err)
+	}
+	var config map[string]interface{}
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		t.Fatalf("parse SmartDNS default config: %v", err)
+	}
+	dns, ok := config["dns"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("SmartDNS default DNS section missing: %#v", config["dns"])
+	}
+	policy, ok := dns["nameserver-policy"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("SmartDNS default nameserver-policy missing: %#v", dns["nameserver-policy"])
+	}
+	resolvers, ok := policy["+.v2net.cc"].([]interface{})
+	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
+		t.Fatalf("controller domain must use independent DoT resolvers: %#v", policy["+.v2net.cc"])
+	}
+	mode, ok := dns["fake-ip-filter-mode"].(string)
+	if !ok || mode != "blacklist" {
+		t.Fatalf("SmartDNS default must explicitly use Fake-IP blacklist mode: %#v", dns["fake-ip-filter-mode"])
+	}
+	filters, ok := dns["fake-ip-filter"].([]interface{})
+	if !ok {
+		t.Fatalf("SmartDNS default fake-ip-filter missing: %#v", dns["fake-ip-filter"])
+	}
+	for _, required := range []string{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
+		found := false
+		for _, raw := range filters {
+			if raw == required {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("SmartDNS default must exclude controller domain from Fake-IP: %q missing in %#v", required, filters)
+		}
+	}
+	tun, ok := config["tun"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("SmartDNS default TUN section missing: %#v", config["tun"])
+	}
+	hijack, ok := tun["dns-hijack"].([]interface{})
+	if !ok {
+		t.Fatalf("SmartDNS default must hijack system DNS: %#v", tun["dns-hijack"])
+	}
+	for _, required := range []string{"any:53", "tcp://any:53"} {
+		found := false
+		for _, raw := range hijack {
+			if raw == required {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("SmartDNS default DNS hijack missing %q: %#v", required, hijack)
+		}
+	}
+}
+
+func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
+	cfg := map[string]interface{}{
+		"dns": map[string]interface{}{
+			"fake-ip-filter-mode": "whitelist",
+			"fake-ip-filter": []interface{}{"*.lan"},
+			"nameserver-policy": map[string]interface{}{
+				"geosite:cn": "127.0.0.1:6054",
+			},
+		},
+		"rules": []interface{}{
+			"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+			"PROCESS-NAME,smartdns,PROXY",
+			"MATCH,REJECT",
+		},
+	}
+	changed, err := ensureV2NetDNSBootstrap(cfg)
+	if err != nil {
+		t.Fatalf("ensureV2NetDNSBootstrap: %v", err)
+	}
+	if !changed {
+		t.Fatal("expected DNS bootstrap policy and direct routes to be installed")
+	}
+	dns := cfg["dns"].(map[string]interface{})
+	policy := dns["nameserver-policy"].(map[string]interface{})
+	resolvers, ok := policy["+.v2net.cc"].([]interface{})
+	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
+		t.Fatalf("v2net.cc must use independent DoT resolvers: %#v", policy["+.v2net.cc"])
+	}
+	if policy["geosite:cn"] != "127.0.0.1:6054" {
+		t.Fatalf("existing DNS policy was not preserved: %#v", policy)
+	}
+	if dns["fake-ip-filter-mode"] != "blacklist" {
+		t.Fatalf("controller hostname must not use Fake-IP: mode=%#v", dns["fake-ip-filter-mode"])
+	}
+	fakeIPFilter, ok := dns["fake-ip-filter"].([]interface{})
+	if !ok {
+		t.Fatalf("controller Fake-IP exclusions missing: %#v", dns["fake-ip-filter"])
+	}
+	for _, required := range []string{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
+		found := false
+		for _, raw := range fakeIPFilter {
+			if raw == required { found = true; break }
+		}
+		if !found { t.Errorf("Fake-IP exclusion %q missing: %#v", required, fakeIPFilter) }
+	}
+	rules := cfg["rules"].([]interface{})
+	want := []interface{}{
+		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+		"PROCESS-NAME,smartdns,PROXY",
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+		"MATCH,REJECT",
+	}
+	if fmt.Sprint(rules) != fmt.Sprint(want) {
+		t.Fatalf("bootstrap rules must preserve SmartDNS routing priority: got %#v want %#v", rules, want)
+	}
+	if changed, err := ensureV2NetDNSBootstrap(cfg); err != nil || changed {
+		t.Fatalf("bootstrap normalization must be idempotent: changed=%v err=%v", changed, err)
+	}
+}
+
+func TestSetCentralRouteExclusionsInstallsDNSBootstrapBeforeLookup(t *testing.T) {
+	cfg := map[string]interface{}{
+		"rules": []interface{}{"MATCH,REJECT"},
+		"tun": map[string]interface{}{
+			"enable": true,
+			"route-exclude-address": []interface{}{},
+		},
+	}
+	_, _, err := setCentralRouteExclusions(cfg, "not a valid controller URL")
+	if err == nil {
+		t.Fatal("expected invalid controller URL to fail resolution")
+	}
+	dns, ok := cfg["dns"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("DNS bootstrap must be installed before controller DNS lookup: %#v", cfg["dns"])
+	}
+	policy, ok := dns["nameserver-policy"].(map[string]interface{})
+	if !ok || fmt.Sprint(policy["+.v2net.cc"]) != fmt.Sprint([]interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}) {
+		t.Fatalf("v2net.cc bootstrap policy missing after lookup failure: %#v", dns["nameserver-policy"])
+	}
+	rules := cfg["rules"].([]interface{})
+	for _, required := range []string{
+		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+	} {
+		found := false
+		for _, raw := range rules {
+			if raw == required {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("required controller bootstrap rule missing after DNS lookup failure: %s; rules=%#v", required, rules)
+		}
 	}
 }
 

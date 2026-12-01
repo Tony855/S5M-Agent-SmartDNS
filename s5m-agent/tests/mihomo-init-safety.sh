@@ -10,9 +10,10 @@ printf 'secret: test-secret\n' > "$TMP/default.yaml"
 chmod 0644 "$TMP/default.yaml"
 printf '#!/bin/sh\nexit 0\n' > "$TMP/mihomo"
 chmod 0755 "$TMP/mihomo"
-printf '#!/bin/sh\n[ "$1" = "--recover-config-transaction-before-services" ] || exit 2\nexit 0\n' > "$TMP/s5m-agent-stub"
+printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "$S5M_AGENT_CALLS"\ncase "$1" in --recover-config-transaction-before-services|--ensure-v2net-dns-bootstrap-before-services) exit 0 ;; *) exit 2 ;; esac\n' > "$TMP/s5m-agent-stub"
 chmod 0755 "$TMP/s5m-agent-stub"
 export S5M_AGENT_BINARY="$TMP/s5m-agent-stub"
+export S5M_AGENT_CALLS="$TMP/agent-calls"
 
 run_init() {
   MIHOMO_HOME="$1" \
@@ -31,7 +32,12 @@ test "$(stat -c '%a' "$DATA/config.yaml")" = 600
 test "$(stat -c '%a' "$DATA")" = 700
 grep -q '^secret: test-secret$' "$DATA/config.yaml"
 
+# The interrupted transaction is recovered before the DNS bootstrap is enforced.
+test "$(sed -n '1p' "$S5M_AGENT_CALLS")" = "--recover-config-transaction-before-services"
+test "$(sed -n '2p' "$S5M_AGENT_CALLS")" = "--ensure-v2net-dns-bootstrap-before-services"
+
 # Existing config is protected on every boot.
+: > "$S5M_AGENT_CALLS"
 chmod 0644 "$DATA/config.yaml"
 run_init "$DATA"
 test "$(stat -c '%a' "$DATA/config.yaml")" = 600

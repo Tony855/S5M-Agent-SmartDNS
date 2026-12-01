@@ -478,21 +478,155 @@ func ensureV2NetDirectRule(cfg map[string]interface{}) bool {
 	return true
 }
 
+func ensureV2NetDNSBootstrap(cfg map[string]interface{}) (bool, error) {
+	if cfg == nil {
+		return false, fmt.Errorf("Mihomo 配置为空")
+	}
+	changed := false
+	dns, ok := cfg["dns"].(map[string]interface{})
+	if !ok {
+		if _, exists := cfg["dns"]; exists {
+			return false, fmt.Errorf("Mihomo dns 配置必须是对象")
+		}
+		dns = map[string]interface{}{}
+		cfg["dns"] = dns
+		changed = true
+	}
+	policy, ok := dns["nameserver-policy"].(map[string]interface{})
+	if !ok {
+		if _, exists := dns["nameserver-policy"]; exists {
+			return false, fmt.Errorf("Mihomo dns.nameserver-policy 必须是对象")
+		}
+		policy = map[string]interface{}{}
+		dns["nameserver-policy"] = policy
+		changed = true
+	}
+	if !strings.EqualFold(strings.TrimSpace(fmt.Sprint(dns["fake-ip-filter-mode"])), "blacklist") {
+		dns["fake-ip-filter-mode"] = "blacklist"
+		changed = true
+	}
+	fakeIPFilter, ok := dns["fake-ip-filter"].([]interface{})
+	if !ok {
+		switch existing := dns["fake-ip-filter"].(type) {
+		case nil:
+			fakeIPFilter = []interface{}{}
+		case string:
+			fakeIPFilter = []interface{}{existing}
+		default:
+			return false, fmt.Errorf("Mihomo dns.fake-ip-filter 必须是字符串数组")
+		}
+	}
+	for _, pattern := range []string{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
+		found := false
+		for _, raw := range fakeIPFilter {
+			if value, ok := raw.(string); ok && strings.EqualFold(strings.TrimSpace(value), pattern) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			fakeIPFilter = append(fakeIPFilter, pattern)
+			changed = true
+		}
+	}
+	dns["fake-ip-filter"] = fakeIPFilter
+	requiredResolvers := []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}
+	currentResolvers, _ := policy["+.v2net.cc"].([]interface{})
+	if len(currentResolvers) != len(requiredResolvers) ||
+		fmt.Sprint(currentResolvers) != fmt.Sprint(requiredResolvers) {
+		policy["+.v2net.cc"] = requiredResolvers
+		changed = true
+	}
+
+	rawRules, ok := cfg["rules"].([]interface{})
+	if !ok {
+		if _, exists := cfg["rules"]; exists {
+			return false, fmt.Errorf("Mihomo rules 必须是数组")
+		}
+		rawRules = []interface{}{}
+	}
+	requiredRules := []string{
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+	}
+	next := make([]interface{}, 0, len(rawRules)+len(requiredRules))
+	smartDNSRouteEnd := -1
+	for _, raw := range rawRules {
+		value, isString := raw.(string)
+		if isString {
+			trimmed := strings.TrimSpace(value)
+			parts := strings.Split(trimmed, ",")
+			if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "IP-CIDR") {
+				cidr := strings.TrimSpace(parts[1])
+				if cidr == "223.5.5.5/32" || cidr == "223.6.6.6/32" {
+					continue
+				}
+			}
+		}
+		next = append(next, raw)
+		if isString {
+			parts := strings.Split(strings.TrimSpace(value), ",")
+			if len(parts) >= 3 &&
+				strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") &&
+				strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") {
+				smartDNSRouteEnd = len(next)
+			}
+		}
+	}
+	insertAt := smartDNSRouteEnd
+	if insertAt < 0 {
+		insertAt = len(next)
+		for i, raw := range next {
+			if value, ok := raw.(string); ok {
+				parts := strings.Split(strings.TrimSpace(value), ",")
+				if len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") {
+					insertAt = i
+					break
+				}
+			}
+		}
+	} else {
+		for i := 0; i < insertAt; i++ {
+			if value, ok := next[i].(string); ok {
+				parts := strings.Split(strings.TrimSpace(value), ",")
+				if len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") {
+					insertAt = i
+					break
+				}
+			}
+		}
+	}
+	next = append(next, make([]interface{}, len(requiredRules))...)
+	copy(next[insertAt+len(requiredRules):], next[insertAt:len(next)-len(requiredRules)])
+	for i, rule := range requiredRules {
+		next[insertAt+i] = rule
+	}
+	if len(next) != len(rawRules) || fmt.Sprint(next) != fmt.Sprint(rawRules) {
+		changed = true
+	}
+	cfg["rules"] = next
+	return changed, nil
+}
+
 func setCentralRouteExclusions(cfg map[string]interface{}, centralURL string) ([]string, bool, error) {
+	domainRuleChanged := ensureV2NetDirectRule(cfg)
+	dnsBootstrapChanged, bootstrapErr := ensureV2NetDNSBootstrap(cfg)
+	if bootstrapErr != nil {
+		return nil, domainRuleChanged, bootstrapErr
+	}
 	cidrs, err := resolvedCentralRouteCIDRs(centralURL)
 	if err != nil {
-		return nil, false, err
+		return nil, domainRuleChanged || dnsBootstrapChanged, err
 	}
-	domainRuleChanged := ensureV2NetDirectRule(cfg)
 	tun, ok := cfg["tun"].(map[string]interface{})
 	if !ok {
-		return nil, false, fmt.Errorf("Mihomo 配置缺少 tun 块")
+		return nil, domainRuleChanged || dnsBootstrapChanged, fmt.Errorf("Mihomo 配置缺少 tun 块")
 	}
 	managed := readManagedRouteCIDRs()
 	values, _ := tun["route-exclude-address"].([]interface{})
 	seen := map[string]bool{}
 	next := make([]interface{}, 0, len(values)+len(cidrs))
-	changed := domainRuleChanged
+	changed := domainRuleChanged || dnsBootstrapChanged
 	for _, value := range values {
 		text, ok := value.(string)
 		if !ok {
@@ -2985,6 +3119,41 @@ func main() {
 		if err := validateSmartDNSIngressBeforeServiceStart(); err != nil {
 			fmt.Fprintf(os.Stderr, "SmartDNS ingress service guard rejected startup: %v\\n", err)
 			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--ensure-v2net-dns-bootstrap-before-services" {
+		if err := os.MkdirAll(mihomoHome(), 0700); err != nil {
+			fmt.Fprintf(os.Stderr, "创建 Agent 数据目录失败: %v\n", err)
+			os.Exit(1)
+		}
+		path := mihomoConfigPath()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "读取 Mihomo 配置失败: %v\n", err)
+			os.Exit(1)
+		}
+		var cfg map[string]interface{}
+		if err := yaml.Unmarshal(data, &cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "解析 Mihomo 配置失败: %v\n", err)
+			os.Exit(1)
+		}
+		changed := ensureV2NetDirectRule(cfg)
+		dnsChanged, err := ensureV2NetDNSBootstrap(cfg)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "设置 v2net.cc DNS 引导失败: %v\n", err)
+			os.Exit(1)
+		}
+		if changed || dnsChanged {
+			normalized, err := yaml.Marshal(cfg)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "序列化 Mihomo 配置失败: %v\n", err)
+				os.Exit(1)
+			}
+			if err := atomicWriteFile(path, normalized, 0600); err != nil {
+				fmt.Fprintf(os.Stderr, "保存 v2net.cc DNS 引导配置失败: %v\n", err)
+				os.Exit(1)
+			}
 		}
 		return
 	}
