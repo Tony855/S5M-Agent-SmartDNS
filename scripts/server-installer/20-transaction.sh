@@ -70,6 +70,10 @@ if systemctl is-active --quiet "$UNIT" 2>/dev/null; then : > "$BACKUP/server-act
 
 # 首次配置 HTTPS 前也备份 nginx 站点文件
 if [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 0 ]]; then
+  if systemctl is-enabled --quiet nginx 2>/dev/null; then : > "$BACKUP/nginx-enabled"; else : > "$BACKUP/nginx-disabled"; fi
+  if systemctl is-active --quiet nginx 2>/dev/null; then : > "$BACKUP/nginx-active"; else : > "$BACKUP/nginx-inactive"; fi
+  if systemctl is-enabled --quiet certbot.timer 2>/dev/null; then : > "$BACKUP/certbot-timer-enabled"; else : > "$BACKUP/certbot-timer-disabled"; fi
+  if systemctl is-active --quiet certbot.timer 2>/dev/null; then : > "$BACKUP/certbot-timer-active"; else : > "$BACKUP/certbot-timer-inactive"; fi
   if [[ -e "$NGINX_SITE" || -L "$NGINX_SITE" ]]; then
     cp -a "$NGINX_SITE" "$BACKUP/nginx-s5m-server.conf"
   else
@@ -150,8 +154,22 @@ rollback_install() {
       rm -f "$NGINX_ENABLED"
     fi
     if command -v nginx >/dev/null 2>&1 && nginx -t; then
-      systemctl reload nginx 2>/dev/null || true
+      systemctl daemon-reload
+      if [[ -f "$BACKUP/nginx-enabled" ]]; then systemctl enable nginx 2>/dev/null || true; else systemctl disable nginx 2>/dev/null || true; fi
+      if [[ -f "$BACKUP/nginx-active" ]]; then
+        systemctl start nginx || echo "❌ Nginx 回滚启动失败，请检查 journalctl -u nginx" >&2
+      else
+        systemctl stop nginx 2>/dev/null || true
+      fi
+    else
+      echo "❌ Nginx 配置恢复后校验失败；未尝试启动服务，请检查 nginx -t" >&2
     fi
+  fi
+  if [[ -f "$BACKUP/certbot-timer-enabled" ]]; then systemctl enable certbot.timer 2>/dev/null || true; else systemctl disable certbot.timer 2>/dev/null || true; fi
+  if [[ -f "$BACKUP/certbot-timer-active" ]]; then
+    systemctl start certbot.timer || echo "❌ Certbot timer 回滚启动失败，请检查 systemctl status certbot.timer" >&2
+  else
+    systemctl stop certbot.timer 2>/dev/null || true
   fi
   systemctl daemon-reload
   if [[ -f "$BACKUP/mihomo-enabled" ]]; then systemctl enable mihomo 2>/dev/null || true; else systemctl disable mihomo 2>/dev/null || true; fi
