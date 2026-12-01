@@ -186,6 +186,7 @@ jobs:
           assert 'z /run/lock/s5m-server 0755 root root -' in tmpfiles
           assert 'z /run/lock/s5m-server/mihomo-update.lock 0660 root s5m-server -' in tmpfiles
           assert 'with-mihomo-update-lock.py' in installer_entry
+          assert 'with-mihomo-update-lock.py" -- bash "$0" "$@"' in installer_entry
           assert 'syscall.Flock' in handlers
           assert '"$BACKUP/mihomo.bin"' in installer
           assert '"$BACKUP/mihomo-bin-absent"' in installer
