@@ -127,6 +127,12 @@ for (const field of [
 }
 assert.equal(heartbeatBranch[0].includes('smartdnsEnabled: status.smartdns_enabled'), false,
   'runtime heartbeat must not overwrite the server desired SmartDNS state');
+for (const field of ['connections:', 'uploadSpeed:', 'downloadSpeed:']) {
+  assert.equal(heartbeatBranch[0].includes(field), false,
+    `heartbeat cached telemetry must not overwrite live ${field.replace(':', '')} values`);
+}
+assert.match(telemetryBranch[0], /\.\.\.normalizeTelemetryFields\(status, receivedAt\)/,
+  'only timestamped telemetry events may update live Agent-list metrics');
 
 assert.match(heartbeatBranch[0], /if \(receivedAt < latestKnownHeartbeat\) return;/,
   'older heartbeat events must not overwrite newer per-Agent state');
