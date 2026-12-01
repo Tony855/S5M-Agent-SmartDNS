@@ -3,6 +3,7 @@ import importlib.util
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -163,6 +164,83 @@ class MihomoInstallerLockTests(unittest.TestCase):
                 self.assertIn("INHERITED_LOCK_HELD", result.stdout)
             finally:
                 os.close(fd)
+
+
+    def test_parent_holds_lock_until_installer_child_exits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "lock")
+            marker = os.path.join(directory, "child-ready")
+            Path(path).touch()
+            parent_code = """
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("lock_helper", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+fd = mod.open_and_lock(sys.argv[2])
+cmd = [sys.executable, "-c", "import pathlib,time,sys; pathlib.Path(sys.argv[1]).write_text('ready'); time.sleep(0.5)", sys.argv[3]]
+raise SystemExit(mod.run_locked_command(cmd, [fd], env=os.environ.copy()))
+"""
+            parent = subprocess.Popen(
+                [sys.executable, "-c", parent_code, str(HELPER), path, marker],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                import time
+                deadline = time.monotonic() + 3
+                while not os.path.exists(marker) and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(os.path.exists(marker), "installer child did not start")
+                with self.assertRaises(SystemExit):
+                    MODULE.open_and_lock(path)
+            finally:
+                stdout, stderr = parent.communicate(timeout=5)
+            self.assertEqual(parent.returncode, 0, stderr or stdout)
+            next_fd = MODULE.open_and_lock(path)
+            os.close(next_fd)
+
+
+    def test_parent_forwards_termination_to_installer_process_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "lock")
+            marker = os.path.join(directory, "child-ready")
+            Path(path).touch()
+            parent_code = """
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("lock_helper", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+fd = mod.open_and_lock(sys.argv[2])
+cmd = [sys.executable, "-c", "import pathlib,time,sys; pathlib.Path(sys.argv[1]).write_text('ready'); time.sleep(30)", sys.argv[3]]
+raise SystemExit(mod.run_locked_command(cmd, [fd], env=os.environ.copy()))
+"""
+            parent = subprocess.Popen(
+                [sys.executable, "-c", parent_code, str(HELPER), path, marker],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            import time
+            deadline = time.monotonic() + 3
+            while not os.path.exists(marker) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(os.path.exists(marker), "installer child did not start")
+            parent.send_signal(__import__("signal").SIGTERM)
+            stdout, stderr = parent.communicate(timeout=5)
+            self.assertEqual(parent.returncode, 143, stderr or stdout)
+            next_fd = MODULE.open_and_lock(path)
+            os.close(next_fd)
+
+
+    def test_parent_preserves_installer_exit_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "lock")
+            Path(path).touch()
+            fd = MODULE.open_and_lock(path)
+            status = MODULE.run_locked_command(
+                [sys.executable, "-c", "raise SystemExit(37)"],
+                [fd],
+                env=os.environ.copy(),
+            )
+            self.assertEqual(status, 37)
+
 
 
 if __name__ == "__main__":
