@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -25,8 +24,6 @@ var agentSmartDNSAllowedDirectives = map[string]bool{
 
 // Keep the controller-side snapshot guard aligned with the Agent TLS identity
 // contract: SNI and certificate verification must be the same valid DNS name.
-var agentSmartDNSTLSNamePattern = regexp.MustCompile("(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\\\\.?$")
-
 var agentSmartDNSDomesticDoTUpstreams = map[string]string{
 	"223.5.5.5:853":           "dns.alidns.com",
 	"223.6.6.6:853":           "dns.alidns.com",
@@ -37,7 +34,25 @@ var agentSmartDNSDomesticDoTUpstreams = map[string]string{
 }
 
 func validAgentSmartDNSTLSName(value string) bool {
-	return len(value) <= 253 && agentSmartDNSTLSNamePattern.MatchString(value)
+	if len(value) == 0 || len(value) > 253 {
+		return false
+	}
+	name := strings.TrimSuffix(value, ".")
+	if name == "" {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			ch := label[i]
+			if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func validateAgentSmartDNSTLSOptions(options []string, lineNo int) (string, error) {
