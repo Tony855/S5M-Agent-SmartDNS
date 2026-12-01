@@ -130,10 +130,10 @@ grep -Fq 'tar -tzf "${wipe_backup_path}"' "$SCRIPT"
 grep -Fq 'docker rename "${CONTAINER_NAME}" "${backup_container}"' "$SCRIPT"
 grep -Fq 'restore_wiped_data "${wipe_backup_path}"' "$SCRIPT"
 grep -Fq 'docker rm "${backup_container}"' "$SCRIPT"
-if grep -Fq 'docker rm "${CONTAINER_NAME}"' "$SCRIPT"; then
-  echo "full-reset path must not discard the previous container before replacement acceptance" >&2
-  exit 1
-fi
+provision_line="$(grep -nF 'if ! provision_per_client_ingress "" "" "" "$backup_container"; then' "$SCRIPT" | cut -d: -f1)"
+rollback_cleanup_line="$(grep -nF 'docker rm "${backup_container}"' "$SCRIPT" | cut -d: -f1)"
+[[ -n "$provision_line" && -n "$rollback_cleanup_line" ]]
+(( provision_line < rollback_cleanup_line ))
 
 # The legacy automatic deploy entry point must preserve data by default.
 grep -Fqx 'FULL_RESET="${FULL_RESET:-false}"' "$SCRIPT"
