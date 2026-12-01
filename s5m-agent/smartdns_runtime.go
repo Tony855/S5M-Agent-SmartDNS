@@ -656,6 +656,7 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 		status["dns_ingress_reason"] = "host_ingress_attestation_reader_unavailable"
 	}
 
+	status["smartdns_image_included"] = smartDNSFeatureSupported()
 	status["smartdns_available"] = false
 	status["smartdns_control_supported"] = false
 	status["smartdns_domestic_listener"] = false
