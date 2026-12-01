@@ -1172,7 +1172,11 @@ func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([
 	}
 	startOutput, startErr := start()
 	if startErr != nil {
-		return fmt.Errorf("已恢复旧二进制，但旧服务启动失败: %s (%v)", strings.TrimSpace(string(startOutput)), startErr)
+		stopOutput, stopErr := stop()
+		if stopErr != nil {
+			return fmt.Errorf("已恢复旧二进制，但旧服务启动失败: %s (%v); 停止 Mihomo 服务也失败: %s (%v)", strings.TrimSpace(string(startOutput)), startErr, strings.TrimSpace(string(stopOutput)), stopErr)
+		}
+		return fmt.Errorf("已恢复旧二进制，但旧服务启动失败: %s (%v); 已停止 Mihomo 服务", strings.TrimSpace(string(startOutput)), startErr)
 	}
 	if verifyErr := verify(); verifyErr != nil {
 		stopOutput, stopErr := stop()
