@@ -26,6 +26,8 @@ on:
       - "scripts/s5m-deploy.sh"
       - "server/**"
       - "scripts/tests/proxy-import-parser.test.js"
+      - ".github/workflows/smartdns-dns-ingress-lab.yml"
+      - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/installer-validation.yml"
   pull_request:
     paths:
@@ -48,6 +50,8 @@ on:
       - "scripts/tests/deploy-s5m-agent-rollback.sh"
       - "server/**"
       - "scripts/tests/proxy-import-parser.test.js"
+      - ".github/workflows/smartdns-dns-ingress-lab.yml"
+      - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/installer-validation.yml"
   workflow_dispatch:
 

@@ -1,6 +1,12 @@
 name: SmartDNS DNS ingress source-IP lab
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/lab/smartdns-dns-ingress/**"
+      - "scripts/host-ingress/**"
+      - ".github/workflows/smartdns-dns-ingress-lab.yml"
   pull_request:
     paths:
       - "scripts/lab/smartdns-dns-ingress/**"

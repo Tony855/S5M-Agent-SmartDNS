@@ -1,5 +1,13 @@
 name: SmartDNS real-daemon routed client isolation
 on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/lab/smartdns-dns-ingress/**"
+      - "scripts/host-ingress/**"
+      - "docs/SMARTDNS-PER-CLIENT-DNS-INGRESS-ADR-CN.md"
+      - "s5m-agent/Dockerfile.smartdns"
+      - ".github/workflows/smartdns-real-daemon-ingress.yml"
   pull_request:
     paths:
       - "scripts/lab/smartdns-dns-ingress/**"
