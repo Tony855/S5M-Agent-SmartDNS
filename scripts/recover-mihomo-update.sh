@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-LOCK_FILE="${MIHOMO_UPDATE_LOCK_FILE:-/var/lib/s5m-server/.mihomo-update.lock}"
+LOCK_FILE="${MIHOMO_UPDATE_LOCK_FILE:-/run/lock/s5m-server/mihomo-update.lock}"
 PENDING_FILE="${MIHOMO_UPDATE_PENDING_FILE:-/var/lib/s5m-server/.mihomo-update.pending}"
 BACKUP_FILE="${MIHOMO_UPDATE_BACKUP_FILE:-/opt/mihomo/mihomo.bak}"
 BINARY_FILE="${MIHOMO_UPDATE_BINARY_FILE:-/opt/mihomo/mihomo}"
@@ -12,6 +12,10 @@ STATE_DIR="$(dirname "$PENDING_FILE")"
 
 # A live updater or installer owns this lock while it intentionally starts
 # Mihomo. Only a later, independent service start may consume the crash marker.
+if [[ -L "$LOCK_FILE" || ! -f "$LOCK_FILE" ]]; then
+  echo "Invalid Mihomo update lock file (missing, non-regular, or symlink): $LOCK_FILE" >&2
+  exit 1
+fi
 exec 9<>"$LOCK_FILE"
 if ! flock -n 9; then
   echo "Mihomo update lock is held; skipping crash recovery during an active transaction."
