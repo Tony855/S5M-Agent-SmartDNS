@@ -181,6 +181,11 @@ assert.match(telemetryTimestampState[0], /!Number\.isFinite\(receivedAt\) \|\| r
   'missing or invalid server receive timestamps must be rejected, not replaced with browser time');
 assert.match(telemetryTimestampState[0], /eventSeq <= lastEventSeq/,
   'duplicate and out-of-order telemetry events must be rejected by server sequence');
+assert.ok(
+  telemetryTimestampState[0].indexOf('telemetryLastSeq.set(code, eventSeq)') <
+    telemetryTimestampState[0].indexOf('if (renderedAt - (telemetryLastRenderAt.get(code) || 0) < 450) return'),
+  'sequence watermark must advance before render throttling so skipped newer events still fence older arrivals'
+);
 assert.match(telemetryTimestampState[0], /const renderedAt = Date\.now\(\);[\s\S]*renderedAt - \(telemetryLastRenderAt\.get\(code\) \|\| 0\) < 450/,
   '450ms rendering throttle must use local arrival time rather than server time');
 assert.match(source, /const telemetryLastSeq = new Map\(\);/,
