@@ -122,9 +122,13 @@ createApp({
       const version = String(node.smartdnsVersion || smartdnsStatus.value.version || '');
       const configHash = String(node.smartdnsConfigHash || smartdnsStatus.value.configHash || '');
       const lastError = String(node.smartdnsLastError || smartdnsStatus.value.lastError || '');
-      const base = { version, configHash, lastError, enabledLabel: node.smartdnsEnabledReported ? (node.smartdnsEnabled ? '已启用' : '已禁用') : '未确认' };
-      if (!node.online) return { ...base, label:'Agent 离线', type:'danger', detail:'无法获取当前 SmartDNS 状态；以下历史版本和哈希仅供参考，不代表当前运行状态。' };
+      const imageLabel = node.online && node.runtimeReported && node.smartdnsImageIncludedReported
+        ? (node.smartdnsImageIncluded ? '包含 SmartDNS' : '无 SmartDNS 镜像')
+        : '镜像类型未确认';
+      const base = { version, configHash, lastError, imageLabel, enabledLabel: node.smartdnsEnabledReported ? (node.smartdnsEnabled ? '已启用' : '已禁用') : '未确认' };
+      if (!node.online) return { ...base, label:'Agent 离线', type:'danger', detail:'无法获取当前 SmartDNS 状态；镜像类型和以下版本、哈希均为历史上报，不代表当前运行状态。' };
       if (!node.runtimeReported) return { ...base, label:'运行状态未上报', type:'warning', detail:'Agent 已连接，但尚未收到有效运行状态。' };
+      if (node.smartdnsImageIncludedReported && !node.smartdnsImageIncluded) return { ...base, label:'无 SmartDNS 镜像', type:'info', detail:'当前 Agent 使用不包含 SmartDNS 的镜像变体。该镜像不会启动 SmartDNS，也不支持 SmartDNS 配置下发。' };
       if (!node.smartdnsCapabilityReported) return { ...base, label:'能力状态未上报', type:'warning', detail:'当前 Agent 未提供 SmartDNS 能力字段，无法判断是否安装或支持远程管理。' };
       if (!node.smartdnsBinaryAvailable) return { ...base, label:'未安装 SmartDNS', type:'info', detail:'此 Agent 未检测到 SmartDNS 程序。' };
       if (node.smartdnsEnabledReported && !node.smartdnsEnabled) {
@@ -507,6 +511,8 @@ createApp({
                 mihomoRunning: status.mihomo_process_running === true || (status.mihomo_process_running === undefined && status.mihomo_healthy === true),
                 mihomoApiHealthy: status.mihomo_api_healthy === true || status.mihomo_healthy === true,
                 mihomoVersion: normalizeMihomoVersion(status.mihomo_version || previous.mihomoVersion),
+                smartdnsImageIncludedReported: typeof status.smartdns_image_included === 'boolean',
+                smartdnsImageIncluded: status.smartdns_image_included === true,
                 smartdnsCapabilityReported: typeof status.smartdns_available === 'boolean',
                 smartdnsBinaryAvailable: status.smartdns_available === true,
                 smartdnsAvailable: status.smartdns_available === true && status.smartdns_control_supported === true,
@@ -1402,6 +1408,8 @@ createApp({
             mihomoRunning: online && (status.mihomo_process_running === true || (status.mihomo_process_running === undefined && status.mihomo_healthy === true)),
             mihomoApiHealthy: online && (status.mihomo_api_healthy === true || status.mihomo_healthy === true),
             mihomoVersion,
+            smartdnsImageIncludedReported: typeof status.smartdns_image_included === 'boolean',
+            smartdnsImageIncluded: status.smartdns_image_included === true,
             smartdnsCapabilityReported: typeof status.smartdns_available === 'boolean',
             smartdnsBinaryAvailable: status.smartdns_available === true,
             smartdnsAvailable: status.smartdns_available === true && status.smartdns_control_supported === true,
