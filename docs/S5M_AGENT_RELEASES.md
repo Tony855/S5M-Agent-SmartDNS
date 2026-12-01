@@ -35,8 +35,8 @@ GitHub Actions 的 run artifacts 只作为临时下载副本（本工作流配�
 
 ## 镜像标签
 
-- 推送 `dev` 分支：`ghcr.io/tony855/s5m-agent:dev`
-- 推送稳定标签 `s5m-agent-v1.0.0`：`ghcr.io/tony855/s5m-agent:v1.0.0` 和 `ghcr.io/tony855/s5m-agent:latest`
+- 推送 `dev` 分支：`ghcr.io/tony855/s5m-agent-no-smartdns:dev`
+- 推送稳定标签 `s5m-agent-v1.0.0`：`ghcr.io/tony855/s5m-agent-no-smartdns:v1.0.0` 和 `ghcr.io/tony855/s5m-agent-no-smartdns:latest`
 - 每次构建还会生成不可混淆的 `sha-<commit>` 标签。
 
 ## 验证校验和
