@@ -935,12 +935,24 @@ func TestCollectSmartDNSStatusWithDependencies(t *testing.T) {
 		status := map[string]any{}
 		collectSmartDNSStatusWithDependencies(status, good)
 		assert(t, status, "smartdns_available", true)
+		assert(t, status, "smartdns_image_included", true)
 		assert(t, status, "smartdns_running", true)
 		assert(t, status, "smartdns_dns_healthy", true)
 		assert(t, status, "smartdns_domestic_listener", false)
 		assert(t, status, "smartdns_version", "SmartDNS 1.2026")
 		assert(t, status, "smartdns_config_sha256", hex.EncodeToString(configHash[:]))
 		assert(t, status, "smartdns_last_error", "")
+	})
+
+	t.Run("no SmartDNS image", func(t *testing.T) {
+		previous := agentSupportsSmartDNS
+		agentSupportsSmartDNS = "false"
+		defer func() { agentSupportsSmartDNS = previous }()
+		status := map[string]any{}
+		collectSmartDNSStatusWithDependencies(status, good)
+		assert(t, status, "smartdns_image_included", false)
+		assert(t, status, "smartdns_available", false)
+		assert(t, status, "smartdns_last_error", "当前 Agent 镜像不包含 SmartDNS，控制功能不可用")
 	})
 
 	t.Run("missing binary", func(t *testing.T) {

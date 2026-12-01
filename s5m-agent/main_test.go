@@ -1566,6 +1566,7 @@ func TestReportHeartbeatWebSocketSuccess(t *testing.T) {
 				return
 			}
 			wantSmartDNS := map[string]any{
+				"smartdns_image_included": true,
 				"smartdns_available": true,
 				"smartdns_running": true,
 				"smartdns_dns_healthy": true,
@@ -1592,6 +1593,7 @@ func TestReportHeartbeatWebSocketSuccess(t *testing.T) {
 
 	err := reportHeartbeat(Config{CentralURL: server.URL, Token: "test-token"}, map[string]any{
 		"mihomo_version": "test-version",
+		"smartdns_image_included": true,
 		"smartdns_available": true,
 		"smartdns_running": true,
 		"smartdns_dns_healthy": true,

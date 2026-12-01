@@ -114,6 +114,33 @@ createApp({
     const applyingSmartDNS = ref(false);
     const smartdnsResult = ref('');
     const smartdnsStatus = ref({ available:false, running:false, dnsHealthy:false, version:'', configHash:'', lastError:'' });
+    const selectedSmartDNSNode = computed(() => agentEntries.value.find(item => item.code === String(selectedConfigNode.value || '').trim()) || null);
+    const smartdnsRuntimeView = computed(() => {
+      const node = selectedSmartDNSNode.value;
+      if (!selectedConfigNode.value) return { label:'未选择节点', type:'info', detail:'先选择一个 Agent 节点以查看 SmartDNS 的实时状态。', version:'', configHash:'', lastError:'', enabledLabel:'未知' };
+      if (!node) return { label:'等待节点数据', type:'info', detail:'正在读取节点绑定信息与运行状态。', version:'', configHash:'', lastError:'', enabledLabel:'未知' };
+      const version = String(node.smartdnsVersion || smartdnsStatus.value.version || '');
+      const configHash = String(node.smartdnsConfigHash || smartdnsStatus.value.configHash || '');
+      const lastError = String(node.smartdnsLastError || smartdnsStatus.value.lastError || '');
+      const imageLabel = node.online && node.runtimeReported && node.smartdnsImageIncludedReported
+        ? (node.smartdnsImageIncluded ? '包含 SmartDNS' : '无 SmartDNS 镜像')
+        : '镜像类型未确认';
+      const base = { version, configHash, lastError, imageLabel, enabledLabel: node.smartdnsEnabledReported ? (node.smartdnsEnabled ? '已启用' : '已禁用') : '未确认' };
+      if (!node.online) return { ...base, label:'Agent 离线', type:'danger', detail:'无法获取当前 SmartDNS 状态；镜像类型和以下版本、哈希均为历史上报，不代表当前运行状态。' };
+      if (!node.runtimeReported) return { ...base, label:'运行状态未上报', type:'warning', detail:'Agent 已连接，但尚未收到有效运行状态。' };
+      if (node.smartdnsImageIncludedReported && !node.smartdnsImageIncluded) return { ...base, label:'无 SmartDNS 镜像', type:'info', detail:'当前 Agent 使用不包含 SmartDNS 的镜像变体。该镜像不会启动 SmartDNS，也不支持 SmartDNS 配置下发。' };
+      if (!node.smartdnsCapabilityReported) return { ...base, label:'能力状态未上报', type:'warning', detail:'当前 Agent 未提供 SmartDNS 能力字段，无法判断是否安装或支持远程管理。' };
+      if (!node.smartdnsBinaryAvailable) return { ...base, label:'未安装 SmartDNS', type:'info', detail:'此 Agent 未检测到 SmartDNS 程序。' };
+      if (node.smartdnsEnabledReported && !node.smartdnsEnabled) {
+        return { ...base, label:node.smartdnsRunning ? '已禁用 · 检测到残留进程' : '已禁用 · 进程已停止', type:node.smartdnsRunning ? 'warning' : 'info', detail:node.smartdnsRunning ? '禁用状态与进程状态不一致，请检查 Agent 服务收敛情况。' : 'SmartDNS 已按节点设置禁用。' };
+      }
+      if (!node.smartdnsEnabledReported) return { ...base, label:'启用状态未确认', type:'warning', detail:'已检测到 SmartDNS 程序，但没有可靠的启用配置状态。' };
+      if (!node.smartdnsRunning) return { ...base, label:'已启用 · 服务未运行', type:'danger', detail:'节点配置要求启用 SmartDNS，但 Agent 当前未检测到运行进程。' };
+      if (node.smartdnsDomesticReported && !node.smartdnsDomesticListener) return { ...base, label:'进程运行中 · 国内 DNS 监听缺失', type:'danger', detail:'SmartDNS 进程存在，但国内 DNS 监听未建立。' };
+      if (!node.smartdnsDNSHealthReported) return { ...base, label:'进程运行中 · DNS 状态未上报', type:'warning', detail:'进程存在，但尚无可确认的 DNS 健康检查结果。' };
+      if (!node.smartdnsDNSHealthy) return { ...base, label:'进程运行中 · DNS 健康检查失败', type:'danger', detail:'SmartDNS 进程存在，但 DNS 健康检查未通过。' };
+      return { ...base, label:'运行正常 · DNS 健康', type:'success', detail:'Agent 已确认 SmartDNS 进程运行，DNS 健康检查通过。' };
+    });
     const smartdnsRoutingStrategy = ref('fallback');
     const savingSmartDNSRouting = ref(false);
     let smartdnsLoadGeneration = 0;
@@ -484,12 +511,18 @@ createApp({
                 mihomoRunning: status.mihomo_process_running === true || (status.mihomo_process_running === undefined && status.mihomo_healthy === true),
                 mihomoApiHealthy: status.mihomo_api_healthy === true || status.mihomo_healthy === true,
                 mihomoVersion: normalizeMihomoVersion(status.mihomo_version || previous.mihomoVersion),
+                smartdnsImageIncludedReported: typeof status.smartdns_image_included === 'boolean',
+                smartdnsImageIncluded: status.smartdns_image_included === true,
+                smartdnsCapabilityReported: typeof status.smartdns_available === 'boolean',
                 smartdnsBinaryAvailable: status.smartdns_available === true,
                 smartdnsAvailable: status.smartdns_available === true && status.smartdns_control_supported === true,
+                smartdnsEnabledReported: typeof status.smartdns_enabled === 'boolean' || previous.smartdnsEnabledReported === true,
+                smartdnsEnabled: typeof status.smartdns_enabled === 'boolean' ? status.smartdns_enabled : previous.smartdnsEnabled,
                 smartdnsRunning: status.smartdns_running === true,
                 smartdnsDomesticListener: status.smartdns_domestic_listener === true,
                 smartdnsDomesticReported: typeof status.smartdns_domestic_listener === 'boolean',
                 smartdnsDNSHealthy: status.smartdns_dns_healthy === true,
+                smartdnsDNSHealthReported: typeof status.smartdns_dns_healthy === 'boolean',
                 smartdnsLastError: String(status.smartdns_last_error || ''),
                 smartdnsVersion: String(status.smartdns_version || ''),
                 smartdnsConfigHash: String(status.smartdns_config_sha256 || ''),
@@ -1375,12 +1408,17 @@ createApp({
             mihomoRunning: online && (status.mihomo_process_running === true || (status.mihomo_process_running === undefined && status.mihomo_healthy === true)),
             mihomoApiHealthy: online && (status.mihomo_api_healthy === true || status.mihomo_healthy === true),
             mihomoVersion,
+            smartdnsImageIncludedReported: typeof status.smartdns_image_included === 'boolean',
+            smartdnsImageIncluded: status.smartdns_image_included === true,
+            smartdnsCapabilityReported: typeof status.smartdns_available === 'boolean',
             smartdnsBinaryAvailable: status.smartdns_available === true,
             smartdnsAvailable: status.smartdns_available === true && status.smartdns_control_supported === true,
+            smartdnsEnabledReported: typeof item.smartdns_enabled === 'boolean' || typeof status.smartdns_enabled === 'boolean',
             smartdnsEnabled: typeof item.smartdns_enabled === 'boolean'
               ? item.smartdns_enabled
-              : (status.smartdns_enabled === true || (status.smartdns_enabled === undefined && status.smartdns_running === true)),
+              : (typeof status.smartdns_enabled === 'boolean' ? status.smartdns_enabled : false),
             smartdnsRunning: online && status.smartdns_running === true,
+            smartdnsDNSHealthReported: typeof status.smartdns_dns_healthy === 'boolean',
             smartdnsDomesticListener: online && status.smartdns_domestic_listener === true,
             smartdnsDomesticReported: online && typeof status.smartdns_domestic_listener === 'boolean',
             smartdnsDNSHealthy: online && status.smartdns_dns_healthy === true,
@@ -1937,7 +1975,7 @@ createApp({
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
       selectedConfigNode, savingConfig, publishing, updatingKernel,
       smartdnsYaml, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
-      smartdnsRoutingStrategy, savingSmartDNSRouting, saveSmartDNSRoutingStrategy,
+      smartdnsRoutingStrategy, savingSmartDNSRouting, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
       kernelUpdateDialog, kernelUpdateMachineCode, kernelUpdateVersion, kernelUpdateSHA256, queueingKernelUpdate, kernelUpdateInfo, kernelUpdateInfoLoading,
       openAgentKernelUpdate, loadAgentKernelUpdateInfo, queueAgentKernelUpdate,
       systemLogs, loadingSystemLogs, restoringBackup, loadSystemLogs, downloadBackup, restoreBackup,
