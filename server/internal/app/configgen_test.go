@@ -1871,11 +1871,11 @@ func TestBuildConfigForMachineFailsClosedForPerClientRouting(t *testing.T) {
 	}
 
 	app := &App{store: store}
-	for _, machineCode := range []string{"", "node-a"} {
-		_, err := app.BuildConfigForMachine(machineCode)
-		if err == nil || !strings.Contains(err.Error(), "尚未接入隔离 DNS 运行时") {
-			t.Errorf("BuildConfigForMachine(%q) must fail closed for per-client routing, got %v", machineCode, err)
-		}
+	controller, err := app.BuildConfigForMachine("")
+	if err != nil { t.Fatalf("controller config must ignore node-scoped policy: %v", err) }
+	if strings.Contains(controller, SmartDNSGroupName) { t.Fatal("node-scoped per-client policy leaked into controller config") }
+	if _, err := app.BuildConfigForMachine("node-a"); err == nil || !strings.Contains(err.Error(), "尚未接入隔离 DNS 运行时") {
+		t.Fatalf("node-a must fail closed for per-client routing, got %v", err)
 	}
 }
 
