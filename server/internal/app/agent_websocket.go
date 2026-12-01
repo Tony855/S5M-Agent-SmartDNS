@@ -190,7 +190,7 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 		messageType, payload, err := conn.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
-				fmt.Printf("browser_ws: read failed user=%q: %v\\n", client.username, err)
+				fmt.Printf("browser_ws: read failed user=%q: %v\n", client.username, err)
 			}
 			return
 		}
@@ -201,7 +201,7 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		if err := rejectDuplicateAgentJSONMembers(payload); err != nil {
-			fmt.Printf("browser_ws: rejected ambiguous JSON user=%q: %v\\n", client.username, err)
+			fmt.Printf("browser_ws: rejected ambiguous JSON user=%q: %v\n", client.username, err)
 			_ = conn.WriteControl(websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid JSON message"),
 				time.Now().Add(time.Second))
@@ -214,7 +214,7 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 				time.Now().Add(time.Second))
 			return
 		}
-				if err := conn.SetReadDeadline(time.Now().Add(90 * time.Second)); err != nil {
+		if err := conn.SetReadDeadline(time.Now().Add(90 * time.Second)); err != nil {
 			fmt.Printf("browser_ws: refresh deadline user=%q: %v\n", client.username, err)
 			return
 		}
