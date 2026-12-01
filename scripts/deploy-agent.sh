@@ -21,6 +21,26 @@ resolve_image_id() {
   printf '%s\n' "$image_id"
 }
 
+verify_image_provenance() {
+  local image_ref="$1" metadata source revision
+  metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image_ref")" || {
+    printf '无法读取镜像 OCI 来源信息：%s\n' "$image_ref" >&2
+    return 1
+  }
+  IFS='|' read -r source revision <<< "$metadata"
+  source="${source%/}"
+  source="${source%.git}"
+  if [[ "$source" != "https://github.com/Tony855/S5M-Agent-SmartDNS" ]]; then
+    printf '镜像来源不匹配：%s；要求 https://github.com/Tony855/S5M-Agent-SmartDNS\n' "${source:-<missing>}" >&2
+    return 1
+  fi
+  if [[ ! "$revision" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    printf '镜像缺少有效的 Git revision 标签：%s\n' "${revision:-<missing>}" >&2
+    return 1
+  fi
+  log "镜像来源已验证：$source @ $revision"
+}
+
 prepare_ingress_attestation_dir() {
   local path="/run/s5m-agent-ingress"
   [[ ! -L "$path" ]] || die "宿主机 ingress attestation 目录不能是符号链接：$path"
@@ -71,7 +91,7 @@ if [[ ! -e "$CONFIG_FILE" ]]; then
   install -d -m 0755 "$(dirname "$CONFIG_FILE")"
   cat >"$CONFIG_FILE" <<'CONFIG'
 # S5M-Agent-SmartDNS 一键部署配置
-IMAGE="ghcr.io/tony855/s5m-agent-smartdns:dev"
+IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"
 CONTAINER_NAME="s5m-agent"
 S5M_HOSTNAME=""
 BIND_IP="0.0.0.0"
@@ -101,7 +121,7 @@ chmod 600 "$CONFIG_FILE"
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
 
-IMAGE="${IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:dev}"
+IMAGE="${IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:latest}"
 CONTAINER_NAME="${CONTAINER_NAME:-s5m-agent}"
 S5M_HOSTNAME="${S5M_HOSTNAME:-$(hostname)}"
 BIND_IP="${BIND_IP:-0.0.0.0}"
