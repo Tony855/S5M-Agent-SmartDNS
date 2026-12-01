@@ -363,6 +363,7 @@ jobs:
           container="s5m-agent-smartdns-test"
           network="s5m-agent-smartdns-ipv6-test"
           data_dir="$(mktemp -d)"
+          printf 'nameserver 8.8.8.8\\nnameserver 1.1.1.1\\noptions timeout:2 attempts:1\\n' > "$data_dir/resolv.conf"
           cleanup() {
             docker rm -f "$container" >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
@@ -390,6 +391,7 @@ jobs:
             --cap-add=NET_ADMIN \
             --device=/dev/net/tun:/dev/net/tun \
             --dns=8.8.8.8 --dns=1.1.1.1 \
+            -v "$data_dir/resolv.conf:/etc/resolv.conf:ro" \
             --sysctl net.ipv6.conf.all.disable_ipv6=0 \
             --sysctl net.ipv6.conf.default.disable_ipv6=0 \
             -p 127.0.0.1::80/tcp \
@@ -654,6 +656,7 @@ jobs:
           container="s5m-agent-smartdns-arm64-test"
           network="s5m-agent-smartdns-arm64-ipv6-test"
           data_dir="$(mktemp -d)"
+          printf 'nameserver 8.8.8.8\\nnameserver 1.1.1.1\\noptions timeout:2 attempts:1\\n' > "$data_dir/resolv.conf"
           cleanup() {
             docker rm -f "$container" >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
@@ -677,6 +680,7 @@ jobs:
             --cap-add=NET_ADMIN \
             --device=/dev/net/tun:/dev/net/tun \
             --dns=8.8.8.8 --dns=1.1.1.1 \
+            -v "$data_dir/resolv.conf:/etc/resolv.conf:ro" \
             --sysctl net.ipv6.conf.all.disable_ipv6=0 \
             --sysctl net.ipv6.conf.default.disable_ipv6=0 \
             -p 127.0.0.1::80/tcp \
