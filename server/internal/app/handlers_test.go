@@ -816,6 +816,7 @@ func TestHandleGetAgentsExposesPendingAndCompletedCommandState(t *testing.T) {
 		"agent_machine_" + machineCode:        "dedicated-secret",
 		"agent_command_" + machineCode:        pending,
 		"agent_command_result_" + machineCode: previous,
+		"agent_config_requested_at_" + machineCode: "1700000123",
 	}); err != nil {
 		t.Fatalf("UpdateSettings: %v", err)
 	}
@@ -838,6 +839,9 @@ func TestHandleGetAgentsExposesPendingAndCompletedCommandState(t *testing.T) {
 	}
 	if node["token_configured"] != true {
 		t.Fatalf("token_configured = %#v, want true for an authorized Agent", node["token_configured"])
+	}
+	if node["last_config_requested_at"] != float64(1700000123) {
+		t.Fatalf("last_config_requested_at = %#v, want 1700000123", node["last_config_requested_at"])
 	}
 	pendingCommand, ok := node["pending_command"].(map[string]any)
 	if !ok || pendingCommand["id"] != "cmd-2" || pendingCommand["version"] != "v1.2.3" {

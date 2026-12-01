@@ -927,8 +927,11 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read settings: %v", err)
 	}
-	if settings["agent_lastseen_"+code] == "" {
-		t.Fatal("config request did not update Agent last-seen timestamp")
+	if settings["agent_lastseen_"+code] != "" {
+		t.Fatalf("config request must not refresh heartbeat last-seen timestamp: %q", settings["agent_lastseen_"+code])
+	}
+	if settings["agent_config_requested_at_"+code] == "" {
+		t.Fatal("config request timestamp was not persisted separately")
 	}
 }
 

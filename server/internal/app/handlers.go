@@ -215,7 +215,7 @@ func (a *App) handlePassword(w http.ResponseWriter, r *http.Request) {
 func isInternalSettingKey(key string) bool {
 	for _, prefix := range []string{
 		"agent_machine_", "agent_mihomo_secret_", "agent_secret_", "agent_command_",
-		"agent_command_result_", "smartdns_config_", "smartdns_enabled_", "agent_lastseen_", "agent_status_", "mihomo_secret_",
+		"agent_command_result_", "smartdns_config_", "smartdns_enabled_", "agent_lastseen_", "agent_config_requested_at_", "agent_status_", "mihomo_secret_",
 	} {
 		if strings.HasPrefix(key, prefix) {
 			return true
@@ -3109,15 +3109,16 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type AgentInfo struct {
-		Authorized          bool              `json:"authorized"`
-		TokenConfigured     bool              `json:"token_configured"`
-		LastSeen            int64             `json:"last_seen"`
-		ServerTime          int64             `json:"server_time"`
-		Status              map[string]any    `json:"status,omitempty"`
-		CommandResult       map[string]any    `json:"command_result,omitempty"`
-		PendingCommand      map[string]any    `json:"pending_command,omitempty"`
-		DesiredConfigSHA256 string            `json:"desired_config_sha256,omitempty"`
-		SmartDNSEnabled      *bool             `json:"smartdns_enabled,omitempty"`
+		Authorized            bool              `json:"authorized"`
+		TokenConfigured       bool              `json:"token_configured"`
+		LastSeen              int64             `json:"last_seen"`
+		LastConfigRequestedAt int64             `json:"last_config_requested_at"`
+		ServerTime            int64             `json:"server_time"`
+		Status                map[string]any    `json:"status,omitempty"`
+		CommandResult         map[string]any    `json:"command_result,omitempty"`
+		PendingCommand        map[string]any    `json:"pending_command,omitempty"`
+		DesiredConfigSHA256   string            `json:"desired_config_sha256,omitempty"`
+		SmartDNSEnabled       *bool             `json:"smartdns_enabled,omitempty"`
 	}
 	result := make(map[string]AgentInfo)
 
@@ -3157,8 +3158,12 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 		if raw := settings["agent_command_"+code]; raw != "" {
 			_ = json.Unmarshal([]byte(raw), &pendingCommand)
 		}
+		var lastConfigRequestedAt int64
+		if tsStr := settings["agent_config_requested_at_"+code]; tsStr != "" {
+			lastConfigRequestedAt, _ = strconv.ParseInt(tsStr, 10, 64)
+		}
 		info := AgentInfo{
-			Authorized: true, TokenConfigured: true, LastSeen: lastSeen, ServerTime: time.Now().Unix(), Status: status,
+			Authorized: true, TokenConfigured: true, LastSeen: lastSeen, LastConfigRequestedAt: lastConfigRequestedAt, ServerTime: time.Now().Unix(), Status: status,
 			CommandResult: commandResult, PendingCommand: pendingCommand,
 		}
 		if desired, ok := settings["smartdns_enabled_"+code]; ok {
