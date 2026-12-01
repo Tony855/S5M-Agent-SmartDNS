@@ -6,6 +6,24 @@ source = Path("scripts/server-installer/20-transaction.sh").read_text(encoding="
 rollback = source[source.index("rollback_install() {"):source.index("on_install_error() {")]
 
 assert 'local -a ROLLBACK_ERRORS=()' in rollback
+assert '_rollback_systemctl() {' in rollback
+assert 'if ! systemctl "$@"; then' in rollback
+assert '_record_rollback_error "$description"' in rollback
+for operation in (
+    '重新加载 systemd 单元（Nginx 恢复）',
+    '恢复 Nginx 开机启用状态',
+    '恢复 Nginx 运行状态',
+    '恢复 Certbot timer 开机启用状态',
+    '恢复 Certbot timer 运行状态',
+    '重新加载 systemd 单元',
+    '恢复 Mihomo 开机启用状态',
+    '恢复 S5M-Server 开机启用状态',
+    '恢复 Mihomo 运行状态',
+    '恢复旧版 S5M-Server 运行状态',
+    '删除本次创建的 s5m-server 用户',
+    '删除本次创建的 s5m-server 用户组',
+):
+    assert operation in rollback, f"missing rollback error accounting: {operation}"
 assert 'ROLLBACK_ERRORS+=("$1")' in rollback
 assert '_record_rollback_error "恢复 S5M-Server 二进制文件"' in rollback
 assert '_record_rollback_error "恢复 SQLite 数据库备份"' in rollback

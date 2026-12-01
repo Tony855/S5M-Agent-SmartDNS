@@ -134,11 +134,18 @@ rollback_install() {
     ROLLBACK_ERRORS+=("$1")
     echo "❌ 回滚步骤失败：$1" >&2
   }
+  _rollback_systemctl() {
+    local description="$1"
+    shift
+    if ! systemctl "$@"; then
+      _record_rollback_error "$description"
+    fi
+  }
   echo "❌ 安装失败：${reason}，正在恢复安装前的文件和服务配置..." >&2
   systemctl stop "$UNIT" 2>/dev/null || true
   if [[ -f "$BACKUP/S5M-Server.bin" ]]; then
     install -o root -g root -m 0755 "$BACKUP/S5M-Server.bin" "$BIN" || _record_rollback_error "恢复 S5M-Server 二进制文件"
-    setcap cap_net_bind_service=+ep "$BIN" 2>/dev/null || true
+    setcap cap_net_bind_service=+ep "$BIN" 2>/dev/null || _record_rollback_error "恢复 S5M-Server 二进制文件 capabilities"
   elif [[ -f "$BACKUP/server-bin-absent" ]]; then
     rm -f "$BIN"
   fi
@@ -225,35 +232,35 @@ rollback_install() {
       rm -f "$NGINX_ENABLED"
     fi
     if command -v nginx >/dev/null 2>&1 && nginx -t; then
-      systemctl daemon-reload
-      if [[ -f "$BACKUP/nginx-enabled" ]]; then systemctl enable nginx 2>/dev/null || true; else systemctl disable nginx 2>/dev/null || true; fi
+      _rollback_systemctl "重新加载 systemd 单元（Nginx 恢复）" daemon-reload
+      if [[ -f "$BACKUP/nginx-enabled" ]]; then _rollback_systemctl "恢复 Nginx 开机启用状态" enable nginx; else _rollback_systemctl "恢复 Nginx 开机禁用状态" disable nginx; fi
       if [[ -f "$BACKUP/nginx-active" ]]; then
-        systemctl start nginx || echo "❌ Nginx 回滚启动失败，请检查 journalctl -u nginx" >&2
+        _rollback_systemctl "恢复 Nginx 运行状态" start nginx
       else
         systemctl stop nginx 2>/dev/null || true
       fi
     else
-      echo "❌ Nginx 配置恢复后校验失败；未尝试启动服务，请检查 nginx -t" >&2
+      _record_rollback_error "Nginx 配置恢复后校验失败或 nginx 命令不可用；未尝试启动服务"
     fi
   fi
   if [[ -f "$BACKUP/https-service-state-snapshot" ]]; then
-    if [[ -f "$BACKUP/certbot-timer-enabled" ]]; then systemctl enable certbot.timer 2>/dev/null || true; else systemctl disable certbot.timer 2>/dev/null || true; fi
+    if [[ -f "$BACKUP/certbot-timer-enabled" ]]; then _rollback_systemctl "恢复 Certbot timer 开机启用状态" enable certbot.timer; else _rollback_systemctl "恢复 Certbot timer 开机禁用状态" disable certbot.timer; fi
     if [[ -f "$BACKUP/certbot-timer-active" ]]; then
-      systemctl start certbot.timer || echo "❌ Certbot timer 回滚启动失败，请检查 systemctl status certbot.timer" >&2
+      _rollback_systemctl "恢复 Certbot timer 运行状态" start certbot.timer
     else
       systemctl stop certbot.timer 2>/dev/null || true
     fi
   fi
-  systemctl daemon-reload
-  if [[ -f "$BACKUP/mihomo-enabled" ]]; then systemctl enable mihomo 2>/dev/null || true; else systemctl disable mihomo 2>/dev/null || true; fi
-  if [[ -f "$BACKUP/server-enabled" ]]; then systemctl enable "$UNIT" 2>/dev/null || true; else systemctl disable "$UNIT" 2>/dev/null || true; fi
+  _rollback_systemctl "重新加载 systemd 单元" daemon-reload
+  if [[ -f "$BACKUP/mihomo-enabled" ]]; then _rollback_systemctl "恢复 Mihomo 开机启用状态" enable mihomo; else _rollback_systemctl "恢复 Mihomo 开机禁用状态" disable mihomo; fi
+  if [[ -f "$BACKUP/server-enabled" ]]; then _rollback_systemctl "恢复 S5M-Server 开机启用状态" enable "$UNIT"; else _rollback_systemctl "恢复 S5M-Server 开机禁用状态" disable "$UNIT"; fi
   if [[ -f "$BACKUP/mihomo-active" && -f "$BACKUP/mihomo.service" ]]; then
-    systemctl restart mihomo || echo "❌ Mihomo 回滚启动失败，请检查 journalctl -u mihomo" >&2
+    _rollback_systemctl "恢复 Mihomo 运行状态" restart mihomo
   else
     systemctl stop mihomo 2>/dev/null || true
   fi
   if [[ -f "$BACKUP/server-active" && -f "$BACKUP/S5M-Server.bin" && -f "$BACKUP/s5m-server.service" ]]; then
-    systemctl start "$UNIT" || echo "❌ 旧版 S5M-Server 启动失败，请检查 journalctl -u $UNIT" >&2
+    _rollback_systemctl "恢复旧版 S5M-Server 运行状态" start "$UNIT"
   else
     systemctl stop "$UNIT" 2>/dev/null || true
   fi
@@ -261,9 +268,9 @@ rollback_install() {
   if [[ -f "$BACKUP/db-backups-dir-absent" ]]; then rmdir "$DB_DIR/backups" 2>/dev/null || true; fi
   if [[ -f "$BACKUP/db-dir-absent" ]]; then rmdir "$DB_DIR" 2>/dev/null || true; fi
   if [[ -f "$BACKUP/server-user-absent" ]] && getent passwd s5m-server >/dev/null; then
-    userdel s5m-server 2>/dev/null || echo "❌ 无法删除本次创建的 s5m-server 用户，请人工检查。" >&2
+    userdel s5m-server 2>/dev/null || _record_rollback_error "删除本次创建的 s5m-server 用户"
   fi
-  if [[ -f "$BACKUP/server-group-absent" ]] && getent group s5m-server >/dev/null; then groupdel s5m-server 2>/dev/null || true; fi
+  if [[ -f "$BACKUP/server-group-absent" ]] && getent group s5m-server >/dev/null; then groupdel s5m-server 2>/dev/null || _record_rollback_error "删除本次创建的 s5m-server 用户组"; fi
   # 提示数据库备份位置，供人工恢复
   if (( ${#ROLLBACK_ERRORS[@]} > 0 )); then
     printf '%s\n' "${ROLLBACK_ERRORS[@]}" > "$BACKUP/rollback-errors.txt"
