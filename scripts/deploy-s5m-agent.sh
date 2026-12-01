@@ -10,8 +10,8 @@ CONFIG_FILE="${CONFIG_FILE:-/root/.s5m-agent.conf}"
 
 # ================= 默认配置 =================
 CONTAINER_NAME="s5m-agent"
-IMAGE="ghcr.io/tony855/s5m-agent-smartdns:dev"
-NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:dev"
+IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"
+NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"
 DATA_DIR="/opt/s5m-agent/data"
 TZ_VAL="Asia/Shanghai"
 RESTART_POLICY="unless-stopped"
@@ -71,6 +71,27 @@ resolve_image_id() {
     return 1
   }
   printf '%s\n' "$image_id"
+}
+
+# Require both OCI provenance labels before an image can replace a running Agent.
+verify_image_provenance() {
+  local image_ref="$1" metadata source revision
+  metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image_ref")" || {
+    err "无法读取镜像 OCI 来源信息：$image_ref"
+    return 1
+  }
+  IFS='|' read -r source revision <<< "$metadata"
+  source="${source%/}"
+  source="${source%.git}"
+  if [[ "$source" != "https://github.com/Tony855/S5M-Agent-SmartDNS" ]]; then
+    err "镜像来源不匹配：${source:-<missing>}；要求 https://github.com/Tony855/S5M-Agent-SmartDNS"
+    return 1
+  fi
+  if [[ ! "$revision" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    err "镜像缺少有效的 Git revision 标签：${revision:-<missing>}"
+    return 1
+  fi
+  log "镜像来源已验证：$source @ $revision"
 }
 
 
@@ -450,7 +471,11 @@ verify_container() {
 # ---------- 拉取镜像 ----------
 do_pull() {
   log "拉取镜像 ${IMAGE}"
-  docker pull "${IMAGE}"
+  if ! docker pull "${IMAGE}"; then
+    err "镜像拉取失败，当前容器保持不变"
+    return 1
+  fi
+  verify_image_provenance "${IMAGE}" || return 1
   docker image inspect "${IMAGE}" \
     --format '  当前镜像: {{.Id}}  {{index .RepoDigests 0}}' 2>/dev/null || true
 }
@@ -465,6 +490,10 @@ do_pull_no_smartdns() {
 
   if ! docker image inspect "${NO_SMARTDNS_IMAGE}" >/dev/null 2>&1; then
     err "镜像拉取后本地检查失败"
+    return 1
+  fi
+  if ! verify_image_provenance "${NO_SMARTDNS_IMAGE}"; then
+    err "无 SmartDNS 镜像来源校验失败，当前镜像选择保持不变"
     return 1
   fi
 
@@ -551,6 +580,10 @@ do_recreate() {
   log "拉取镜像 ${IMAGE}"
   if ! docker pull "${IMAGE}"; then
     err "拉取镜像失败，现有容器保持不变"
+    return 1
+  fi
+  if ! verify_image_provenance "${IMAGE}"; then
+    err "镜像来源校验失败，现有容器和数据保持不变"
     return 1
   fi
   # Resolve and validate the candidate before stopping, renaming or removing
