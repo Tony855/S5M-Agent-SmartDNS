@@ -267,3 +267,72 @@ func TestRunMihomoVersionCommandReturnsVersionOutput(t *testing.T) {
 		t.Fatalf("parsed version = %q, want v1.19.33", got)
 	}
 }
+
+
+func TestRollbackMihomoAndStartStopsServiceWhenRestoreFails(t *testing.T) {
+	dir := t.TempDir()
+	missingBackup := filepath.Join(dir, "missing-backup")
+	binary := filepath.Join(dir, "mihomo")
+	if err := os.WriteFile(binary, []byte("unverified-new-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	startCalled := false
+	stopCalled := false
+	err := rollbackMihomoAndStart(missingBackup, binary,
+		func() ([]byte, error) {
+			startCalled = true
+			return nil, nil
+		},
+		func() ([]byte, error) {
+			stopCalled = true
+			return []byte("stopped"), nil
+		},
+	)
+	if err == nil || !strings.Contains(err.Error(), "未启动未经验证的二进制") {
+		t.Fatalf("rollback error = %v, want explicit stopped-service failure", err)
+	}
+	if startCalled {
+		t.Fatal("service start must not be attempted when old binary restore fails")
+	}
+	if !stopCalled {
+		t.Fatal("service must be stopped when old binary restore fails")
+	}
+	got, readErr := os.ReadFile(binary)
+	if readErr != nil || string(got) != "unverified-new-binary" {
+		t.Fatalf("unexpected binary after failed restore: %q, err=%v", got, readErr)
+	}
+}
+
+func TestRollbackMihomoAndStartRestoresBeforeStartingService(t *testing.T) {
+	dir := t.TempDir()
+	backup := filepath.Join(dir, "mihomo.bak")
+	binary := filepath.Join(dir, "mihomo")
+	if err := os.WriteFile(backup, []byte("known-good-old-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, []byte("unverified-new-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	startCalled := false
+	stopCalled := false
+	err := rollbackMihomoAndStart(backup, binary,
+		func() ([]byte, error) {
+			startCalled = true
+			got, readErr := os.ReadFile(binary)
+			if readErr != nil || string(got) != "known-good-old-binary" {
+				t.Fatalf("service started before old binary restored: %q, err=%v", got, readErr)
+			}
+			return nil, nil
+		},
+		func() ([]byte, error) {
+			stopCalled = true
+			return nil, nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("rollback and restart failed: %v", err)
+	}
+	if !startCalled || stopCalled {
+		t.Fatalf("startCalled=%v stopCalled=%v, want true/false", startCalled, stopCalled)
+	}
+}
