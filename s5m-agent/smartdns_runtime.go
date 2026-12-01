@@ -823,6 +823,27 @@ func smartDNSReplayIsHealthy(path string, candidate []byte, probe func() bool) (
 	return true, nil
 }
 
+func rewriteSmartDNSCandidateBindEndpoints(data []byte) string {
+	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	portsByEndpoint := make(map[string]int)
+	nextPort := 16053
+	for i, line := range lines {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) != 2 || (fields[0] != "bind" && fields[0] != "bind-tcp") {
+			continue
+		}
+		original := fields[1]
+		port, exists := portsByEndpoint[original]
+		if !exists {
+			port = nextPort
+			nextPort++
+			portsByEndpoint[original] = port
+		}
+		lines[i] = fields[0] + " 127.0.0.1:" + strconv.Itoa(port)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func writeSmartDNSConfig(data []byte) (string, error) {
 	smartDNSConfigMu.Lock()
 	defer smartDNSConfigMu.Unlock()
@@ -893,16 +914,11 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 		return "", fmt.Errorf("SmartDNS 配置文件已是目标版本，但 UDP/TCP DNS 健康检查失败")
 	}
 
-	// Validate the candidate with the actual SmartDNS parser on a temporary
-	// loopback port before replacing the live configuration.
-	candidateLines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-	for i, line := range candidateLines {
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) == 2 && (fields[0] == "bind" || fields[0] == "bind-tcp") {
-			candidateLines[i] = fields[0] + " 127.0.0.1:16053"
-		}
-	}
-	candidate := strings.Join(candidateLines, "\n")
+	// Validate the candidate with the actual SmartDNS parser on temporary
+	// loopback ports before replacing the live configuration. Distinct original
+	// bind addresses must remain distinct: collapsing dual-stack 6055 listeners
+	// onto one temporary port makes an otherwise valid config fail preflight.
+	candidate := rewriteSmartDNSCandidateBindEndpoints(data)
 	tmp, err := os.CreateTemp("/data", ".smartdns-check-*.conf")
 	if err != nil {
 		return "", fmt.Errorf("创建 SmartDNS 校验文件失败")
