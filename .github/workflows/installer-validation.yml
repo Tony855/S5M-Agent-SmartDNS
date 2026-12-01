@@ -35,6 +35,7 @@ on:
       - "scripts/tests/server-installer-db-metadata.sh"
       - "scripts/tests/server-installer-pre-snapshot-rollback.py"
       - "scripts/tests/server-installer-certbot-rollback.py"
+      - "scripts/tests/server-installer-rollback-errors.py"
       - "scripts/tests/verify-workflow-action-pins.sh"
       - "scripts/tests/deploy-s5m-agent-image-selection.sh"
       - "scripts/tests/deploy-s5m-agent-rollback.sh"
@@ -53,6 +54,7 @@ on:
       - "scripts/tests/mihomo-update-recovery.sh"
       - "scripts/server-installer/**"
       - "scripts/tests/server-installer-certbot-rollback.py"
+      - "scripts/tests/server-installer-rollback-errors.py"
       - "scripts/lib/mihomo-release.py"
       - "scripts/tests/test_mihomo_release.py"
       - "scripts/tests/test_mihomo_update_lock.py"
@@ -323,6 +325,8 @@ jobs:
         run: python3 scripts/tests/server-installer-pre-snapshot-rollback.py
       - name: Test Certbot lineage and TLS asset rollback
         run: python3 scripts/tests/server-installer-certbot-rollback.py
+      - name: Test installer rollback failure aggregation
+        run: python3 scripts/tests/server-installer-rollback-errors.py
       - name: Test Agent deployment rollback and DNS ingress fail-closed paths
         run: |
           bash scripts/tests/deploy-agent-rollback.sh

@@ -125,52 +125,57 @@ rollback_install() {
   # A failed restore command must not abort the remaining best-effort recovery.
   set +e
   local reason="${1:-unknown failure}"
+  local -a ROLLBACK_ERRORS=()
+  _record_rollback_error() {
+    ROLLBACK_ERRORS+=("$1")
+    echo "❌ 回滚步骤失败：$1" >&2
+  }
   echo "❌ 安装失败：${reason}，正在恢复安装前的文件和服务配置..." >&2
   systemctl stop "$UNIT" 2>/dev/null || true
   if [[ -f "$BACKUP/S5M-Server.bin" ]]; then
-    install -o root -g root -m 0755 "$BACKUP/S5M-Server.bin" "$BIN"
+    install -o root -g root -m 0755 "$BACKUP/S5M-Server.bin" "$BIN" || _record_rollback_error "恢复 S5M-Server 二进制文件"
     setcap cap_net_bind_service=+ep "$BIN" 2>/dev/null || true
   elif [[ -f "$BACKUP/server-bin-absent" ]]; then
     rm -f "$BIN"
   fi
   if [[ -f "$BACKUP/s5m-server.service" ]]; then
-    cp -a "$BACKUP/s5m-server.service" /etc/systemd/system/s5m-server.service
+    cp -a "$BACKUP/s5m-server.service" /etc/systemd/system/s5m-server.service || _record_rollback_error "恢复 S5M-Server systemd 单元"
   elif [[ -f "$BACKUP/server-service-absent" ]]; then
     rm -f /etc/systemd/system/s5m-server.service
   fi
   if [[ -f "$BACKUP/mihomo.service" ]]; then
-    cp -a "$BACKUP/mihomo.service" /etc/systemd/system/mihomo.service
+    cp -a "$BACKUP/mihomo.service" /etc/systemd/system/mihomo.service || _record_rollback_error "恢复 Mihomo systemd 单元"
   elif [[ -f "$BACKUP/mihomo-service-absent" ]]; then
     rm -f /etc/systemd/system/mihomo.service
   fi
   if [[ -f "$BACKUP/mihomo.bin" ]]; then
-    install -o root -g root -m 0755 "$BACKUP/mihomo.bin" "$MIHOMO_BIN"
+    install -o root -g root -m 0755 "$BACKUP/mihomo.bin" "$MIHOMO_BIN" || _record_rollback_error "恢复 Mihomo 二进制文件"
   elif [[ -f "$BACKUP/mihomo-bin-absent" ]]; then
     rm -f "$MIHOMO_BIN"
     rmdir "$MIHOMO_DIR" 2>/dev/null || true
   fi
   if [[ -f "$BACKUP/mihomo-config.md5" ]]; then cp -a "$BACKUP/mihomo-config.md5" "$MIHOMO_HASH_FILE"; elif [[ -f "$BACKUP/mihomo-hash-absent" ]]; then rm -f "$MIHOMO_HASH_FILE"; fi
   if [[ -f "$BACKUP/s5m.db" ]]; then
-    install -o s5m-server -g s5m-server -m 0600 "$BACKUP/s5m.db" "$DB_DIR/s5m.db"
+    install -o s5m-server -g s5m-server -m 0600 "$BACKUP/s5m.db" "$DB_DIR/s5m.db" || _record_rollback_error "恢复 SQLite 数据库备份"
   fi
-  if [[ -f "$BACKUP/s5m-server.env" ]]; then cp -a "$BACKUP/s5m-server.env" "$ENV_FILE"; elif [[ -f "$BACKUP/env-file-absent" ]]; then rm -f "$ENV_FILE"; fi
-  if [[ -f "$BACKUP/legacy-server.env" ]]; then install -d -m 0750 "$(dirname "$OLD_ENV_FILE")"; cp -a "$BACKUP/legacy-server.env" "$OLD_ENV_FILE"; elif [[ -f "$BACKUP/legacy-env-absent" ]]; then rm -f "$OLD_ENV_FILE"; fi
+  if [[ -f "$BACKUP/s5m-server.env" ]]; then cp -a "$BACKUP/s5m-server.env" "$ENV_FILE" || _record_rollback_error "恢复主控环境配置"; elif [[ -f "$BACKUP/env-file-absent" ]]; then rm -f "$ENV_FILE"; fi
+  if [[ -f "$BACKUP/legacy-server.env" ]]; then install -d -m 0750 "$(dirname "$OLD_ENV_FILE")"; cp -a "$BACKUP/legacy-server.env" "$OLD_ENV_FILE" || _record_rollback_error "恢复旧版环境配置"; elif [[ -f "$BACKUP/legacy-env-absent" ]]; then rm -f "$OLD_ENV_FILE"; fi
   # Remove the duplicate legacy file created by this migration attempt.
   rm -f "$OLD_ENV_FILE.unused.$STAMP"
-  if [[ -f "$BACKUP/S5M-Server-credentials.txt" ]]; then cp -a "$BACKUP/S5M-Server-credentials.txt" /root/S5M-Server-credentials.txt; elif [[ -f "$BACKUP/credentials-file-absent" ]]; then rm -f /root/S5M-Server-credentials.txt; fi
-  if [[ -f "$BACKUP/config.yaml" ]]; then cp -a "$BACKUP/config.yaml" "$DB_DIR/config.yaml"; elif [[ -f "$BACKUP/config-file-absent" ]]; then rm -f "$DB_DIR/config.yaml"; fi
+  if [[ -f "$BACKUP/S5M-Server-credentials.txt" ]]; then cp -a "$BACKUP/S5M-Server-credentials.txt" /root/S5M-Server-credentials.txt || _record_rollback_error "恢复主控凭据文件"; elif [[ -f "$BACKUP/credentials-file-absent" ]]; then rm -f /root/S5M-Server-credentials.txt; fi
+  if [[ -f "$BACKUP/config.yaml" ]]; then cp -a "$BACKUP/config.yaml" "$DB_DIR/config.yaml" || _record_rollback_error "恢复 config.yaml"; elif [[ -f "$BACKUP/config-file-absent" ]]; then rm -f "$DB_DIR/config.yaml"; fi
   # Restore directory/file owner, group, mode, and POSIX ACL metadata after file recovery.
   if [[ -s "$BACKUP/db-dir.acl" ]]; then
-    setfacl --restore="$BACKUP/db-dir.acl" || echo "❌ 数据目录元数据/ACL 恢复失败，请人工检查：$DB_DIR" >&2
+    setfacl --restore="$BACKUP/db-dir.acl" || _record_rollback_error "恢复数据目录元数据/ACL：$DB_DIR"
   fi
   # 恢复运行时锁目录/文件的原始 owner、mode 和 ACL；保留同一 inode，不删除锁文件。
   if [[ -s "$BACKUP/runtime-lock.acl" ]]; then
-    setfacl --restore="$BACKUP/runtime-lock.acl" || echo "❌ 运行时锁目录元数据恢复失败，请人工检查 /run/lock/s5m-server" >&2
+    setfacl --restore="$BACKUP/runtime-lock.acl" || _record_rollback_error "恢复运行时锁目录元数据/ACL：/run/lock/s5m-server"
   fi
   # 恢复 tmpfiles 配置文件本身；不再次执行 tmpfiles，避免覆盖刚恢复的运行时锁元数据。
   if [[ -f "$BACKUP/s5m-server.tmpfiles.conf" ]]; then
     rm -f "$TMPFILES_CONF"
-    cp -a "$BACKUP/s5m-server.tmpfiles.conf" "$TMPFILES_CONF"
+    cp -a "$BACKUP/s5m-server.tmpfiles.conf" "$TMPFILES_CONF" || _record_rollback_error "恢复 systemd-tmpfiles 配置"
   elif [[ -f "$BACKUP/tmpfiles-conf-absent" ]]; then
     rm -f "$TMPFILES_CONF"
   fi
@@ -189,20 +194,20 @@ rollback_install() {
       if [[ -e "$BACKUP/$name" || -L "$BACKUP/$name" ]]; then
         rm -rf -- "$target"
         mkdir -p "$(dirname "$target")"
-        cp -a "$BACKUP/$name" "$target"
+        cp -a "$BACKUP/$name" "$target" || _record_rollback_error "恢复 Certbot 资源：$target"
       elif [[ -f "$BACKUP/$name-absent" ]]; then
         rm -rf -- "$target"
       fi
     done
     if [[ -f "$BACKUP/nginx-s5m-server.conf" ]]; then
       rm -f "$NGINX_SITE"
-      cp -a "$BACKUP/nginx-s5m-server.conf" "$NGINX_SITE"
+      cp -a "$BACKUP/nginx-s5m-server.conf" "$NGINX_SITE" || _record_rollback_error "恢复 S5M Nginx 站点配置"
     elif [[ -f "$BACKUP/nginx-site-absent" ]]; then
       rm -f "$NGINX_SITE"
     fi
     if [[ -e "$BACKUP/nginx-s5m-server.enabled" || -L "$BACKUP/nginx-s5m-server.enabled" ]]; then
       rm -f "$NGINX_ENABLED"
-      cp -a "$BACKUP/nginx-s5m-server.enabled" "$NGINX_ENABLED"
+      cp -a "$BACKUP/nginx-s5m-server.enabled" "$NGINX_ENABLED" || _record_rollback_error "恢复 S5M Nginx 站点启用链接"
     elif [[ -f "$BACKUP/nginx-enabled-absent" ]]; then
       rm -f "$NGINX_ENABLED"
     fi
@@ -247,6 +252,13 @@ rollback_install() {
   fi
   if [[ -f "$BACKUP/server-group-absent" ]] && getent group s5m-server >/dev/null; then groupdel s5m-server 2>/dev/null || true; fi
   # 提示数据库备份位置，供人工恢复
+  if (( ${#ROLLBACK_ERRORS[@]} > 0 )); then
+    printf '%s\n' "${ROLLBACK_ERRORS[@]}" > "$BACKUP/rollback-errors.txt"
+    echo "❌ 回滚未能完整恢复，共 ${#ROLLBACK_ERRORS[@]} 个关键步骤失败；详情保存在：$BACKUP/rollback-errors.txt" >&2
+  else
+    : > "$BACKUP/rollback-complete"
+    echo "✅ 文件与关键系统资源回滚步骤均已成功执行。" >&2
+  fi
   echo "ℹ️ 安装前数据库备份保留在：$BACKUP/s5m.db（若存在），供人工恢复使用。" >&2
 }
 
