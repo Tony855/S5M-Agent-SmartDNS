@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -1081,13 +1082,44 @@ func isGzipHeader(header []byte) bool {
 	return len(header) >= 2 && header[0] == 0x1f && header[1] == 0x8b
 }
 
+const mihomoServerUpdateLockPath = "/var/lib/s5m-server/.mihomo-update.lock"
+
 var mihomoServerUpdateMu sync.Mutex
 
-func acquireMihomoServerUpdate() (func(), bool) {
+// acquireMihomoServerUpdateLock coordinates the API updater with external
+// maintenance processes (notably the installer) using a shared Linux flock.
+func acquireMihomoServerUpdateLock(path string) (func(), bool) {
+	lockFile, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, false
+	}
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = lockFile.Close()
+		return nil, false
+	}
+	return func() {
+		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+		_ = lockFile.Close()
+	}, true
+}
+
+func acquireMihomoServerUpdateWithLockPath(path string) (func(), bool) {
 	if !mihomoServerUpdateMu.TryLock() {
 		return nil, false
 	}
-	return mihomoServerUpdateMu.Unlock, true
+	unlockFile, ok := acquireMihomoServerUpdateLock(path)
+	if !ok {
+		mihomoServerUpdateMu.Unlock()
+		return nil, false
+	}
+	return func() {
+		unlockFile()
+		mihomoServerUpdateMu.Unlock()
+	}, true
+}
+
+func acquireMihomoServerUpdate() (func(), bool) {
+	return acquireMihomoServerUpdateWithLockPath(mihomoServerUpdateLockPath)
 }
 
 func copyFileAtomic(source, destination string) error {

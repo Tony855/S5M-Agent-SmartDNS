@@ -162,21 +162,41 @@ func TestDecompressMihomoAssetEnforcesOutputLimitAndChecksum(t *testing.T) {
 
 
 func TestAcquireMihomoServerUpdateSerializesRequests(t *testing.T) {
-	unlock, ok := acquireMihomoServerUpdate()
+	lockPath := filepath.Join(t.TempDir(), "mihomo-update.lock")
+	unlock, ok := acquireMihomoServerUpdateWithLockPath(lockPath)
 	if !ok || unlock == nil {
 		t.Fatal("first update request should acquire the update lock")
 	}
 	defer func() { if unlock != nil { unlock() } }()
-	if secondUnlock, secondOK := acquireMihomoServerUpdate(); secondOK || secondUnlock != nil {
+	if secondUnlock, secondOK := acquireMihomoServerUpdateWithLockPath(lockPath); secondOK || secondUnlock != nil {
 		t.Fatal("concurrent update request must be rejected while an update is active")
 	}
 	unlock()
 	unlock = nil
-	thirdUnlock, thirdOK := acquireMihomoServerUpdate()
+	thirdUnlock, thirdOK := acquireMihomoServerUpdateWithLockPath(lockPath)
 	if !thirdOK || thirdUnlock == nil {
 		t.Fatal("update lock should be available after the first request releases it")
 	}
 	defer thirdUnlock()
+}
+
+func TestAcquireMihomoServerUpdateLockCoordinatesIndependentCallers(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "mihomo-update.lock")
+	firstUnlock, ok := acquireMihomoServerUpdateLock(lockPath)
+	if !ok || firstUnlock == nil {
+		t.Fatal("first maintenance process should acquire the file lock")
+	}
+	defer func() { if firstUnlock != nil { firstUnlock() } }()
+	if secondUnlock, secondOK := acquireMihomoServerUpdateLock(lockPath); secondOK || secondUnlock != nil {
+		t.Fatal("second maintenance process must not acquire an already-held file lock")
+	}
+	firstUnlock()
+	firstUnlock = nil
+	thirdUnlock, thirdOK := acquireMihomoServerUpdateLock(lockPath)
+	if !thirdOK || thirdUnlock == nil {
+		t.Fatal("file lock should be available after release")
+	}
+	thirdUnlock()
 }
 
 

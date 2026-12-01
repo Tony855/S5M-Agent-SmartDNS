@@ -125,7 +125,7 @@ for f in web/index.html web/app.js web/vendor/vue.global.prod.js web/vendor/elem
 done
 
 # 安装系统依赖（含可选的 nginx/certbot）
-apt_packages=(ca-certificates curl git build-essential golang-go sqlite3 libcap2-bin openssl python3 gzip iproute2)
+apt_packages=(ca-certificates curl git build-essential golang-go sqlite3 libcap2-bin openssl python3 gzip iproute2 util-linux)
 if [[ -n "$S5M_DOMAIN" ]]; then apt_packages+=(nginx certbot python3-certbot-nginx); fi
 # [修复 P2-8] apt 失败时给出明确提示
 if ! apt-get update -qq; then
