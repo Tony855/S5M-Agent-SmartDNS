@@ -476,6 +476,10 @@
                 <strong>{{ smartdnsRuntimeView.version || (selectedSmartDNSNode && selectedSmartDNSNode.online && selectedSmartDNSNode.runtimeReported && selectedSmartDNSNode.smartdnsCapabilityReported ? (selectedSmartDNSNode.smartdnsBinaryAvailable ? '已安装 · 版本未上报' : '未安装') : '状态未知') }}</strong>
               </div>
               <div class="setting-item">
+                <span class="setting-label">Agent 镜像类型</span>
+                <strong>{{ smartdnsRuntimeView.imageLabel }}</strong>
+              </div>
+              <div class="setting-item">
                 <span class="setting-label">节点启用配置</span>
                 <strong>{{ smartdnsRuntimeView.enabledLabel }}</strong>
               </div>
