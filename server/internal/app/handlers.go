@@ -1535,7 +1535,15 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if output, err := exec.Command("systemctl", "stop", "mihomo").CombinedOutput(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "停止 Mihomo 服务失败，未替换二进制: "+strings.TrimSpace(string(output)))
+		msg := "停止 Mihomo 服务失败，未替换二进制: " + strings.TrimSpace(string(output))
+		// The binary has not been replaced yet, so the durable crash marker is
+		// no longer needed. Clear it to avoid blocking future updates. If the
+		// service did stop despite systemctl's error, its next start still uses
+		// the untouched known-good binary.
+		if clearErr := clearMihomoUpdateJournal(mihomoUpdateJournalPath); clearErr != nil {
+			msg += "; 清除未执行更新的恢复标记失败，请保留备份并重启 Mihomo 触发恢复: " + clearErr.Error()
+		}
+		writeErr(w, http.StatusInternalServerError, msg)
 		return
 	}
 	if err := os.Rename(candidatePath, binaryPath); err != nil {
