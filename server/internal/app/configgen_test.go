@@ -1351,52 +1351,29 @@ func TestSyncAuthorizedNodeConfigsExpandsSharedProxyAnchors(t *testing.T) {
 	}
 }
 
-func TestOpenStoreDefaultsTUNEnabled(t *testing.T) {
+func TestOpenStoreDoesNotCreateGlobalTUNSetting(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "tun-default.db"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
+	if err != nil { t.Fatalf("OpenStore: %v", err) }
 	defer store.db.Close()
-
-	got, err := store.GetSetting("tun_enable")
-	if err != nil {
-		t.Fatalf("GetSetting(tun_enable): %v", err)
-	}
-	if got != "true" {
-		t.Fatalf("tun_enable default = %q, want true", got)
+	if _, err := store.GetSetting("tun_enable"); err == nil {
+		t.Fatal("TUN must not be initialized as a controller-wide setting")
 	}
 }
 
-func TestOpenStorePreservesExplicitTUNChoiceAcrossUpgrade(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "tun-preserve.db")
-	store, err := OpenStore(path)
-	if err != nil { t.Fatalf("initial OpenStore: %v", err) }
-	if err := store.UpdateSettings(map[string]string{"tun_enable": "true"}); err != nil {
-		t.Fatalf("set explicit operator TUN choice: %v", err)
-	}
-	if err := store.db.Close(); err != nil { t.Fatalf("close initial store: %v", err) }
-
-	upgraded, err := OpenStore(path)
-	if err != nil { t.Fatalf("OpenStore after upgrade: %v", err) }
-	defer upgraded.db.Close()
-	got, err := upgraded.GetSetting("tun_enable")
-	if err != nil { t.Fatalf("GetSetting after upgrade: %v", err) }
-	if got != "true" { t.Fatalf("upgrade overwrote explicit TUN choice: got %q, want true", got) }
-}
-
-func TestBuildConfigForMachineHonorsExplicitTUNOptIn(t *testing.T) {
+func TestBuildConfigForMachineIgnoresLegacyGlobalTUNSetting(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "tun-opt-in.db"))
 	if err != nil { t.Fatalf("OpenStore: %v", err) }
 	defer store.db.Close()
-	if err := store.UpdateSettings(map[string]string{"tun_enable": "true"}); err != nil {
-		t.Fatalf("enable TUN explicitly: %v", err)
+	// A legacy global value must not override the per-node config baseline.
+	if err := store.UpdateSettings(map[string]string{"tun_enable": "false"}); err != nil {
+		t.Fatalf("seed legacy global TUN setting: %v", err)
 	}
 	got, err := (&App{store: store}).BuildConfigForMachine("node-opt-in")
 	if err != nil { t.Fatalf("BuildConfigForMachine: %v", err) }
 	var generated map[string]any
 	if err := yaml.Unmarshal([]byte(got), &generated); err != nil { t.Fatalf("decode generated config: %v", err) }
 	if tun, ok := generated["tun"].(map[string]any); !ok || tun["enable"] != true {
-		t.Fatalf("explicit TUN opt-in was not applied to generated config, got %#v:\\n%s", generated["tun"], got)
+		t.Fatalf("legacy global TUN setting must not override node configuration, got %#v:\\n%s", generated["tun"], got)
 	}
 }
 
@@ -2826,5 +2803,43 @@ func TestPruneDanglingProxyReferencesCleansNestedGroupsAndRules(t *testing.T) {
 	}
 	if gotRules[0] != "DOMAIN-SUFFIX,current.example,current-node" || gotRules[1] != "DOMAIN-SUFFIX,deleted.example,REJECT" || gotRules[2] != "DOMAIN-SUFFIX,chain.example,CUSTOM-CHAIN" || gotRules[3] != "MATCH,PROXY" {
 		t.Fatalf("rule targets were not safely pruned: %#v", gotRules)
+	}
+}
+
+func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "node-tun-dns-isolation.db"))
+	if err != nil { t.Fatalf("OpenStore: %v", err) }
+	defer store.db.Close()
+	if err := store.UpdateSettings(map[string]string{
+		"agent_machine_node-a": "token-a",
+		"agent_machine_node-b": "token-b",
+		"agent_mihomo_secret_node-a": "secret-a",
+		"agent_mihomo_secret_node-b": "secret-b",
+	}); err != nil { t.Fatalf("UpdateSettings: %v", err) }
+	configs := map[string]string{
+		"node-a": "secret: secret-a\ntun:\n  enable: false\ndns:\n  enable: true\n",
+		"node-b": "secret: secret-b\ntun:\n  enable: true\ndns:\n  enable: false\n",
+	}
+	for code, yamlText := range configs {
+		if err := store.SaveNodeConfig(code, yamlText); err != nil { t.Fatalf("SaveNodeConfig(%s): %v", code, err) }
+	}
+	app := &App{store: store}
+	if err := app.syncAuthorizedNodeConfigs(); err != nil { t.Fatalf("syncAuthorizedNodeConfigs: %v", err) }
+	for code, want := range map[string]struct{ tun, dns bool }{
+		"node-a": {tun: false, dns: true},
+		"node-b": {tun: true, dns: false},
+	} {
+		saved, err := store.GetNodeConfig(code)
+		if err != nil || saved == nil { t.Fatalf("GetNodeConfig(%s): saved=%+v err=%v", code, saved, err) }
+		var root map[string]any
+		if err := yaml.Unmarshal([]byte(saved.YAML), &root); err != nil { t.Fatalf("decode %s YAML: %v", code, err) }
+		tun, tunOK := root["tun"].(map[string]any)
+		var gotTUN any
+		if tunOK { gotTUN = tun["enable"] }
+		if !tunOK || gotTUN != want.tun { t.Errorf("%s TUN enable=%#v, want %v", code, gotTUN, want.tun) }
+		dns, dnsOK := root["dns"].(map[string]any)
+		var gotDNS any
+		if dnsOK { gotDNS = dns["enable"] }
+		if !dnsOK || gotDNS != want.dns { t.Errorf("%s DNS enable=%#v, want %v", code, gotDNS, want.dns) }
 	}
 }

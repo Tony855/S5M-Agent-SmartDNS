@@ -86,13 +86,14 @@ func TestIsInternalSettingKey(t *testing.T) {
 		"agent_lastseen_abc",
 		"agent_status_abc",
 		"mihomo_secret_controller",
+		"tun_enable",
 	}
 	for _, key := range internal {
 		if !isInternalSettingKey(key) {
 			t.Errorf("expected %q to be internal", key)
 		}
 	}
-	public := []string{"tun_enable", "subscribe_url", "sub_url", "theme"}
+	public := []string{"subscribe_url", "sub_url", "theme"}
 	for _, key := range public {
 		if isInternalSettingKey(key) {
 			t.Errorf("expected %q to remain a public setting", key)
