@@ -185,3 +185,16 @@ assert.match(telemetryTimestampState[0], /const renderedAt = Date\.now\(\);[\s\S
   '450ms rendering throttle must use local arrival time rather than server time');
 assert.match(source, /const telemetryLastReceivedAt = new Map\(\);/,
   'server timestamp ordering must have independent per-Agent state');
+const revokedBindingBranch = source.match(/if \(message\.type === 'agent\.binding\.revoked'[\s\S]*?return;/);
+assert.ok(revokedBindingBranch, 'binding revocation event handler must exist');
+assert.match(revokedBindingBranch[0], /telemetryLastRenderAt\.delete\(revokedCode\)/,
+  'revoking an Agent binding must clear its render throttle state');
+assert.match(revokedBindingBranch[0], /telemetryLastReceivedAt\.delete\(revokedCode\)/,
+  'revoking an Agent binding must clear its server timestamp watermark');
+const socketOpenBranch = source.match(/socket\.onopen = \(\) => \{[\s\S]*?loadAgentsData\(\);/);
+assert.ok(socketOpenBranch, 'WebSocket reconnect handler must exist');
+assert.match(socketOpenBranch[0], /telemetryLastReceivedAt\.clear\(\)/,
+  'a new WebSocket event-stream epoch must reset per-Agent server timestamp watermarks');
+assert.match(socketOpenBranch[0], /telemetryLastRenderAt\.clear\(\)/,
+  'a new WebSocket event-stream epoch must reset local render throttles');
+
