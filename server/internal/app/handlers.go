@@ -1083,6 +1083,7 @@ func isGzipHeader(header []byte) bool {
 }
 
 const mihomoServerUpdateLockPath = "/var/lib/s5m-server/.mihomo-update.lock"
+const mihomoUpdateJournalPath = "/var/lib/s5m-server/.mihomo-update.pending"
 
 var mihomoServerUpdateMu sync.Mutex
 
@@ -1120,6 +1121,44 @@ func acquireMihomoServerUpdateWithLockPath(path string) (func(), bool) {
 
 func acquireMihomoServerUpdate() (func(), bool) {
 	return acquireMihomoServerUpdateWithLockPath(mihomoServerUpdateLockPath)
+}
+
+func writeMihomoUpdateJournal(path, version string) error {
+	if !regexp.MustCompile("^v[0-9]+[.][0-9]+[.][0-9]+$").MatchString(version) {
+		return fmt.Errorf("invalid previous Mihomo version %q", version)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".mihomo-update-journal-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := io.WriteString(tmp, version+"\n"); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	return syncConfigDirectory(path)
+}
+
+func clearMihomoUpdateJournal(path string) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return syncConfigDirectory(path)
 }
 
 func copyFileAtomic(source, destination string) error {
@@ -1195,6 +1234,10 @@ func verifyMihomoBackupMatches(sourcePath, backupPath string) error {
 }
 
 func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([]byte, error), verify func() error) error {
+	return rollbackMihomoAndStartWithJournal(backupPath, binaryPath, "", start, stop, verify)
+}
+
+func rollbackMihomoAndStartWithJournal(backupPath, binaryPath, journalPath string, start, stop func() ([]byte, error), verify func() error) error {
 	if err := copyFileAtomic(backupPath, binaryPath); err != nil {
 		stopOutput, stopErr := stop()
 		if stopErr != nil {
@@ -1217,6 +1260,11 @@ func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([
 		}
 		return fmt.Errorf("已恢复旧二进制，但运行版本确认失败: %v; 已停止 Mihomo 服务", verifyErr)
 	}
+	if journalPath != "" {
+		if err := clearMihomoUpdateJournal(journalPath); err != nil {
+			return fmt.Errorf("旧版本已恢复并验证，但清除 Mihomo 恢复标记失败: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -1233,6 +1281,13 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		backupPath = "/opt/mihomo/mihomo.bak"
 		releaseURL = "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
 	)
+	if _, err := os.Stat(mihomoUpdateJournalPath); err == nil {
+		writeErr(w, http.StatusConflict, "检测到未完成的 Mihomo 更新恢复标记；请先重启 Mihomo 触发自动恢复，再重新更新")
+		return
+	} else if !os.IsNotExist(err) {
+		writeErr(w, http.StatusInternalServerError, "检查 Mihomo 恢复标记失败: "+err.Error())
+		return
+	}
 	info, statErr := os.Stat(binaryPath)
 	if statErr != nil {
 		writeErr(w, http.StatusInternalServerError, "读取当前 Mihomo 版本失败：检查二进制路径 "+binaryPath+"："+statErr.Error())
@@ -1412,13 +1467,19 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "Mihomo 备份完整性验证失败，未停止服务或执行更新: "+err.Error())
 		return
 	}
+	// Persist the known-good version before stopping the service. systemd's
+	// ExecStartPre recovery hook consumes this marker after an interrupted update.
+	if err := writeMihomoUpdateJournal(mihomoUpdateJournalPath, currentVersion); err != nil {
+		writeErr(w, http.StatusInternalServerError, "写入 Mihomo 崩溃恢复标记失败，未停止服务或执行更新: "+err.Error())
+		return
+	}
 	if output, err := exec.Command("systemctl", "stop", "mihomo").CombinedOutput(); err != nil {
 		writeErr(w, http.StatusInternalServerError, "停止 Mihomo 服务失败，未替换二进制: "+strings.TrimSpace(string(output)))
 		return
 	}
 	if err := os.Rename(candidatePath, binaryPath); err != nil {
 		msg := "替换 Mihomo 二进制失败: " + err.Error()
-		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+		if recoveryErr := rollbackMihomoAndStartWithJournal(backupPath, binaryPath, mihomoUpdateJournalPath,
 			func() ([]byte, error) { return exec.Command("systemctl", "start", "mihomo").CombinedOutput() },
 			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
 			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
@@ -1432,7 +1493,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := syncConfigDirectory(binaryPath); err != nil {
 		msg := "同步新 Mihomo 二进制目录项失败: " + err.Error()
-		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+		if recoveryErr := rollbackMihomoAndStartWithJournal(backupPath, binaryPath, mihomoUpdateJournalPath,
 			func() ([]byte, error) { return exec.Command("systemctl", "start", "mihomo").CombinedOutput() },
 			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
 			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
@@ -1446,7 +1507,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 	}
 	if output, err := exec.Command("systemctl", "start", "mihomo").CombinedOutput(); err != nil {
 		msg := "新 Mihomo 启动失败: " + strings.TrimSpace(string(output))
-		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+		if recoveryErr := rollbackMihomoAndStartWithJournal(backupPath, binaryPath, mihomoUpdateJournalPath,
 			func() ([]byte, error) { return exec.Command("systemctl", "start", "mihomo").CombinedOutput() },
 			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
 			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
@@ -1460,7 +1521,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := exec.Command("systemctl", "is-active", "--quiet", "mihomo").CombinedOutput(); err != nil {
 		msg := "Mihomo 服务启动后未进入 active 状态"
-		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+		if recoveryErr := rollbackMihomoAndStartWithJournal(backupPath, binaryPath, mihomoUpdateJournalPath,
 			func() ([]byte, error) { return exec.Command("systemctl", "restart", "mihomo").CombinedOutput() },
 			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
 			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
@@ -1477,7 +1538,7 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 	// the running Mihomo API actually serves. Verify the live version before ACKing.
 	if err := a.waitForMihomoAPIVersion(candidateVersion, 30*time.Second); err != nil {
 		msg := "Mihomo 更新后运行版本确认失败: " + err.Error()
-		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+		if recoveryErr := rollbackMihomoAndStartWithJournal(backupPath, binaryPath, mihomoUpdateJournalPath,
 			func() ([]byte, error) { return exec.Command("systemctl", "restart", "mihomo").CombinedOutput() },
 			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
 			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
@@ -1490,6 +1551,20 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := clearMihomoUpdateJournal(mihomoUpdateJournalPath); err != nil {
+		msg := "新 Mihomo 已运行并验证，但清除恢复标记失败: " + err.Error()
+		if recoveryErr := rollbackMihomoAndStartWithJournal(backupPath, binaryPath, mihomoUpdateJournalPath,
+			func() ([]byte, error) { return exec.Command("systemctl", "restart", "mihomo").CombinedOutput() },
+			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
+		); recoveryErr != nil {
+			msg += "; " + recoveryErr.Error()
+		} else {
+			msg += "; 已恢复并验证旧版本"
+		}
+		writeErr(w, http.StatusInternalServerError, msg)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"message": "已更新并确认运行版本为 " + candidateVersion, "status": "updated", "version": candidateVersion})
 }
 

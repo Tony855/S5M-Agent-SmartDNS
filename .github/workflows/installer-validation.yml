@@ -8,6 +8,8 @@ on:
       - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
+      - "scripts/recover-mihomo-update.sh"
+      - "scripts/tests/mihomo-update-recovery.sh"
       - "scripts/server-installer/**"
       - "scripts/lib/mihomo-release.py"
       - "scripts/tests/test_mihomo_release.py"
@@ -43,6 +45,8 @@ on:
       - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
+      - "scripts/recover-mihomo-update.sh"
+      - "scripts/tests/mihomo-update-recovery.sh"
       - "scripts/server-installer/**"
       - "scripts/lib/mihomo-release.py"
       - "scripts/tests/test_mihomo_release.py"
@@ -86,11 +90,12 @@ jobs:
 
       - name: Check Bash syntax
         run: |
+          bash -n scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
           bash -n scripts/install.sh
           for script in scripts/install-server.sh scripts/server-installer/*.sh; do bash -n "$script"; done
           bash -n scripts/deploy-agent.sh
           bash -n scripts/deploy-s5m-agent.sh
-          bash -n scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh
+          bash -n scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
           bash -n scripts/s5m-deploy.sh
           bash -n scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/tests/compose-image-overrides.sh
           bash -n scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/verify-workflow-action-pins.sh scripts/tests/agent-upgrade-doc-safety.sh
@@ -137,14 +142,23 @@ jobs:
           assert "docker compose" not in installer.lower()
           assert "docker-compose" not in installer.lower()
 
+          handlers = Path("server/internal/app/handlers.go").read_text(encoding="utf-8")
           # Upgrade rollback must include every mutable runtime dependency.
           assert 'MIHOMO_EXISTED_BEFORE_INSTALL=0' in installer
+          runtime = Path("scripts/server-installer/30-runtime.sh").read_text(encoding="utf-8")
+          assert 'scripts/recover-mihomo-update.sh' in runtime
+          assert 'ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh' in runtime
+          assert 'mihomoUpdateJournalPath = "/var/lib/s5m-server/.mihomo-update.pending"' in handlers
+          assert 'writeMihomoUpdateJournal(mihomoUpdateJournalPath, currentVersion)' in handlers
+          assert 'ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh' in runtime
+          assert '检测到未完成的 Mihomo 更新恢复标记' in handlers
           # Installer and the running API updater must share one cross-process lock.
           transaction = Path("scripts/server-installer/20-transaction.sh").read_text(encoding="utf-8")
           handlers = Path("server/internal/app/handlers.go").read_text(encoding="utf-8")
           assert 'MIHOMO_UPDATE_LOCK="$DB_DIR/.mihomo-update.lock"' in transaction
           assert 'exec 9<>"$MIHOMO_UPDATE_LOCK"' in transaction
           assert 'flock -n 9' in transaction
+          assert 'mihomo-update.pending' in transaction
           assert 'mihomoServerUpdateLockPath = "/var/lib/s5m-server/.mihomo-update.lock"' in handlers
           assert 'syscall.Flock' in handlers
           assert '"$BACKUP/mihomo.bin"' in installer
@@ -216,6 +230,9 @@ jobs:
 
           PY
 
+      - name: Test interrupted Mihomo update recovery
+        run: bash scripts/tests/mihomo-update-recovery.sh
+
       - name: Verify Agent deployment immutable image pinning
         run: bash scripts/tests/deploy-agent-image-pin.sh
 
@@ -237,7 +254,7 @@ jobs:
           sudo apt-get install -y shellcheck
 
       - name: Run ShellCheck errors
-        run: shellcheck --severity=error scripts/install.sh scripts/install-server.sh scripts/server-installer/*.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh
+        run: shellcheck --severity=error scripts/install.sh scripts/install-server.sh scripts/server-installer/*.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
 
       - name: Verify immutable GitHub Action references
         run: bash scripts/tests/verify-workflow-action-pins.sh

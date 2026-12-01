@@ -121,6 +121,9 @@ fi
 chown s5m-server:s5m-server "$DB_DIR/config.yaml"
 chmod 0600 "$DB_DIR/config.yaml"
 
+# 安装崩溃恢复钩子：更新进程异常退出后，在 Mihomo 启动前恢复并验证上一个已知版本。
+install -o root -g root -m 0755 "$ROOT/scripts/recover-mihomo-update.sh" /opt/S5M-Server/recover-mihomo-update.sh
+
 # 写入 mihomo.service
 cat > /etc/systemd/system/mihomo.service <<MIHOMO_SERVICE_EOF
 [Unit]
@@ -134,6 +137,7 @@ ConditionPathExists=$DB_DIR/config.yaml
 Type=simple
 User=root
 Group=root
+ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh
 ExecStart=$MIHOMO_BIN -d $DB_DIR -f $DB_DIR/config.yaml
 Restart=on-failure
 RestartSec=3
