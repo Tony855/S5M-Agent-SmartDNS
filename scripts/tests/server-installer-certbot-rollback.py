@@ -17,10 +17,13 @@ assert "--nginx" not in https
 assert '--deploy-hook "systemctl reload nginx"' in https
 assert "ACME_WEBROOT=\"/var/www/s5m-server-acme\"" in transaction
 assert 'if [[ -d "$ACME_WEBROOT" ]]; then : > "$BACKUP/acme-webroot-present"; else : > "$BACKUP/acme-webroot-absent"; fi' in snapshot
-assert 'if [[ -f "$BACKUP/acme-webroot-absent" ]]; then' in rollback
+for marker in ("acme-webroot-absent", "acme-well-known-absent", "acme-challenge-absent"):
+    assert f'if [[ -f "$BACKUP/{marker}" ]]; then' in rollback
 assert 'rmdir "$ACME_WEBROOT/.well-known/acme-challenge"' in rollback
 assert 'rmdir "$ACME_WEBROOT/.well-known"' in rollback
 assert 'rmdir "$ACME_WEBROOT"' in rollback
+assert 'acme-well-known-present' in snapshot
+assert 'acme-challenge-present' in snapshot
 
 # Keep domain-scoped Certbot lineage protection; preserve account data and
 # never clean the global Let's Encrypt tree or unrelated domains.
