@@ -56,10 +56,15 @@ if [[ -e "${CONFIG_FILE}" || -L "${CONFIG_FILE}" ]]; then
     printf '[x] 无法检查配置文件权限：%s\n' "${CONFIG_FILE}" >&2
     exit 1
   }
-  if [[ "${config_uid}" != "0" ]] || (( (8#${config_mode}) & 077 )); then
-    printf '[x] 配置文件必须由 root 拥有且权限不得向组或其他用户开放（建议 0600）：%s\n' "${CONFIG_FILE}" >&2
+  if [[ "${config_uid}" != "0" ]] || (( (8#${config_mode}) & 022 )); then
+    printf '[x] 配置文件必须由 root 拥有且不得允许组或其他用户写入：%s\n' "${CONFIG_FILE}" >&2
     exit 1
   fi
+  # Keep legacy root-owned readable configs compatible, then tighten before sourcing.
+  chmod 0600 -- "${CONFIG_FILE}" || {
+    printf '[x] 无法将配置文件权限收紧为 0600：%s\n' "${CONFIG_FILE}" >&2
+    exit 1
+  }
   # shellcheck disable=SC1090
   source "${CONFIG_FILE}"
 fi
