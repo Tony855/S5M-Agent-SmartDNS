@@ -31,6 +31,10 @@ chmod 0755 /usr/local/sbin/s5m-agent-deploy
 | `EXTRA_ENV_FILE` | 空 | 可选 Docker env-file 路径 |
 | `PULL_IMAGE` | `1` | 是否先拉取镜像；设为 `0` 使用本地镜像 |
 
+## Docker Compose 管理页面绑定
+
+`s5m-agent/docker-compose.yml` 与 `s5m-agent/smartdns/docker-compose.example.yml` 的管理页面默认只绑定宿主机回环地址：`127.0.0.1:80`。如需由其他主机上的反向代理访问，应在 Compose 环境中显式设置可信的 `WEB_BIND_IP`，并可通过 `WEB_PORT` 修改宿主机端口；不要将管理页面直接绑定到公网地址。远程维护建议使用 SSH 本地端口转发或受认证的反向代理。
+
 ## 自定义环境变量
 
 将镜像代码已经实现并识别的环境变量写入独立文件，例如：
