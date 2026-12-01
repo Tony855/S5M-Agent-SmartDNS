@@ -303,6 +303,26 @@ func (s *Store) QueueAgentSmartDNSReadCommand(machineCode, commandJSON string) e
 	return s.queueAuthorizedAgentCommand(machineCode, commandJSON)
 }
 
+// InvalidateRestoredSecurityState prevents an older database backup from
+// reviving pre-restore browser sessions or replaying commands that were pending
+// when that backup was taken. It is safe to call only on the isolated candidate
+// database before that database replaces the live store.
+func (s *Store) InvalidateRestoredSecurityState() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`UPDATE users SET auth_version=auth_version+1`); err != nil {
+		return fmt.Errorf("撤销恢复数据库中的旧登录凭证失败: %w", err)
+	}
+	if _, err := tx.Exec(`DELETE FROM settings WHERE substr(key,1,14)='agent_command_'`); err != nil {
+		return fmt.Errorf("清理恢复数据库中的待执行 Agent 命令失败: %w", err)
+	}
+	return tx.Commit()
+}
+
 func (s *Store) UpdateSettings(updates map[string]string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
