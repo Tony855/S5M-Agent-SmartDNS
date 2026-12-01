@@ -947,7 +947,7 @@ show_menu() {
   echo "  17) 修改重启策略"
   echo "  18) 切换 TUN 映射（--device /dev/net/tun + NET_ADMIN/NET_RAW）"
   echo "  19) 切换 Per-client routed DNS ingress（默认关闭）"
-  echo "  20) 拉取并选择无 SmartDNS 镜像（ghcr.io/tony855/s5m-agent-no-smartdns:dev）"
+  echo "  20) 拉取并选择无 SmartDNS 镜像（ghcr.io/tony855/s5m-agent-no-smartdns:latest）"
   echo "  21) 保存配置到文件（${CONFIG_FILE}）"
   echo "  ── 高风险操作 ──"
   echo "  22) 完整重建（删除容器、镜像和数据后重新部署；需要二次确认）"
