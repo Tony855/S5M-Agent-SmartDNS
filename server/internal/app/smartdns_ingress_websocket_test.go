@@ -56,7 +56,7 @@ func TestAgentWebSocketRejectsPerClientConfigWithoutFreshIngressAttestation(t *t
 func TestQueueAgentSmartDNSConfigAlsoRequiresIngressReadinessForPerClientMode(t *testing.T) {
 	app, code, _ := websocketTestApp(t)
 	if err := app.store.UpdateSettings(map[string]string{
-		"smartdns_routing_config": `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.0/24","proxy_name":"proxy-a"}]}`,
+		"smartdns_routing_config_" + code: `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.0/24","proxy_name":"proxy-a"}]}`,
 	}); err != nil {
 		t.Fatalf("set per-client routing mode: %v", err)
 	}
