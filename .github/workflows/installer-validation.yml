@@ -140,6 +140,7 @@ jobs:
           assert "docker compose" not in installer.lower()
           assert "docker-compose" not in installer.lower()
 
+          handlers = Path("server/internal/app/handlers.go").read_text(encoding="utf-8")
           # Upgrade rollback must include every mutable runtime dependency.
           assert 'MIHOMO_EXISTED_BEFORE_INSTALL=0' in installer
           runtime = Path("scripts/server-installer/30-runtime.sh").read_text(encoding="utf-8")
