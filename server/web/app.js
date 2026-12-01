@@ -346,7 +346,7 @@ createApp({
         agentEntries.value = agentEntries.value.map(item => {
           const age = now - (Number(item.last_seen) || 0);
           if (item.online && (age < 0 || age >= 90)) {
-            return { ...item, online: false, mihomoRunning: false, mihomoApiHealthy: false, runtimeMessage: '运行状态已记录，但心跳已超时；当前 Mihomo 状态未知' };
+            return { ...item, online: false, mihomoRunning: false, mihomoApiHealthy: false, smartdnsRunning: false, smartdnsDNSHealthy: false, smartdnsDomesticListener: false, smartdnsDomesticReported: false, runtimeMessage: '运行状态已记录，但心跳已超时；当前 Mihomo 和 SmartDNS 状态未知' };
           }
           return item;
         });
