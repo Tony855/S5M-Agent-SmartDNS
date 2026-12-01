@@ -4,12 +4,13 @@ set -euo pipefail
 SCRIPT="$(cd "$(dirname "$0")/.." && pwd)/recover-mihomo-update.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-LOCK="$TMP/state/.mihomo-update.lock"
+LOCK="$TMP/run/lock/s5m-server/mihomo-update.lock"
 PENDING="$TMP/state/.mihomo-update.pending"
 BACKUP="$TMP/mihomo.bak"
 BINARY="$TMP/mihomo"
-mkdir -p "$TMP/state" "$TMP/bin"
-: > "$LOCK"
+mkdir -p "$TMP/state" "$(dirname "$LOCK")" "$TMP/bin"
+ : > "$LOCK"
+chmod 0660 "$LOCK"
 
 write_version() {
   local path="$1" version="$2"
