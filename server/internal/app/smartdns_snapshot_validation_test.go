@@ -35,7 +35,7 @@ func TestValidateAgentSmartDNSConfigSnapshotNormalizesCRLFButRejectsBareCR(t *te
 	if err := validateAgentSmartDNSConfigSnapshot(strings.ReplaceAll(valid, "\n", "\r\n")); err != nil {
 		t.Fatalf("CRLF managed snapshot rejected: %v", err)
 	}
-	bareCR := strings.Replace(valid, "cache-file /data/smartdns.cache", "cache-file /data/smartdns.cache\r", 1)
+	bareCR := strings.Replace(valid, "cache-file /data/smartdns.cache", "cache-\rfile /data/smartdns.cache", 1)
 	if err := validateAgentSmartDNSConfigSnapshot(bareCR); err == nil {
 		t.Fatal("bare CR control character was accepted")
 	}
