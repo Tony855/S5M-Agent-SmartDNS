@@ -1915,7 +1915,7 @@ createApp({
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || '读取节点 SmartDNS 出口策略失败');
         if (generation !== smartdnsRoutingLoadGeneration || String(selectedConfigNode.value || '').trim() !== code) return;
-        if (!String(data.config || '').trim()) smartdnsRoutingStrategy.value = 'legacy';
+        if (!String(data.config || '').trim()) smartdnsRoutingStrategy.value = data.strategy === 'legacy' ? 'legacy' : 'fallback';
         else {
           const routing = JSON.parse(data.config);
           smartdnsRoutingStrategy.value = ['url-test', 'select', 'fallback'].includes(routing.strategy) ? routing.strategy : 'fallback';
