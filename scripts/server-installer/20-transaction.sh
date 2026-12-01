@@ -3,16 +3,19 @@
 if ! getent passwd s5m-server >/dev/null; then useradd --system --home-dir "$DB_DIR" --shell /usr/sbin/nologin s5m-server; fi
 mkdir -p "$DB_DIR/backups"
 
-# 与后台 Mihomo 更新 API 使用同一把跨进程锁，避免安装快照/回滚覆盖更新中的内核。
-MIHOMO_UPDATE_LOCK="$DB_DIR/.mihomo-update.lock"
-if [[ ! -e "$MIHOMO_UPDATE_LOCK" ]]; then
-  install -o s5m-server -g s5m-server -m 0600 /dev/null "$MIHOMO_UPDATE_LOCK"
+# Use the root-controlled runtime lock directory. The installer entrypoint
+# already holds the new lock and, during migration, the legacy lock as well.
+MIHOMO_UPDATE_LOCK="/run/lock/s5m-server/mihomo-update.lock"
+install -o root -g root -m 0644 "$ROOT/scripts/server-installer/s5m-server-tmpfiles.conf" /etc/tmpfiles.d/s5m-server.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/s5m-server.conf
+if [[ -L "$MIHOMO_UPDATE_LOCK" || ! -f "$MIHOMO_UPDATE_LOCK" ]]; then
+  echo "❌ Mihomo 更新锁文件缺失、不是普通文件或为符号链接，拒绝继续。" >&2
+  exit 1
 fi
-chown s5m-server:s5m-server "$MIHOMO_UPDATE_LOCK"
-chmod 0600 "$MIHOMO_UPDATE_LOCK"
-exec 9<>"$MIHOMO_UPDATE_LOCK"
-if ! flock -n 9; then
-  echo "❌ Mihomo 正在后台更新，安装器拒绝继续，避免内核备份或回滚互相覆盖。" >&2
+chown root:s5m-server "$MIHOMO_UPDATE_LOCK"
+chmod 0660 "$MIHOMO_UPDATE_LOCK"
+if [[ "$(stat -c '%U:%G:%a' "$MIHOMO_UPDATE_LOCK")" != "root:s5m-server:660" ]]; then
+  echo "❌ Mihomo 更新锁所有者或权限不符合 root:s5m-server 0660。" >&2
   exit 1
 fi
 if [[ -e "$DB_DIR/.mihomo-update.pending" ]]; then
