@@ -7,7 +7,7 @@ PHASE_DIR="$ROOT/scripts/server-installer"
 # Acquire both the legacy lock (when present) and the new root-owned lock
 # with O_NOFOLLOW before any installer phase can modify runtime state.
 if [[ "${S5M_INSTALL_LOCKS_HELD:-0}" != "1" ]]; then
-  exec python3 "$PHASE_DIR/with-mihomo-update-lock.py" -- "$0" "$@"
+  exec python3 "$PHASE_DIR/with-mihomo-update-lock.py" -- bash "$0" "$@"
 fi
 
 # The installer is an ordered set of sourceable phases. All phases execute in
