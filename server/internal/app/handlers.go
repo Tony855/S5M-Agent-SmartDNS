@@ -1281,6 +1281,13 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		backupPath = "/opt/mihomo/mihomo.bak"
 		releaseURL = "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
 	)
+	if _, err := os.Stat(mihomoUpdateJournalPath); err == nil {
+		writeErr(w, http.StatusConflict, "检测到未完成的 Mihomo 更新恢复标记；请先重启 Mihomo 触发自动恢复，再重新更新")
+		return
+	} else if !os.IsNotExist(err) {
+		writeErr(w, http.StatusInternalServerError, "检查 Mihomo 恢复标记失败: "+err.Error())
+		return
+	}
 	info, statErr := os.Stat(binaryPath)
 	if statErr != nil {
 		writeErr(w, http.StatusInternalServerError, "读取当前 Mihomo 版本失败：检查二进制路径 "+binaryPath+"："+statErr.Error())
