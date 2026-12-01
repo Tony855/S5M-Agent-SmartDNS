@@ -119,9 +119,6 @@ rollback_install() {
   if [[ -f "$BACKUP/mihomo-config.md5" ]]; then cp -a "$BACKUP/mihomo-config.md5" "$MIHOMO_HASH_FILE"; elif [[ -f "$BACKUP/mihomo-hash-absent" ]]; then rm -f "$MIHOMO_HASH_FILE"; fi
   if [[ -f "$BACKUP/s5m.db" ]]; then
     install -o s5m-server -g s5m-server -m 0600 "$BACKUP/s5m.db" "$DB_DIR/s5m.db"
-    rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
-  elif [[ -f "$BACKUP/database-absent" ]]; then
-    rm -f "$DB_DIR/s5m.db" "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
   fi
   if [[ -f "$BACKUP/s5m-server.env" ]]; then cp -a "$BACKUP/s5m-server.env" "$ENV_FILE"; elif [[ -f "$BACKUP/env-file-absent" ]]; then rm -f "$ENV_FILE"; fi
   if [[ -f "$BACKUP/legacy-server.env" ]]; then install -d -m 0750 "$(dirname "$OLD_ENV_FILE")"; cp -a "$BACKUP/legacy-server.env" "$OLD_ENV_FILE"; elif [[ -f "$BACKUP/legacy-env-absent" ]]; then rm -f "$OLD_ENV_FILE"; fi
@@ -132,6 +129,12 @@ rollback_install() {
   # Restore directory/file owner, group, mode, and POSIX ACL metadata after file recovery.
   if [[ -s "$BACKUP/db-dir.acl" ]]; then
     setfacl --restore="$BACKUP/db-dir.acl" || echo "❌ 数据目录元数据/ACL 恢复失败，请人工检查：$DB_DIR" >&2
+  fi
+  # Remove SQLite sidecars only after ACL restoration; they may be listed in the metadata snapshot.
+  if [[ -f "$BACKUP/database-absent" ]]; then
+    rm -f "$DB_DIR/s5m.db" "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
+  else
+    rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
   fi
   if [[ -n "$S5M_DOMAIN" ]]; then
     if [[ -f "$BACKUP/nginx-s5m-server.conf" ]]; then
