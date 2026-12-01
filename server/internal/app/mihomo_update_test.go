@@ -429,3 +429,38 @@ func TestVerifyMihomoBackupMatchesRejectsMissingOrEmptyFiles(t *testing.T) {
 		t.Fatal("empty backup was accepted")
 	}
 }
+
+
+func TestRollbackMihomoAndStartStopsServiceWhenRestoredServiceStartFails(t *testing.T) {
+	dir := t.TempDir()
+	backup := filepath.Join(dir, "mihomo.bak")
+	binary := filepath.Join(dir, "mihomo")
+	if err := os.WriteFile(backup, []byte("known-good-old-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, []byte("unverified-new-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	startCalled, stopCalled, verifyCalled := false, false, false
+	err := rollbackMihomoAndStart(backup, binary,
+		func() ([]byte, error) {
+			startCalled = true
+			return []byte("start failed"), fmt.Errorf("systemd start failed")
+		},
+		func() ([]byte, error) {
+			stopCalled = true
+			return []byte("stopped"), nil
+		},
+		func() error { verifyCalled = true; return nil },
+	)
+	if err == nil || !strings.Contains(err.Error(), "已停止 Mihomo 服务") {
+		t.Fatalf("rollback error = %v, want explicit stopped-service failure", err)
+	}
+	if !startCalled || !stopCalled || verifyCalled {
+		t.Fatalf("start=%v stop=%v verify=%v, want true/true/false", startCalled, stopCalled, verifyCalled)
+	}
+	got, readErr := os.ReadFile(binary)
+	if readErr != nil || string(got) != "known-good-old-binary" {
+		t.Fatalf("restored binary = %q, err=%v", got, readErr)
+	}
+}
