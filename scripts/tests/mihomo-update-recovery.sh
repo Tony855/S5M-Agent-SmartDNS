@@ -96,4 +96,19 @@ if run_recovery; then
 fi
 [[ -s "$PENDING" ]]
 
+# Recovery must reject a symlinked lock file rather than following it.
+write_version "$BACKUP" v1.2.3
+write_version "$BINARY" v2.0.0
+write_marker v1.2.3
+mv "$LOCK" "$TMP/real-lock"
+ln -s "$TMP/real-lock" "$LOCK"
+if run_recovery; then
+  echo "recovery unexpectedly followed a symlinked lock file" >&2
+  exit 1
+fi
+rm -f "$LOCK"
+mv "$TMP/real-lock" "$LOCK"
+[[ "$( "$BINARY" -v | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+' )" == "v2.0.0" ]]
+[[ -s "$PENDING" ]]
+
 echo "Mihomo interrupted-update recovery tests passed."
