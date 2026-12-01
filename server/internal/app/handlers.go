@@ -3086,6 +3086,7 @@ func (a *App) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	var revokedSession *agentWSConnection
 	if session := a.agentWSConnections[code]; session != nil {
 		delete(a.agentWSConnections, code)
+		delete(a.agentTelemetrySeq, code)
 		revokedSession = session
 	}
 	a.agentWSMu.Unlock()
