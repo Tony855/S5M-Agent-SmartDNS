@@ -83,9 +83,9 @@ func TestBuildConfigForMachineExplicitEmptySmartDNSRoutingPreservesLegacy(t *tes
 }
 
 
-func TestBuildConfigForMachineGlobalSmartDNSRoutingIsAgentOnly(t *testing.T) {
+func TestBuildConfigForMachineNodeSmartDNSRoutingIsAgentOnly(t *testing.T) {
 	app := newSmartDNSRoutingTestApp(t, map[string]string{
-		"smartdns_routing_config": `{"mode":"shared","strategy":"url-test"}`,
+		"smartdns_routing_config_node-a": `{"mode":"shared","strategy":"url-test"}`,
 	})
 	if err := app.store.CreateProxy(&Proxy{
 		Name: "global-out", Mode: "rule", Type: "socks5",
