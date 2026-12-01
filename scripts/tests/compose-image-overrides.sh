@@ -2,14 +2,14 @@
 set -euo pipefail
 
 assert_image_override() {
-  local file="$1" variable="$2" default_image="$3"
+  local file="$1" variable="$2" default_image="$3" expected count
   [[ -f "$file" ]] || { echo "missing Compose file: $file" >&2; exit 1; }
-  grep -Fq "image: ${${variable}:-${default_image}}" "$file" || {
-    echo "$file must use ${variable} with the documented default" >&2
+  printf -v expected 'image: ${%s:-%s}' "$variable" "$default_image"
+  grep -Fqx "    $expected" "$file" || {
+    echo "$file must use $expected" >&2
     exit 1
   }
-  local count
-  count="$(grep -Fc "image: ${${variable}:-${default_image}}" "$file")"
+  count="$(grep -Fc "    $expected" "$file")"
   [[ "$count" == 1 ]] || { echo "$file has unexpected image override count: $count" >&2; exit 1; }
 }
 
