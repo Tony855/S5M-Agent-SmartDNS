@@ -151,6 +151,7 @@ jobs:
           assert 'mihomoUpdateJournalPath = "/var/lib/s5m-server/.mihomo-update.pending"' in handlers
           assert 'writeMihomoUpdateJournal(mihomoUpdateJournalPath, currentVersion, backupPath)' in handlers
           assert 'mihomoBackupSHA256(backupPath)' in handlers
+          assert 'verifyMihomoBackupMatchesJournal(backupPath, journalPath)' in handlers
           assert 'ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh' in runtime
           assert 'ConditionPathExists=$MIHOMO_BIN' not in runtime
           assert runtime.index('ExecStartPre=/opt/S5M-Server/recover-mihomo-update.sh') < runtime.index('ExecStart=$MIHOMO_BIN')
