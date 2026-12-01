@@ -61,9 +61,14 @@ assert '_record_rollback_error "恢复数据目录元数据/ACL：$DB_DIR"' in r
 assert '_record_rollback_error "恢复运行时锁目录元数据/ACL：/run/lock/s5m-server"' in rollback
 assert '_rollback_fs "恢复 Certbot 资源：$target" cp -a "$BACKUP/$name" "$target"' in rollback
 assert 'cp -a "$BACKUP/nginx-s5m-server.conf" "$NGINX_SITE" || _record_rollback_error "恢复 S5M Nginx 站点配置"' in rollback
-assert 'printf \'%s\\n\' "${ROLLBACK_ERRORS[@]}" > "$BACKUP/rollback-errors.txt"' in rollback
+assert 'printf \'%s\\\\n\' "${ROLLBACK_ERRORS[@]}" > "$error_tmp"' in rollback
+assert 'mv -f -- "$error_tmp" "$BACKUP/rollback-errors.txt"' in rollback
+assert '错误报告写入失败' in rollback
+assert ': > "$complete_tmp"' in rollback
+assert 'mv -f -- "$complete_tmp" "$BACKUP/rollback-complete"' in rollback
+assert 'rollback-complete 标记写入失败' in rollback
+assert '文件与关键系统资源回滚步骤均已成功执行。' in rollback
 assert '共 ${#ROLLBACK_ERRORS[@]} 个关键步骤失败' in rollback
-assert ': > "$BACKUP/rollback-complete"' in rollback
 assert rollback.index('ROLLBACK_ERRORS+=("$1")') < rollback.index('rollback-errors.txt')
 # Preserve best-effort rollback: error collection must not turn set -e back on.
 assert 'set +e' in rollback
