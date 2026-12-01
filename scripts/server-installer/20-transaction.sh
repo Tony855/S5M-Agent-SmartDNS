@@ -85,6 +85,34 @@ if [[ -n "$S5M_DOMAIN" && "$HTTPS_ALREADY_CONFIGURED" -eq 0 ]]; then
   else
     : > "$BACKUP/nginx-enabled-absent"
   fi
+
+  # Certbot may create or update a domain lineage and shared Nginx TLS assets.
+  # Snapshot only the exact domain lineage plus shared files; keep account data intact.
+  CERTBOT_LIVE_DIR="/etc/letsencrypt/live/$S5M_DOMAIN"
+  CERTBOT_ARCHIVE_DIR="/etc/letsencrypt/archive/$S5M_DOMAIN"
+  CERTBOT_RENEWAL_CONF="/etc/letsencrypt/renewal/$S5M_DOMAIN.conf"
+  CERTBOT_OPTIONS_FILE="/etc/letsencrypt/options-ssl-nginx.conf"
+  CERTBOT_DHPARAMS_FILE="/etc/letsencrypt/ssl-dhparams.pem"
+  CERTBOT_SNAPSHOT_TARGETS=(
+    "$CERTBOT_LIVE_DIR"
+    "$CERTBOT_ARCHIVE_DIR"
+    "$CERTBOT_RENEWAL_CONF"
+    "$CERTBOT_OPTIONS_FILE"
+    "$CERTBOT_DHPARAMS_FILE"
+  )
+  CERTBOT_SNAPSHOT_NAMES=(
+    certbot-live certbot-archive certbot-renewal
+    certbot-options certbot-dhparams
+  )
+  for i in "${!CERTBOT_SNAPSHOT_TARGETS[@]}"; do
+    target="${CERTBOT_SNAPSHOT_TARGETS[$i]}"
+    name="${CERTBOT_SNAPSHOT_NAMES[$i]}"
+    if [[ -e "$target" || -L "$target" ]]; then
+      cp -a "$target" "$BACKUP/$name"
+    else
+      : > "$BACKUP/$name-absent"
+    fi
+  done
 fi
 
 # 回滚函数：快照存在后任何失败都调用它
@@ -153,6 +181,19 @@ rollback_install() {
     rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
   fi
   if [[ -n "$S5M_DOMAIN" && -f "$BACKUP/https-service-state-snapshot" ]]; then
+    # Restore only the snapshotted Certbot lineage/assets. Never remove shared
+    # account registration data or certificates belonging to another domain.
+    for i in "${!CERTBOT_SNAPSHOT_TARGETS[@]}"; do
+      target="${CERTBOT_SNAPSHOT_TARGETS[$i]}"
+      name="${CERTBOT_SNAPSHOT_NAMES[$i]}"
+      if [[ -e "$BACKUP/$name" || -L "$BACKUP/$name" ]]; then
+        rm -rf -- "$target"
+        mkdir -p "$(dirname "$target")"
+        cp -a "$BACKUP/$name" "$target"
+      elif [[ -f "$BACKUP/$name-absent" ]]; then
+        rm -rf -- "$target"
+      fi
+    done
     if [[ -f "$BACKUP/nginx-s5m-server.conf" ]]; then
       rm -f "$NGINX_SITE"
       cp -a "$BACKUP/nginx-s5m-server.conf" "$NGINX_SITE"
