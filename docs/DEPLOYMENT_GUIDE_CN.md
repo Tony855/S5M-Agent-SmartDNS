@@ -225,23 +225,99 @@ sudo tar -C /opt/s5m-agent -czf /root/s5m-agent-data-$(date +%F-%H%M).tar.gz dat
 sudo docker inspect s5m-agent --format '{{.Config.Image}}'
 ```
 
-下载并校验新版本 tar 后，先导入镜像。保留现有容器配置和 `/data` 卷，停止旧容器后使用新镜像重建：
+**推荐方式：** 使用仓库的 `scripts/deploy-agent.sh` 更新 Agent。该脚本会先解析并固定新镜像的不可变 Image ID，再暂存旧容器；新容器启动检查失败时会自动移除候选容器并恢复旧容器。不要手动先删除旧容器。
+
+如需手动升级，先备份数据并确认新镜像引用是准确的 tag 或 digest。离线导入后，必须填写 `docker load` 实际导入的完整镜像引用；不要从本机缓存中模糊选择镜像：
 
 ```bash
-sudo docker stop s5m-agent
-sudo docker rm s5m-agent
-# 先按 docker image ls 中的实际名称给新镜像打标签，再执行：
-sudo docker run -d \
-  --name s5m-agent \
-  --restart unless-stopped \
-  --init \
-  -e S5M_HOSTNAME="$(hostname)" \
-  -p 80:80 \
-  -v /opt/s5m-agent/data:/data \
-  s5m-agent:local
+sudo docker load -i s5m-agent-image.tar
+sudo docker image ls --digests
+# 必须替换为 docker load 后实际存在的精确引用；生产建议使用 @sha256:... digest
+NEW_IMAGE_REF='ghcr.io/tony855/s5m-agent-smartdns@sha256:替换为已验证的digest'
+NEW_IMAGE_ID="$(sudo docker image inspect --format '{{.Id}}' "$NEW_IMAGE_REF")"
+case "$NEW_IMAGE_ID" in
+  sha256:????????????????????????????????????????????????????????????????) ;;
+  *) echo "镜像不存在或 Image ID 无效，取消升级" >&2; exit 1 ;;
+esac
 ```
 
-重建前确认新镜像已成功导入并打好标签。回滚时使用之前保存的镜像标签重新创建容器。不要删除 `/opt/s5m-agent/data`。
+以下示例保留旧容器作为回滚副本，保持原有数据目录；默认管理页面只绑定本机回环地址。若原部署使用了不同端口、额外 env 文件或 TUN 关闭配置，必须按原容器配置调整对应参数。现有 TUN 配置启用时，保留 `NET_ADMIN` 和 `/dev/net/tun` 映射。
+
+```bash
+sudo bash <<'BASH'
+set -Eeuo pipefail
+NAME='s5m-agent'
+BACKUP="s5m-agent.rollback.$(date +%s)"
+DATA_DIR='/opt/s5m-agent/data'
+NEW_IMAGE_ID='替换为上一步检查得到的sha256:...'
+HAD_OLD=0
+OLD_STAGED=0
+
+rollback() {
+  local status=$?
+  if (( status != 0 )); then
+    sudo docker rm -f "$NAME" >/dev/null 2>&1 || true
+    if (( OLD_STAGED )); then
+      sudo docker rename "$BACKUP" "$NAME" || {
+        echo "回滚失败：旧容器仍保留为 $BACKUP" >&2
+        return "$status"
+      }
+      sudo docker start "$NAME" || echo "旧容器已恢复名称，但启动失败" >&2
+    elif (( HAD_OLD )); then
+      sudo docker start "$NAME" >/dev/null 2>&1 || true
+    fi
+  fi
+  return "$status"
+}
+trap rollback EXIT
+
+if sudo docker container inspect "$NAME" >/dev/null 2>&1; then
+  HAD_OLD=1
+  sudo docker stop "$NAME"
+  sudo docker rename "$NAME" "$BACKUP"
+  OLD_STAGED=1
+fi
+
+sudo docker run -d \
+  --name "$NAME" \
+  --restart unless-stopped \
+  --cap-add NET_ADMIN \
+  --device /dev/net/tun:/dev/net/tun \
+  -e "S5M_HOSTNAME=$(hostname)" \
+  -p 127.0.0.1:80:80/tcp \
+  -v "$DATA_DIR:/data" \
+  "$NEW_IMAGE_ID"
+
+ready=0
+for _ in $(seq 1 60); do
+  state="$(sudo docker inspect -f '{{.State.Status}}' "$NAME" 2>/dev/null || true)"
+  health="$(sudo docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$NAME" 2>/dev/null || true)"
+  if [[ "$state" == running && ( "$health" == healthy || "$health" == none ) ]] &&
+     curl -fsS --max-time 5 http://127.0.0.1:80/api/machine-id >/dev/null; then
+    ready=1
+    break
+  fi
+  if [[ "$state" == exited || "$state" == dead || "$health" == unhealthy ]]; then
+    break
+  fi
+  sleep 2
+done
+(( ready == 1 )) || { echo "新容器未通过启动/HTTP 检查，执行回滚" >&2; exit 1; }
+
+trap - EXIT
+if (( OLD_STAGED )); then
+  sudo docker rm "$BACKUP" || echo "警告：旧容器仍保留为 $BACKUP" >&2
+fi
+echo "升级成功；请继续验证 Agent 与主控心跳、DNS/TUN 流量。"
+BASH
+```
+
+注意：
+- **不要添加 `--init`**：该镜像使用 s6-overlay 的 `/init` 作为 PID 1。
+- 不要在新容器通过启动与 HTTP 检查前删除旧容器或旧镜像。
+- 若回滚时旧容器仍保留为 `s5m-agent.rollback.*`，先检查新容器状态，再手动恢复；不要清理该备份容器。
+- 上例假设原部署启用了 TUN。若关闭 TUN，应同时按现有配置移除 `--cap-add NET_ADMIN` 和设备映射，不能只删权限而保留 `tun.enable: true`。
+- 容器回滚不会回滚新版本对共享 `/data` 写入的数据库/配置变更；升级前必须备份数据，涉及不兼容数据格式时应先验证向后兼容性。
 
 ## 9. 故障排查
 
