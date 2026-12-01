@@ -189,8 +189,9 @@ CREATE INDEX IF NOT EXISTS idx_cv_version ON config_versions(version DESC);
 		SELECT 'smartdns_routing_config_' || substr(machine.key,15), legacy.value
 		FROM settings AS machine
 		JOIN settings AS legacy ON legacy.key='smartdns_routing_config'
+		LEFT JOIN settings AS global_token ON global_token.key='agent_token'
 		WHERE substr(machine.key,1,14)='agent_machine_'
-			AND trim(machine.value) <> '' AND trim(legacy.value) <> ''
+			AND trim(machine.value) <> '' AND trim(machine.value) <> trim(COALESCE(global_token.value,'')) AND trim(legacy.value) <> ''
 			AND NOT EXISTS (SELECT 1 FROM settings WHERE key='smartdns_routing_migrated_v1')`); err != nil {
 		return fmt.Errorf("迁移旧 SmartDNS 出口策略到节点设置失败: %w", err)
 	}
