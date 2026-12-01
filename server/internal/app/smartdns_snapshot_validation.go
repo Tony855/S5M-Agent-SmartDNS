@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -122,7 +121,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 	}
 	normalized := strings.ReplaceAll(config, "\r\n", "\n")
 	for _, r := range normalized {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+		if (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f {
 			return fmt.Errorf("SmartDNS snapshot contains control characters")
 		}
 	}
