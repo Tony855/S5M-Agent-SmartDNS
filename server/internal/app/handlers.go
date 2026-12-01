@@ -1340,10 +1340,15 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := os.Rename(candidatePath, binaryPath); err != nil {
-		startOutput, startErr := exec.Command("systemctl", "start", "mihomo").CombinedOutput()
 		msg := "替换 Mihomo 二进制失败: " + err.Error()
-		if startErr != nil {
-			msg += "; 旧服务重新启动失败: " + strings.TrimSpace(string(startOutput))
+		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+			func() ([]byte, error) { return exec.Command("systemctl", "start", "mihomo").CombinedOutput() },
+			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+			func() error { return a.waitForMihomoAPIVersion(currentVersion, 30*time.Second) },
+		); recoveryErr != nil {
+			msg += "; " + recoveryErr.Error()
+		} else {
+			msg += "; 已确认旧版本恢复并重新启动服务"
 		}
 		writeErr(w, http.StatusInternalServerError, msg)
 		return
