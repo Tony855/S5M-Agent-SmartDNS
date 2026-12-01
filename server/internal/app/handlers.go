@@ -1257,11 +1257,48 @@ func verifyMihomoBackupMatches(sourcePath, backupPath string) error {
 	return nil
 }
 
+func verifyMihomoBackupMatchesJournal(backupPath, journalPath string) error {
+	if journalPath == "" {
+		return nil
+	}
+	content, err := os.ReadFile(journalPath)
+	if err != nil {
+		return fmt.Errorf("read Mihomo recovery journal: %w", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(content)), "\n")
+	if len(lines) < 1 || len(lines) > 2 || !regexp.MustCompile("^v[0-9]+[.][0-9]+[.][0-9]+$").MatchString(lines[0]) {
+		return fmt.Errorf("invalid Mihomo recovery journal format")
+	}
+	if len(lines) == 1 {
+		// Backward compatibility for markers created before backup digests
+		// were introduced. Runtime version verification remains mandatory.
+		return nil
+	}
+	if !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(lines[1]) {
+		return fmt.Errorf("invalid SHA-256 digest in Mihomo recovery journal")
+	}
+	actual, err := mihomoBackupSHA256(backupPath)
+	if err != nil {
+		return err
+	}
+	if actual != lines[1] {
+		return fmt.Errorf("Mihomo recovery backup SHA-256 does not match journal")
+	}
+	return nil
+}
+
 func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([]byte, error), verify func() error) error {
 	return rollbackMihomoAndStartWithJournal(backupPath, binaryPath, "", start, stop, verify)
 }
 
 func rollbackMihomoAndStartWithJournal(backupPath, binaryPath, journalPath string, start, stop func() ([]byte, error), verify func() error) error {
+	if err := verifyMihomoBackupMatchesJournal(backupPath, journalPath); err != nil {
+		stopOutput, stopErr := stop()
+		if stopErr != nil {
+			return fmt.Errorf("Mihomo backup integrity check failed: %v; stopping service also failed: %s (%v)", err, strings.TrimSpace(string(stopOutput)), stopErr)
+		}
+		return fmt.Errorf("Mihomo backup integrity check failed: %v; service stopped without starting an unverified binary", err)
+	}
 	if err := copyFileAtomic(backupPath, binaryPath); err != nil {
 		stopOutput, stopErr := stop()
 		if stopErr != nil {
