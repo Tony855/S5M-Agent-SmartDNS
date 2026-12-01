@@ -23,11 +23,6 @@ if [[ ! -s "$PENDING_FILE" || ! -f "$PENDING_FILE" ]]; then
   echo "Invalid Mihomo update recovery marker: $PENDING_FILE" >&2
   exit 1
 fi
-EXPECTED_VERSION="$(tr -d '\r\n' < "$PENDING_FILE")"
-if [[ ! "$EXPECTED_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "Invalid previous Mihomo version in recovery marker." >&2
-  exit 1
-fi
 mapfile -t JOURNAL_LINES < "$PENDING_FILE"
 if [[ "${#JOURNAL_LINES[@]}" -lt 1 || "${#JOURNAL_LINES[@]}" -gt 2 ]]; then
   echo "Invalid Mihomo update recovery marker format." >&2
