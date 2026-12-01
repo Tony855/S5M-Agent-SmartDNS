@@ -40,6 +40,8 @@ on:
       - "scripts/deploy-s5m-agent.sh"
       - "scripts/host-ingress/**"
       - "scripts/s5m-deploy.sh"
+      - "s5m-agent/docker-compose.yml"
+      - "scripts/tests/compose-web-bind.sh"
       - "scripts/tests/data-dir-safety.sh"
       - "scripts/tests/verify-workflow-action-pins.sh"
       - "scripts/tests/deploy-s5m-agent-image-selection.sh"
