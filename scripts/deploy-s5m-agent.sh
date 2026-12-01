@@ -181,46 +181,32 @@ container_status() {
   fi
 }
 
-ports_display() {
-  local out=() p
-  for p in "${PORT_MAP[@]+"${PORT_MAP[@]}"}"; do
-    [[ "${p}" == "-p" ]] && continue
-    out+=("${p}")
+# Render Docker option/value arrays without duplicating pair-walking logic.
+display_option_values() {
+  local array_name="$1" option="$2" value
+  local -n values="$array_name"
+  local -a output=()
+  local i
+  for ((i=0; i<${#values[@]}; i+=2)); do
+    [[ "${values[i]}" == "$option" ]] || continue
+    (( i + 1 < ${#values[@]} )) || continue
+    output+=("${values[i+1]}")
   done
+  printf '%s\n' "${output[*]:-（无）}"
+}
+
+ports_display() {
+  local output
+  output="$(display_option_values PORT_MAP -p)"
   if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    out+=("127.0.0.1::6055/udp" "127.0.0.1::6055/tcp")
-    :
+    [[ "$output" == "（无）" ]] && output=""
+    output="${output:+$output }127.0.0.1::6055/udp 127.0.0.1::6055/tcp"
   fi
-  if [[ ${#out[@]} -eq 0 ]]; then
-    echo "（无）"
-  else
-    echo "${out[*]}"
-  fi
+  printf '%s\n' "${output:-（无）}"
 }
 
-device_display() {
-  if [[ ${#DEVICE_MAP[@]} -eq 0 ]]; then
-    echo "（无）"
-  else
-    local out=() skip=0 d
-    for d in "${DEVICE_MAP[@]}"; do
-      if (( skip )); then out+=("${d}"); skip=0; else skip=1; fi
-    done
-    echo "${out[*]}"
-  fi
-}
-
-caps_display() {
-  if [[ ${#CAP_ADD[@]} -eq 0 ]]; then
-    echo "（无）"
-  else
-    local out=() skip=0 c
-    for c in "${CAP_ADD[@]}"; do
-      if (( skip )); then out+=("${c}"); skip=0; else skip=1; fi
-    done
-    echo "${out[*]}"
-  fi
-}
+device_display() { display_option_values DEVICE_MAP --device; }
+caps_display() { display_option_values CAP_ADD --cap-add; }
 
 # 宿主机 TUN 设备自检（仅提示，不阻断）
 check_host_tun() {
@@ -254,39 +240,53 @@ check_port_conflict() {
 }
 
 # ---------- 配置持久化 ----------
+# Serialize a named Bash array as safely shell-quoted config entries.
+write_config_array() {
+  local array_name="$1" value
+  local -n values="$array_name"
+  printf '%s=(\n' "$array_name"
+  for value in "${values[@]}"; do
+    printf '  %q\n' "$value"
+  done
+  printf ')\n'
+}
+
+# Write atomically with private permissions so a failed write never truncates
+# the last known-good deployment configuration.
 save_config() {
-  {
-    echo "# s5m-agent 配置文件（由 deploy-s5m-agent.sh 自动生成）"
-    echo "CONTAINER_NAME=$(printf '%q' "${CONTAINER_NAME}")"
-    echo "IMAGE=$(printf '%q' "${IMAGE}")"
-    echo "DATA_DIR=$(printf '%q' "${DATA_DIR}")"
-    echo "TZ_VAL=$(printf '%q' "${TZ_VAL}")"
-    echo "RESTART_POLICY=$(printf '%q' "${RESTART_POLICY}")"
-    echo "ENABLE_PER_CLIENT_INGRESS=$(printf '%q' "${ENABLE_PER_CLIENT_INGRESS}")"
-    echo "ENABLE_PER_CLIENT_INGRESS_IPV6=$(printf '%q' "${ENABLE_PER_CLIENT_INGRESS_IPV6}")"
-    echo "PORT_MAP=("
-    local i
-    if [[ ${#PORT_MAP[@]} -gt 0 ]]; then
-      for i in "${PORT_MAP[@]}"; do echo "  $(printf '%q' "${i}")"; done
-    fi
-    echo ")"
-    echo "DEVICE_MAP=("
-    if [[ ${#DEVICE_MAP[@]} -gt 0 ]]; then
-      for i in "${DEVICE_MAP[@]}"; do echo "  $(printf '%q' "${i}")"; done
-    fi
-    echo ")"
-    echo "CAP_ADD=("
-    if [[ ${#CAP_ADD[@]} -gt 0 ]]; then
-      for i in "${CAP_ADD[@]}"; do echo "  $(printf '%q' "${i}")"; done
-    fi
-    echo ")"
-    echo "EXTRA_ENVS=("
-    if [[ ${#EXTRA_ENVS[@]} -gt 0 ]]; then
-      for i in "${EXTRA_ENVS[@]}"; do echo "  $(printf '%q' "${i}")"; done
-    fi
-    echo ")"
-  } > "${CONFIG_FILE}"
-  log "配置已保存到 ${CONFIG_FILE}"
+  local config_dir temp_file
+  config_dir="$(dirname -- "$CONFIG_FILE")"
+  [[ -d "$config_dir" ]] || { err "配置目录不存在：$config_dir"; return 1; }
+  temp_file="$(mktemp "${CONFIG_FILE}.tmp.XXXXXX")" || {
+    err "无法创建临时配置文件"
+    return 1
+  }
+
+  if ! {
+    printf '# s5m-agent 配置文件（由 deploy-s5m-agent.sh 自动生成）\n'
+    printf 'CONTAINER_NAME=%q\n' "$CONTAINER_NAME"
+    printf 'IMAGE=%q\n' "$IMAGE"
+    printf 'DATA_DIR=%q\n' "$DATA_DIR"
+    printf 'TZ_VAL=%q\n' "$TZ_VAL"
+    printf 'RESTART_POLICY=%q\n' "$RESTART_POLICY"
+    printf 'ENABLE_PER_CLIENT_INGRESS=%q\n' "$ENABLE_PER_CLIENT_INGRESS"
+    printf 'ENABLE_PER_CLIENT_INGRESS_IPV6=%q\n' "$ENABLE_PER_CLIENT_INGRESS_IPV6"
+    write_config_array PORT_MAP
+    write_config_array DEVICE_MAP
+    write_config_array CAP_ADD
+    write_config_array EXTRA_ENVS
+  } > "$temp_file"; then
+    rm -f -- "$temp_file"
+    err "写入临时配置失败，旧配置保持不变"
+    return 1
+  fi
+
+  if ! chmod 0600 "$temp_file" || ! mv -f -- "$temp_file" "$CONFIG_FILE"; then
+    rm -f -- "$temp_file"
+    err "保存配置失败，旧配置保持不变"
+    return 1
+  fi
+  log "配置已安全保存到 ${CONFIG_FILE}"
 }
 
 # ---------- 验证 ----------
