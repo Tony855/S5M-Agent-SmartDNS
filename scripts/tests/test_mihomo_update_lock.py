@@ -3,6 +3,7 @@ import importlib.util
 import os
 import stat
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -91,6 +92,46 @@ class MihomoInstallerLockTests(unittest.TestCase):
                 self.assertEqual(after.st_gid, before.st_gid)
             finally:
                 os.close(fd)
+
+
+    def test_concurrent_legacy_lock_creation_has_single_winner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, ".mihomo-update.lock")
+            barrier = threading.Barrier(2)
+            outcomes = []
+            outcome_lock = threading.Lock()
+
+            def contender():
+                barrier.wait()
+                fd = None
+                try:
+                    fd = MODULE.create_and_lock_legacy(
+                        path, os.getegid(), owner_uid=os.geteuid()
+                    )
+                    outcome = ("locked", fd)
+                except BaseException as exc:
+                    outcome = ("blocked", exc)
+                with outcome_lock:
+                    outcomes.append(outcome)
+
+            threads = [threading.Thread(target=contender) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=5)
+
+            self.assertTrue(all(not thread.is_alive() for thread in threads))
+            winners = [item for item in outcomes if item[0] == "locked"]
+            losers = [item for item in outcomes if item[0] == "blocked"]
+            self.assertEqual(len(winners), 1)
+            self.assertEqual(len(losers), 1)
+            try:
+                info = os.stat(path, follow_symlinks=False)
+                self.assertTrue(stat.S_ISREG(info.st_mode))
+                with self.assertRaises(SystemExit):
+                    MODULE.open_and_lock(path)
+            finally:
+                os.close(winners[0][1])
 
 
 if __name__ == "__main__":
