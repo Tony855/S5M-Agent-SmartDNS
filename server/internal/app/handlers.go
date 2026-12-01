@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
@@ -144,6 +145,21 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleMe(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, currentUser(r)) }
 
+const (
+	minimumPasswordRunes = 12
+	maximumPasswordBytes = 72 // bcrypt silently truncates passwords beyond 72 bytes.
+)
+
+func validateNewPassword(password string) string {
+	if utf8.RuneCountInString(password) < minimumPasswordRunes {
+		return "新密码至少需要 12 个字符"
+	}
+	if len(password) > maximumPasswordBytes {
+		return "新密码不能超过 72 个 UTF-8 字节"
+	}
+	return ""
+}
+
 func (a *App) handlePassword(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Old string `json:"old"`
@@ -154,8 +170,8 @@ func (a *App) handlePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "参数错误")
 		return
 	}
-	if len(in.New) < 6 {
-		writeErr(w, http.StatusBadRequest, "新密码至少 6 位")
+	if policyError := validateNewPassword(in.New); policyError != "" {
+		writeErr(w, http.StatusBadRequest, policyError)
 		return
 	}
 
