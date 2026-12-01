@@ -40,6 +40,12 @@ if [[ -e "$ENV_FILE" ]]; then cp -a "$ENV_FILE" "$BACKUP/s5m-server.env"; else :
 if [[ -e "$OLD_ENV_FILE" ]]; then cp -a "$OLD_ENV_FILE" "$BACKUP/legacy-server.env"; else : > "$BACKUP/legacy-env-absent"; fi
 if [[ -e /root/S5M-Server-credentials.txt ]]; then cp -a /root/S5M-Server-credentials.txt "$BACKUP/S5M-Server-credentials.txt"; else : > "$BACKUP/credentials-file-absent"; fi
 if [[ -e "$DB_DIR/config.yaml" ]]; then cp -a "$DB_DIR/config.yaml" "$BACKUP/config.yaml"; else : > "$BACKUP/config-file-absent"; fi
+# Preserve pre-upgrade ownership, mode bits, and POSIX ACLs before recursive permission changes.
+if [[ -d "$DB_DIR" ]]; then
+  getfacl --recursive --physical --absolute-names --numeric "$DB_DIR" > "$BACKUP/db-dir.acl"
+else
+  : > "$BACKUP/db-dir-acl-absent"
+fi
 if [[ -f "$BIN" ]]; then cp -a "$BIN" "$BACKUP/S5M-Server.bin"; else : > "$BACKUP/server-bin-absent"; fi
 if [[ -f /etc/systemd/system/s5m-server.service ]]; then
   cp -a /etc/systemd/system/s5m-server.service "$BACKUP/s5m-server.service"
@@ -113,9 +119,6 @@ rollback_install() {
   if [[ -f "$BACKUP/mihomo-config.md5" ]]; then cp -a "$BACKUP/mihomo-config.md5" "$MIHOMO_HASH_FILE"; elif [[ -f "$BACKUP/mihomo-hash-absent" ]]; then rm -f "$MIHOMO_HASH_FILE"; fi
   if [[ -f "$BACKUP/s5m.db" ]]; then
     install -o s5m-server -g s5m-server -m 0600 "$BACKUP/s5m.db" "$DB_DIR/s5m.db"
-    rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
-  elif [[ -f "$BACKUP/database-absent" ]]; then
-    rm -f "$DB_DIR/s5m.db" "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
   fi
   if [[ -f "$BACKUP/s5m-server.env" ]]; then cp -a "$BACKUP/s5m-server.env" "$ENV_FILE"; elif [[ -f "$BACKUP/env-file-absent" ]]; then rm -f "$ENV_FILE"; fi
   if [[ -f "$BACKUP/legacy-server.env" ]]; then install -d -m 0750 "$(dirname "$OLD_ENV_FILE")"; cp -a "$BACKUP/legacy-server.env" "$OLD_ENV_FILE"; elif [[ -f "$BACKUP/legacy-env-absent" ]]; then rm -f "$OLD_ENV_FILE"; fi
@@ -123,6 +126,16 @@ rollback_install() {
   rm -f "$OLD_ENV_FILE.unused.$STAMP"
   if [[ -f "$BACKUP/S5M-Server-credentials.txt" ]]; then cp -a "$BACKUP/S5M-Server-credentials.txt" /root/S5M-Server-credentials.txt; elif [[ -f "$BACKUP/credentials-file-absent" ]]; then rm -f /root/S5M-Server-credentials.txt; fi
   if [[ -f "$BACKUP/config.yaml" ]]; then cp -a "$BACKUP/config.yaml" "$DB_DIR/config.yaml"; elif [[ -f "$BACKUP/config-file-absent" ]]; then rm -f "$DB_DIR/config.yaml"; fi
+  # Restore directory/file owner, group, mode, and POSIX ACL metadata after file recovery.
+  if [[ -s "$BACKUP/db-dir.acl" ]]; then
+    setfacl --restore="$BACKUP/db-dir.acl" || echo "❌ 数据目录元数据/ACL 恢复失败，请人工检查：$DB_DIR" >&2
+  fi
+  # Remove SQLite sidecars only after ACL restoration; they may be listed in the metadata snapshot.
+  if [[ -f "$BACKUP/database-absent" ]]; then
+    rm -f "$DB_DIR/s5m.db" "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
+  else
+    rm -f "$DB_DIR/s5m.db-wal" "$DB_DIR/s5m.db-shm"
+  fi
   if [[ -n "$S5M_DOMAIN" ]]; then
     if [[ -f "$BACKUP/nginx-s5m-server.conf" ]]; then
       rm -f "$NGINX_SITE"
