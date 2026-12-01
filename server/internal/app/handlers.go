@@ -1125,6 +1125,21 @@ func copyFileAtomic(source, destination string) error {
 	return syncConfigDirectory(destination)
 }
 
+func rollbackMihomoAndStart(backupPath, binaryPath string, start, stop func() ([]byte, error)) error {
+	if err := copyFileAtomic(backupPath, binaryPath); err != nil {
+		stopOutput, stopErr := stop()
+		if stopErr != nil {
+			return fmt.Errorf("自动恢复旧二进制失败: %v; 停止 Mihomo 服务也失败: %s (%v)", err, strings.TrimSpace(string(stopOutput)), stopErr)
+		}
+		return fmt.Errorf("自动恢复旧二进制失败: %v; 已停止 Mihomo 服务，未启动未经验证的二进制", err)
+	}
+	startOutput, startErr := start()
+	if startErr != nil {
+		return fmt.Errorf("已恢复旧二进制，但旧服务启动失败: %s (%v)", strings.TrimSpace(string(startOutput)), startErr)
+	}
+	return nil
+}
+
 func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 	unlockUpdate, acquired := acquireMihomoServerUpdate()
 	if !acquired {
@@ -1327,13 +1342,12 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := syncConfigDirectory(binaryPath); err != nil {
-		rollbackErr := copyFileAtomic(backupPath, binaryPath)
-		startOutput, startErr := exec.Command("systemctl", "start", "mihomo").CombinedOutput()
 		msg := "同步新 Mihomo 二进制目录项失败: " + err.Error()
-		if rollbackErr != nil {
-			msg += "; 自动恢复旧二进制失败: " + rollbackErr.Error()
-		} else if startErr != nil {
-			msg += "; 已恢复旧二进制，但旧服务启动失败: " + strings.TrimSpace(string(startOutput))
+		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+			func() ([]byte, error) { return exec.Command("systemctl", "start", "mihomo").CombinedOutput() },
+			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+		); recoveryErr != nil {
+			msg += "; " + recoveryErr.Error()
 		} else {
 			msg += "; 已恢复旧二进制并重新启动服务"
 		}
@@ -1341,13 +1355,12 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if output, err := exec.Command("systemctl", "start", "mihomo").CombinedOutput(); err != nil {
-		rollbackErr := copyFileAtomic(backupPath, binaryPath)
-		restartOutput, restartErr := exec.Command("systemctl", "start", "mihomo").CombinedOutput()
 		msg := "新 Mihomo 启动失败: " + strings.TrimSpace(string(output))
-		if rollbackErr != nil {
-			msg += "; 自动恢复旧二进制失败: " + rollbackErr.Error()
-		} else if restartErr != nil {
-			msg += "; 已恢复旧二进制，但旧服务启动失败: " + strings.TrimSpace(string(restartOutput))
+		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+			func() ([]byte, error) { return exec.Command("systemctl", "start", "mihomo").CombinedOutput() },
+			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+		); recoveryErr != nil {
+			msg += "; " + recoveryErr.Error()
 		} else {
 			msg += "; 已恢复旧二进制并重新启动服务"
 		}
@@ -1355,15 +1368,14 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := exec.Command("systemctl", "is-active", "--quiet", "mihomo").CombinedOutput(); err != nil {
-		rollbackErr := copyFileAtomic(backupPath, binaryPath)
-		restartOutput, restartErr := exec.Command("systemctl", "restart", "mihomo").CombinedOutput()
 		msg := "Mihomo 服务启动后未进入 active 状态"
-		if rollbackErr != nil {
-			msg += "; 自动恢复旧二进制失败: " + rollbackErr.Error()
-		} else if restartErr != nil {
-			msg += "; 已恢复旧二进制，但重启旧服务失败: " + strings.TrimSpace(string(restartOutput))
+		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+			func() ([]byte, error) { return exec.Command("systemctl", "restart", "mihomo").CombinedOutput() },
+			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+		); recoveryErr != nil {
+			msg += "; " + recoveryErr.Error()
 		} else {
-			msg += "; 已恢复旧二进制并重启服务"
+			msg += "; 已恢复旧二进制并重新启动服务"
 		}
 		writeErr(w, http.StatusInternalServerError, msg)
 		return
@@ -1372,15 +1384,14 @@ func (a *App) handleUpdateMihomo(w http.ResponseWriter, r *http.Request) {
 	// A successful systemd start only confirms the unit state, not which version
 	// the running Mihomo API actually serves. Verify the live version before ACKing.
 	if err := a.waitForMihomoAPIVersion(candidateVersion, 30*time.Second); err != nil {
-		rollbackErr := copyFileAtomic(backupPath, binaryPath)
-		restartOutput, restartErr := exec.Command("systemctl", "restart", "mihomo").CombinedOutput()
 		msg := "Mihomo 更新后运行版本确认失败: " + err.Error()
-		if rollbackErr != nil {
-			msg += "; 自动恢复旧二进制失败: " + rollbackErr.Error()
-		} else if restartErr != nil {
-			msg += "; 已恢复旧二进制，但重启旧服务失败: " + strings.TrimSpace(string(restartOutput))
+		if recoveryErr := rollbackMihomoAndStart(backupPath, binaryPath,
+			func() ([]byte, error) { return exec.Command("systemctl", "restart", "mihomo").CombinedOutput() },
+			func() ([]byte, error) { return exec.Command("systemctl", "stop", "mihomo").CombinedOutput() },
+		); recoveryErr != nil {
+			msg += "; " + recoveryErr.Error()
 		} else {
-			msg += "; 已恢复旧二进制并重启服务"
+			msg += "; 已恢复旧二进制并重新启动服务"
 		}
 		writeErr(w, http.StatusBadGateway, msg)
 		return
