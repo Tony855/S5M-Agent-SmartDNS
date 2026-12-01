@@ -25,6 +25,7 @@ type User struct {
 	PasswordHash string `json:"-"`
 	Role         string `json:"role"`
 	Enabled      bool   `json:"enabled"`
+	AuthVersion  int64  `json:"-"`
 }
 
 type Instance struct {
@@ -91,7 +92,8 @@ CREATE TABLE IF NOT EXISTS users(
  username TEXT NOT NULL UNIQUE,
  password_hash TEXT NOT NULL,
  role TEXT NOT NULL DEFAULT 'admin',
- enabled INTEGER NOT NULL DEFAULT 1
+ enabled INTEGER NOT NULL DEFAULT 1,
+ auth_version INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS instances(
  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -134,6 +136,19 @@ CREATE INDEX IF NOT EXISTS idx_cv_version ON config_versions(version DESC);
 	if err != nil {
 		return err
 	}
+// Add a persistent authentication version to existing databases. Old JWTs
+	// without this claim are rejected by auth(), while newly issued tokens bind
+	// to the current version. The default preserves existing user accounts.
+	var authVersionColumn int
+	if err := s.db.QueryRow("SELECT count(*) FROM pragma_table_info('users') WHERE name='auth_version'").Scan(&authVersionColumn); err != nil {
+		return fmt.Errorf("检查 users.auth_version 字段失败: %w", err)
+	}
+	if authVersionColumn == 0 {
+		if _, err := s.db.Exec("ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return fmt.Errorf("补全 users.auth_version 字段失败: %w", err)
+		}
+	}
+
 	// Remove the obsolete table used only by the deleted container-management telemetry.
 	if _, err := s.db.Exec(`DROP TABLE IF EXISTS agent_status`); err != nil {
 		return fmt.Errorf("清理已废弃的 Agent 状态表失败: %w", err)
@@ -426,7 +441,7 @@ func (s *Store) CreateUser(username, hash, role string) error {
 func (s *Store) UserByUsername(name string) (*User, error) {
 	u := &User{}
 	var en int
-	err := s.db.QueryRow(`SELECT id,username,password_hash,role,enabled FROM users WHERE username=?`, name).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &en)
+	err := s.db.QueryRow(`SELECT id,username,password_hash,role,enabled,auth_version FROM users WHERE username=?`, name).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &en, &u.AuthVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -434,8 +449,11 @@ func (s *Store) UserByUsername(name string) (*User, error) {
 	return u, nil
 }
 
-func (s *Store) UpdatePassword(id int64, hash string) error {
-	result, err := s.db.Exec(`UPDATE users SET password_hash=? WHERE id=?`, hash, id)
+// UpdatePassword atomically replaces the password only if the previously
+// verified hash is still current, and increments auth_version to revoke every
+// JWT issued before this change.
+func (s *Store) UpdatePassword(id int64, expectedHash, hash string) error {
+	result, err := s.db.Exec(`UPDATE users SET password_hash=?, auth_version=auth_version+1 WHERE id=? AND password_hash=?`, hash, id, expectedHash)
 	if err != nil {
 		return err
 	}
