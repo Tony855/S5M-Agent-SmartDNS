@@ -2178,6 +2178,90 @@ func TestEnsureV2NetDirectRuleDeduplicatesExistingRules(t *testing.T) {
 	}
 }
 
+func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
+	cfg := map[string]interface{}{
+		"dns": map[string]interface{}{
+			"nameserver-policy": map[string]interface{}{
+				"geosite:cn": "127.0.0.1:6054",
+			},
+		},
+		"rules": []interface{}{
+			"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+			"PROCESS-NAME,smartdns,PROXY",
+			"MATCH,REJECT",
+		},
+	}
+	changed, err := ensureV2NetDNSBootstrap(cfg)
+	if err != nil {
+		t.Fatalf("ensureV2NetDNSBootstrap: %v", err)
+	}
+	if !changed {
+		t.Fatal("expected DNS bootstrap policy and direct routes to be installed")
+	}
+	dns := cfg["dns"].(map[string]interface{})
+	policy := dns["nameserver-policy"].(map[string]interface{})
+	resolvers, ok := policy["+.v2net.cc"].([]interface{})
+	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
+		t.Fatalf("v2net.cc must use independent DoT resolvers: %#v", policy["+.v2net.cc"])
+	}
+	if policy["geosite:cn"] != "127.0.0.1:6054" {
+		t.Fatalf("existing DNS policy was not preserved: %#v", policy)
+	}
+	rules := cfg["rules"].([]interface{})
+	want := []interface{}{
+		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+		"PROCESS-NAME,smartdns,PROXY",
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+		"MATCH,REJECT",
+	}
+	if fmt.Sprint(rules) != fmt.Sprint(want) {
+		t.Fatalf("bootstrap rules must preserve SmartDNS routing priority: got %#v want %#v", rules, want)
+	}
+	if changed, err := ensureV2NetDNSBootstrap(cfg); err != nil || changed {
+		t.Fatalf("bootstrap normalization must be idempotent: changed=%v err=%v", changed, err)
+	}
+}
+
+func TestSetCentralRouteExclusionsInstallsDNSBootstrapBeforeLookup(t *testing.T) {
+	cfg := map[string]interface{}{
+		"rules": []interface{}{"MATCH,REJECT"},
+		"tun": map[string]interface{}{
+			"enable": true,
+			"route-exclude-address": []interface{}{},
+		},
+	}
+	_, _, err := setCentralRouteExclusions(cfg, "not a valid controller URL")
+	if err == nil {
+		t.Fatal("expected invalid controller URL to fail resolution")
+	}
+	dns, ok := cfg["dns"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("DNS bootstrap must be installed before controller DNS lookup: %#v", cfg["dns"])
+	}
+	policy, ok := dns["nameserver-policy"].(map[string]interface{})
+	if !ok || fmt.Sprint(policy["+.v2net.cc"]) != fmt.Sprint([]interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}) {
+		t.Fatalf("v2net.cc bootstrap policy missing after lookup failure: %#v", dns["nameserver-policy"])
+	}
+	rules := cfg["rules"].([]interface{})
+	for _, required := range []string{
+		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+	} {
+		found := false
+		for _, raw := range rules {
+			if raw == required {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("required controller bootstrap rule missing after DNS lookup failure: %s; rules=%#v", required, rules)
+		}
+	}
+}
+
 func TestAgentSyncErrorsPersistAcrossWebSocketSessions(t *testing.T) {
 	clearAgentConfigSyncError()
 	setAgentRouteSyncError("")
