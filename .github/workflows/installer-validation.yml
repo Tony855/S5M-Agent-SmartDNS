@@ -209,6 +209,7 @@ jobs:
           assert 'systemctl is-active --quiet certbot.timer' in transaction
           assert 'systemctl start certbot.timer' in transaction
           assert 'systemctl stop certbot.timer' in transaction
+          assert 'if [[ -n "$S5M_DOMAIN" && -f "$BACKUP/https-service-state-snapshot" ]]; then' in transaction
           assert 'setfacl --restore="$BACKUP/db-dir.acl"' in transaction
           assert transaction.index('setfacl --restore="$BACKUP/db-dir.acl"') < transaction.index("# Remove SQLite sidecars only after ACL restoration")
           assert "acl)" in Path("scripts/server-installer/00-preflight.sh").read_text(encoding="utf-8")
