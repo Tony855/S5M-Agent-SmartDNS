@@ -295,7 +295,13 @@ echo
 log "Web 探活："
 http_head "http://127.0.0.1:${PORT_WEB}" || warn "80 端口未响应"
 echo
-log "部署脚本执行完毕。浏览器访问：http://<服务器公网IP>"
-warn "仅需按管理网策略放行 Agent 管理端口 ${PORT_WEB}；不要开放 7890 显式代理端口"
+log "管理页面绑定地址：${PORT_WEB_BIND}:${PORT_WEB}"
+if [[ "$PORT_WEB_BIND" == "127.0.0.1" || "$PORT_WEB_BIND" == "::1" ]]; then
+  log "当前默认仅允许宿主机本地访问；远程管理请使用 SSH 隧道：ssh -L ${PORT_WEB}:127.0.0.1:${PORT_WEB} <用户>@<服务器地址>"
+  log "建立隧道后，在本机浏览器访问：http://127.0.0.1:${PORT_WEB}/"
+else
+  warn "管理页面绑定到显式地址 ${PORT_WEB_BIND}；请仅允许可信管理网段访问，并配置主机防火墙。"
+fi
+warn "不要开放 7890 显式代理端口；管理端口是否对外可达取决于绑定地址和主机防火墙。"
 echo
 log "查看实时日志：docker logs -f $CONTAINER（Ctrl+C 只退出日志查看）"
