@@ -27,6 +27,10 @@ func TestQueueAgentSmartDNSReadRejectsNoSmartDNSImage(t *testing.T) {
 		t.Fatalf("no-SmartDNS Agent read error = %v, want explicit unsupported-image error", err)
 	}
 
+	if err := app.queueAgentSmartDNSConfig(code, "server 1.1.1.1"); err == nil || !strings.Contains(err.Error(), "无 SmartDNS 镜像") {
+		t.Fatalf("no-SmartDNS Agent configure error = %v, want explicit unsupported-image error", err)
+	}
+
 	// A supported Agent must still be able to queue the same operation. This
 	// also proves the rejected request above did not leave a pending command.
 	status["smartdns_image_included"] = true
