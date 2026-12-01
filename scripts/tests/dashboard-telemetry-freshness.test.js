@@ -27,6 +27,12 @@ assert.doesNotMatch(source, /telemetryUpdatedAt: Number\(lastSeen\)/,
 assert.match(source, /!isTelemetryFresh\(node\)/,
   'stale timer must expire live telemetry while heartbeat remains online');
 
+assert.match(source, /if \(eventAtMs < previousAtMs[\s\S]*previous\.lastCommandStatus !== 'queued'\)/,
+  'older command events and duplicate queued events must not downgrade a terminal command result');
+assert.match(source, /lastCommandAtMs: eventAtMs/,
+  'dashboard retains millisecond server event ordering metadata');
+
+
 const staleAgentStart = source.indexOf('if (item.online && (age < 0 || age >= 90)) {');
 assert.notEqual(staleAgentStart, -1, 'Agent heartbeat timeout branch must exist');
 const staleAgentEnd = source.indexOf('\n          }', staleAgentStart);
