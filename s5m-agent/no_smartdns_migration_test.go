@@ -513,7 +513,7 @@ func TestNoSmartDNSMigrationEntryPointRunsForNoSmartDNSImage(t *testing.T) {
 	defer func() { agentSupportsSmartDNS = previous }()
 
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	original := []byte("dns:\\n  enable: true\\n  nameserver: [127.0.0.1:6053]\\n")
+	original := []byte("dns:\n  enable: true\n  nameserver: [127.0.0.1:6053]\n")
 	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
 	}
