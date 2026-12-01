@@ -20,7 +20,7 @@ ENABLE_PER_CLIENT_INGRESS_IPV6="0"
 
 # 端口映射（数组内成对出现：参数 值 参数 值 ...）
 PORT_MAP=(
-  "-p" "80:80/tcp"
+  "-p" "127.0.0.1:80:80/tcp"
   "-p" "127.0.0.1:7890:7890/tcp"
   "-p" "127.0.0.1:7890:7890/udp"
 )
@@ -288,6 +288,13 @@ validate_ingress_options() {
   local spec
   for spec in "${PORT_MAP[@]}"; do
     [[ "$spec" == "-p" ]] && continue
+    if [[ "$spec" =~ :80(/tcp)?$ ]] && [[ "$spec" != 127.0.0.1:* && "$spec" != "[::1]:"* ]]; then
+      if [[ "${ALLOW_PUBLIC_WEB_BIND:-false}" != "true" ]]; then
+        err "管理 Web 端口必须绑定 127.0.0.1 或 ::1；如确需直接公开，显式设置 ALLOW_PUBLIC_WEB_BIND=true"
+        return 1
+      fi
+      warn "管理 Web 端口将绑定非 loopback 地址；请确认防火墙和访问控制已配置"
+    fi
     if [[ "$spec" =~ :6055(/|$) ]]; then
       err "禁止在 PORT_MAP 中手工映射 6055；请使用 ENABLE_PER_CLIENT_INGRESS 以确保仅 loopback/routed-only 映射"
       return 1
