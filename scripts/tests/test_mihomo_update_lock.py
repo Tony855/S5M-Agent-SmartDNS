@@ -2,6 +2,7 @@
 import importlib.util
 import os
 import stat
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -132,6 +133,36 @@ class MihomoInstallerLockTests(unittest.TestCase):
                     MODULE.open_and_lock(path)
             finally:
                 os.close(winners[0][1])
+
+
+    def test_lock_descriptor_survives_bash_exec_handoff(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "lock")
+            Path(path).touch()
+            fd = MODULE.open_and_lock(path)
+            child_code = (
+                "import fcntl, os, sys\\n"
+                "fd = os.open(sys.argv[1], os.O_RDWR)\\n"
+                "try:\\n"
+                " fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\\n"
+                "except BlockingIOError:\\n"
+                " print('INHERITED_LOCK_HELD')\\n"
+                "else:\\n"
+                " print('LOCK_WAS_RELEASED')\\n"
+                " raise SystemExit(1)\\n"
+            )
+            try:
+                result = subprocess.run(
+                    ["bash", "-c", 'exec python3 -c "$1" "$2"', "_", child_code, path],
+                    pass_fds=(fd,),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("INHERITED_LOCK_HELD", result.stdout)
+            finally:
+                os.close(fd)
 
 
 if __name__ == "__main__":
