@@ -30,6 +30,8 @@ chmod +x "$TMP/bin/docker"
 run_menu() {
   local config="$1"
   shift
+  sudo chown root:root "$config"
+  sudo chmod 0600 "$config"
   printf '20\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" "$@" \
     bash "$SCRIPT" menu >"$TMP/output.log" 2>&1
@@ -81,6 +83,8 @@ DEVICE_MAP=("--device" "/dev/net/tun:/dev/net/tun")
 CAP_ADD=("--cap-add" "NET_ADMIN")
 EXTRA_ENVS=("-e" "CUSTOM_VALUE=hello world")
 CONF
+sudo chown root:root "$TMP/roundtrip.conf"
+sudo chmod 0600 "$TMP/roundtrip.conf"
 printf '21\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
   CONFIG_FILE="$TMP/roundtrip.conf" DOCKER_CALL_LOG="$TMP/docker.log" \
   bash "$SCRIPT" menu >"$TMP/save-config.log" 2>&1
@@ -94,19 +98,42 @@ sudo bash -c '
   [[ "${EXTRA_ENVS[*]}" == "-e CUSTOM_VALUE=hello world" ]]
 ' _ "$TMP/roundtrip.conf"
 
-echo "No-SmartDNS image pull selection and failure-path tests passed."
+echo "No-SmartDNS image pull selection, config round-trip and failure-path tests passed."
+
+# Config files are executable shell input: reject symlinks and non-private files.
+cat > "$TMP/insecure.conf" <<'CONF'
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+CONF
+sudo chown root:root "$TMP/insecure.conf"
+sudo chmod 0644 "$TMP/insecure.conf"
+if sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/insecure.conf" \
+  DOCKER_CALL_LOG="$TMP/docker.log" bash "$SCRIPT" menu </dev/null >"$TMP/insecure.log" 2>&1; then
+  echo "world-readable config unexpectedly loaded" >&2
+  exit 1
+fi
+grep -Fq '配置文件必须由 root 拥有且权限不得向组或其他用户开放' "$TMP/insecure.log"
+
+ln -s "$TMP/success.conf" "$TMP/config-link.conf"
+if sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/config-link.conf" \
+  DOCKER_CALL_LOG="$TMP/docker.log" bash "$SCRIPT" menu </dev/null >"$TMP/symlink.log" 2>&1; then
+  echo "symlink config unexpectedly loaded" >&2
+  exit 1
+fi
+grep -Fq '拒绝加载非普通文件或符号链接配置' "$TMP/symlink.log"
 
 
-# Explicit data wipe must create and verify an external archive before removing
-# either the old container or its persistent data directory.
-grep -Fq '破坏性清理前备份持久化数据到' "$SCRIPT"
-grep -Fq '数据备份失败，拒绝删除数据' "$SCRIPT"
-grep -Fq 'tar -tzf "${backup_path}"' "$SCRIPT"
-backup_line="$(grep -nF 'tar -C "$(dirname "${DATA_DIR}")" -czf "${backup_path}" "$(basename "${DATA_DIR}")"' "$SCRIPT" | cut -d: -f1)"
-container_remove_line="$(grep -nF 'docker rm "${CONTAINER_NAME}"' "$SCRIPT" | head -n1 | cut -d: -f1)"
-data_remove_line="$(grep -nF 'rm -rf -- "${DATA_DIR}"' "$SCRIPT" | head -n1 | cut -d: -f1)"
-[[ -n "$backup_line" && -n "$container_remove_line" && -n "$data_remove_line" ]]
-(( backup_line < container_remove_line && backup_line < data_remove_line ))
+
+# Full reset archives and verifies data before removal, and retains the prior
+# container as a rollback target until replacement health and ingress checks pass.
+grep -Fq '数据备份及完整性校验通过' "$SCRIPT"
+grep -Fq 'tar -tzf "${wipe_backup_path}"' "$SCRIPT"
+grep -Fq 'docker rename "${CONTAINER_NAME}" "${backup_container}"' "$SCRIPT"
+grep -Fq 'restore_wiped_data "${wipe_backup_path}"' "$SCRIPT"
+grep -Fq 'docker rm "${backup_container}"' "$SCRIPT"
+if grep -Fq 'docker rm "${CONTAINER_NAME}"' "$SCRIPT"; then
+  echo "full-reset path must not discard the previous container before replacement acceptance" >&2
+  exit 1
+fi
 
 # The legacy automatic deploy entry point must preserve data by default.
 grep -Fqx 'FULL_RESET="${FULL_RESET:-false}"' "$SCRIPT"
