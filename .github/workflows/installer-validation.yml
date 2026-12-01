@@ -32,6 +32,7 @@ on:
       - "scripts/tests/compose-image-overrides.sh"
       - "scripts/tests/compose-web-bind.sh"
       - "scripts/tests/data-dir-safety.sh"
+      - "scripts/tests/server-installer-db-metadata.sh"
       - "scripts/tests/verify-workflow-action-pins.sh"
       - "scripts/tests/deploy-s5m-agent-image-selection.sh"
       - "scripts/tests/deploy-s5m-agent-rollback.sh"
@@ -298,6 +299,8 @@ jobs:
         run: bash scripts/tests/verify-workflow-action-pins.sh
       - name: Test persistent data directory path safety
         run: bash scripts/tests/data-dir-safety.sh
+      - name: Test server installer data directory metadata rollback
+        run: sudo bash scripts/tests/server-installer-db-metadata.sh
       - name: Test Agent deployment rollback and DNS ingress fail-closed paths
         run: |
           bash scripts/tests/deploy-agent-rollback.sh
