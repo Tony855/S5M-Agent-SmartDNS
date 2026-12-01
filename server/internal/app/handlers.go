@@ -97,7 +97,7 @@ func (a *App) handleCreateBrowserEventsTicket(w http.ResponseWriter, r *http.Req
 			delete(a.browserTickets, key)
 		}
 	}
-	a.browserTickets[ticket] = browserWSTicket{Username: u.Username, ExpiresAt: now.Add(30 * time.Second)}
+	a.browserTickets[ticket] = browserWSTicket{Username: u.Username, AuthVersion: u.AuthVersion, ExpiresAt: now.Add(30 * time.Second)}
 	a.browserTicketMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"ticket": ticket, "expires_in": 30})
 }
@@ -182,12 +182,17 @@ func (a *App) handlePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.store.UpdatePassword(u.ID, string(h)); err != nil {
+	if err := a.store.UpdatePassword(u.ID, u.PasswordHash, string(h)); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeErr(w, http.StatusConflict, "密码已在其他请求中更新，请重新登录")
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "密码保存失败")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"message": "密码已更新"})
+	a.revokeBrowserEventSessions(u.Username)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "密码已更新，所有旧登录凭证和实时管理连接已撤销，请使用新密码重新登录"})
 }
 
 func isInternalSettingKey(key string) bool {
@@ -1531,6 +1536,14 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	if err := candidate.db.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
 		_ = candidate.db.Close()
 		writeErr(w, http.StatusBadRequest, "备份数据库完整性检查失败")
+		return
+	}
+	// A restored backup may contain older auth versions and commands that
+	// were pending at backup time. Invalidate sessions and drop all queued
+	// commands before this database can replace the live store.
+	if err := candidate.InvalidateRestoredSecurityState(); err != nil {
+		_ = candidate.db.Close()
+		writeErr(w, http.StatusInternalServerError, "清理备份中的旧登录凭证和待执行命令失败，拒绝恢复")
 		return
 	}
 	admins, err := candidate.CountEnabledAdmins()

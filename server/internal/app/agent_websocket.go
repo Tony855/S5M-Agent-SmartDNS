@@ -44,14 +44,16 @@ var agentWSUpgrader = websocket.Upgrader{
 }
 
 type browserWSTicket struct {
-	Username  string
-	ExpiresAt time.Time
+	Username    string
+	AuthVersion int64
+	ExpiresAt   time.Time
 }
 
 type browserEventClient struct {
-	conn     *websocket.Conn
-	username string
-	mu       sync.Mutex
+	conn        *websocket.Conn
+	username    string
+	authVersion int64
+	mu          sync.Mutex
 }
 
 type browserControlMessage struct {
@@ -88,6 +90,29 @@ var browserEventsUpgrader = websocket.Upgrader{
 	},
 }
 
+
+func (a *App) revokeBrowserEventSessions(username string) {
+	a.browserWSMu.Lock()
+	clients := make([]*browserEventClient, 0, len(a.browserWSClients))
+	for client := range a.browserWSClients {
+		if client.username == username {
+			clients = append(clients, client)
+		}
+	}
+	a.browserWSMu.Unlock()
+
+	for _, client := range clients {
+		client.mu.Lock()
+		_ = client.conn.WriteControl(
+			websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "session revoked"),
+			time.Now().Add(time.Second),
+		)
+		_ = client.conn.Close()
+		client.mu.Unlock()
+	}
+}
+
 func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Request) {
 	ticket := strings.TrimSpace(r.URL.Query().Get("ticket"))
 	if len(ticket) != 64 {
@@ -109,15 +134,15 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	u, err := a.store.UserByUsername(issued.Username)
-	if err != nil || u == nil || !u.Enabled || u.Role != "admin" {
-		writeErr(w, http.StatusUnauthorized, "管理员账户已失效，请重新登录")
+	if err != nil || u == nil || !u.Enabled || u.Role != "admin" || u.AuthVersion != issued.AuthVersion {
+		writeErr(w, http.StatusUnauthorized, "管理员账户或实时通道授权已失效，请重新登录")
 		return
 	}
 	conn, err := browserEventsUpgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
-	client := &browserEventClient{conn: conn, username: issued.Username}
+	client := &browserEventClient{conn: conn, username: issued.Username, authVersion: issued.AuthVersion}
 	a.browserWSMu.Lock()
 	if a.browserWSClients == nil {
 		a.browserWSClients = make(map[*browserEventClient]struct{})
@@ -180,7 +205,7 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 		// Revalidate the administrator session for every browser RPC, not only
 		// when the one-time WebSocket ticket is exchanged.
 		u, authErr := a.store.UserByUsername(client.username)
-		if authErr != nil || u == nil || !u.Enabled || u.Role != "admin" {
+		if authErr != nil || u == nil || !u.Enabled || u.Role != "admin" || u.AuthVersion != client.authVersion {
 			_ = client.writeJSON(map[string]any{"type": "request.result", "request_id": message.RequestID, "ok": false, "error": "管理员会话已失效，请重新登录"})
 			return
 		}

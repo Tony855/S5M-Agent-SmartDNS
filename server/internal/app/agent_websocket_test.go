@@ -2201,3 +2201,63 @@ func TestHTTPAgentHeartbeatRejectsDuplicateMembersBeforePersistence(t *testing.T
 		t.Fatal("ambiguous HTTP heartbeat must not be persisted")
 	}
 }
+
+
+func TestBrowserEventsWebSocketIsClosedWhenAuthVersionIsRevoked(t *testing.T) {
+	app, _, _ := websocketTestApp(t)
+	if err := app.store.CreateUser("browser-revoke-admin", "test-hash", "admin"); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	user, err := app.store.UserByUsername("browser-revoke-admin")
+	if err != nil {
+		t.Fatalf("UserByUsername: %v", err)
+	}
+	const ticket = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+	app.browserTickets = map[string]browserWSTicket{
+		ticket: {Username: user.Username, AuthVersion: user.AuthVersion, ExpiresAt: time.Now().Add(time.Minute)},
+	}
+	server := httptest.NewServer(http.HandlerFunc(app.handleBrowserEventsWebSocket))
+	defer server.Close()
+
+	origin := "http" + server.URL[len("http"):]
+	header := http.Header{"Origin": []string{origin}}
+	conn, response, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):]+"/?ticket="+ticket, header)
+	if err != nil {
+		t.Fatalf("dial browser WebSocket: err=%v response=%v", err, response)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var welcome map[string]any
+	if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "connected" {
+		t.Fatalf("read connected event: payload=%#v err=%v", welcome, err)
+	}
+
+	app.revokeBrowserEventSessions(user.Username)
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("browser WebSocket remained open after session revocation")
+	}
+}
+
+func TestBrowserEventsWebSocketRejectsStaleAuthVersionTicket(t *testing.T) {
+	app, _, _ := websocketTestApp(t)
+	if err := app.store.CreateUser("browser-stale-ticket-admin", "test-hash", "admin"); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	const ticket = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	app.browserTickets = map[string]browserWSTicket{
+		ticket: {Username: "browser-stale-ticket-admin", AuthVersion: 99, ExpiresAt: time.Now().Add(time.Minute)},
+	}
+	server := httptest.NewServer(http.HandlerFunc(app.handleBrowserEventsWebSocket))
+	defer server.Close()
+
+	origin := "http" + server.URL[len("http"):]
+	header := http.Header{"Origin": []string{origin}}
+	conn, response, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):]+"/?ticket="+ticket, header)
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("stale auth-version ticket unexpectedly established a WebSocket")
+	}
+	if response == nil || response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("stale ticket response = %v, want HTTP 401; err=%v", response, err)
+	}
+}

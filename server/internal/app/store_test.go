@@ -495,7 +495,7 @@ func TestStoreMutationsReturnNoRowsForMissingRecords(t *testing.T) {
 	if err := store.DeleteInstance(999); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("DeleteInstance(missing) = %v, want sql.ErrNoRows", err)
 	}
-	if err := store.UpdatePassword(999, "new-hash"); !errors.Is(err, sql.ErrNoRows) {
+	if err := store.UpdatePassword(999, "old-hash", "new-hash"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("UpdatePassword(missing) = %v, want sql.ErrNoRows", err)
 	}
 	if err := store.UpdateVersionStatus(999, "published"); !errors.Is(err, sql.ErrNoRows) {

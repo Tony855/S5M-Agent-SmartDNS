@@ -18,6 +18,7 @@ func (a *App) signToken(u *User) (string, error) {
 		"sub":  u.ID,
 		"usr":  u.Username,
 		"role": u.Role,
+		"authv": u.AuthVersion,
 		"exp":  time.Now().Add(12 * time.Hour).Unix(),
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(a.jwtKey)
@@ -51,10 +52,17 @@ func (a *App) auth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		// 每次请求都读取数据库中的当前账号状态和角色。
+		// Every request checks the current account and authentication version.
+		// Tokens minted before the version claim was introduced are intentionally
+		// rejected, forcing one-time reauthentication after this security migration.
 		u, err := a.store.UserByUsername(username)
 		if err != nil || u == nil || !u.Enabled {
 			writeErr(w, http.StatusUnauthorized, "账号不存在或已禁用，请重新登录")
+			return
+		}
+		tokenVersion, ok := claims["authv"].(float64)
+		if !ok || tokenVersion != float64(u.AuthVersion) {
+			writeErr(w, http.StatusUnauthorized, "登录凭证已撤销，请重新登录")
 			return
 		}
 

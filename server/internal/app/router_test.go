@@ -1,6 +1,7 @@
 package app
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestEnsureAdminRequiresExplicitPassword(t *testing.T) {
@@ -418,5 +421,206 @@ func TestWithRecoverBoundsRequestBodyReadAndClearsDeadline(t *testing.T) {
 	if !called { t.Fatal("handler was not invoked") }
 	if !writer.deadline.IsZero() {
 		t.Fatalf("request read deadline was not cleared after handler completion: %v", writer.deadline)
+	}
+}
+
+
+func TestPasswordChangeRevokesAllPreviouslyIssuedJWTs(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "password-revocation.db")
+	store, err := OpenStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	oldHash, err := bcrypt.GenerateFromPassword([]byte("old-password-123"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatalf("hash old password: %v", err)
+	}
+	if err := store.CreateUser("admin", string(oldHash), "admin"); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	user, err := store.UserByUsername("admin")
+	if err != nil {
+		t.Fatalf("UserByUsername: %v", err)
+	}
+	a := &App{store: store, jwtKey: []byte("test-signing-key")}
+	oldTokenA, err := a.signToken(user)
+	if err != nil {
+		t.Fatalf("signToken A: %v", err)
+	}
+	oldTokenB, err := a.signToken(user)
+	if err != nil {
+		t.Fatalf("signToken B: %v", err)
+	}
+	handler := a.Router(fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("test")}})
+
+	change := httptest.NewRequest(http.MethodPut, "/api/v1/auth/password", strings.NewReader(`{"old":"old-password-123","new":"new-password-456"}`))
+	change.Header.Set("Authorization", "Bearer "+oldTokenA)
+	changeResponse := httptest.NewRecorder()
+	handler.ServeHTTP(changeResponse, change)
+	if changeResponse.Code != http.StatusOK {
+		t.Fatalf("password change returned HTTP %d: %s", changeResponse.Code, changeResponse.Body.String())
+	}
+
+	for name, token := range map[string]string{"first old session": oldTokenA, "second old session": oldTokenB} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, req)
+			if response.Code != http.StatusUnauthorized {
+				t.Fatalf("old JWT returned HTTP %d, want %d: %s", response.Code, http.StatusUnauthorized, response.Body.String())
+			}
+		})
+	}
+
+	// Revocation state must survive a server restart, not just process memory.
+	if err := store.db.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+	store, err = OpenStore(dbPath)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer store.db.Close()
+	a.store = store
+	restartedHandler := a.Router(fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("test")}})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	req.Header.Set("Authorization", "Bearer "+oldTokenB)
+	response := httptest.NewRecorder()
+	restartedHandler.ServeHTTP(response, req)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("old JWT after restart returned HTTP %d, want %d", response.Code, http.StatusUnauthorized)
+	}
+
+	currentUser, err := store.UserByUsername("admin")
+	if err != nil {
+		t.Fatalf("read updated user: %v", err)
+	}
+	newToken, err := a.signToken(currentUser)
+	if err != nil {
+		t.Fatalf("sign new JWT: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	req.Header.Set("Authorization", "Bearer "+newToken)
+	response = httptest.NewRecorder()
+	restartedHandler.ServeHTTP(response, req)
+	if response.Code != http.StatusOK {
+		t.Fatalf("new JWT returned HTTP %d, want %d: %s", response.Code, http.StatusOK, response.Body.String())
+	}
+}
+
+func TestLegacyUsersTableMigrationAddsAuthVersion(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy-users.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy database: %v", err)
+	}
+	_, err = db.Exec(`CREATE TABLE users(
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		username TEXT NOT NULL UNIQUE,
+		password_hash TEXT NOT NULL,
+		role TEXT NOT NULL DEFAULT 'admin',
+		enabled INTEGER NOT NULL DEFAULT 1
+	)`)
+	if err != nil {
+		t.Fatalf("create legacy users table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO users(username,password_hash,role,enabled) VALUES('legacy','legacy-hash','admin',1)`); err != nil {
+		t.Fatalf("insert legacy user: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	store, err := OpenStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenStore legacy database: %v", err)
+	}
+	defer store.db.Close()
+	user, err := store.UserByUsername("legacy")
+	if err != nil {
+		t.Fatalf("read migrated user: %v", err)
+	}
+	if user.AuthVersion != 0 {
+		t.Fatalf("legacy auth version = %d, want 0", user.AuthVersion)
+	}
+}
+
+func TestPasswordUpdateRejectsStaleVerifiedHash(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "password-race.db"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer store.db.Close()
+	if err := store.CreateUser("operator", "old-hash", "operator"); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	user, err := store.UserByUsername("operator")
+	if err != nil {
+		t.Fatalf("UserByUsername: %v", err)
+	}
+	if err := store.UpdatePassword(user.ID, user.PasswordHash, "new-hash"); err != nil {
+		t.Fatalf("first UpdatePassword: %v", err)
+	}
+	if err := store.UpdatePassword(user.ID, user.PasswordHash, "stale-overwrite"); err != sql.ErrNoRows {
+		t.Fatalf("stale UpdatePassword error = %v, want sql.ErrNoRows", err)
+	}
+}
+
+
+func TestRestoredDatabaseInvalidatesOldSessionsAndPendingCommands(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "restore-security-state.db"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer store.db.Close()
+	if err := store.CreateUser("admin", "test-hash", "admin"); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	user, err := store.UserByUsername("admin")
+	if err != nil {
+		t.Fatalf("UserByUsername: %v", err)
+	}
+	a := &App{store: store, jwtKey: []byte("test-signing-key")}
+	oldToken, err := a.signToken(user)
+	if err != nil {
+		t.Fatalf("signToken: %v", err)
+	}
+	if err := store.UpdateSettings(map[string]string{
+		"agent_command_node-1":        `{"id":"pending-old-command","type":"update_mihomo"}`,
+		"agent_command_result_node-1": `{"id":"completed-old-command","status":"success"}`,
+		"agent_machine_node-1":        "machine-secret-must-remain",
+	}); err != nil {
+		t.Fatalf("seed restored state: %v", err)
+	}
+	if err := store.InvalidateRestoredSecurityState(); err != nil {
+		t.Fatalf("InvalidateRestoredSecurityState: %v", err)
+	}
+
+	updated, err := store.UserByUsername("admin")
+	if err != nil {
+		t.Fatalf("read updated user: %v", err)
+	}
+	if updated.AuthVersion != user.AuthVersion+1 {
+		t.Fatalf("auth version after restore = %d, want %d", updated.AuthVersion, user.AuthVersion+1)
+	}
+	for _, key := range []string{"agent_command_node-1", "agent_command_result_node-1"} {
+		if _, err := store.GetSetting(key); err != sql.ErrNoRows {
+			t.Fatalf("%s remained after restore invalidation; err=%v", key, err)
+		}
+	}
+	if value, err := store.GetSetting("agent_machine_node-1"); err != nil || value != "machine-secret-must-remain" {
+		t.Fatalf("Agent binding credential changed: value=%q err=%v", value, err)
+	}
+
+	handler := a.auth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, currentUser(r))
+	})
+	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	req.Header.Set("Authorization", "Bearer "+oldToken)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, req)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("pre-restore JWT returned HTTP %d, want %d", response.Code, http.StatusUnauthorized)
 	}
 }
