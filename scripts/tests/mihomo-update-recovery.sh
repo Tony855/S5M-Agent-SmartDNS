@@ -108,7 +108,7 @@ if run_recovery; then
 fi
 rm -f "$LOCK"
 mv "$TMP/real-lock" "$LOCK"
-[[ "$( "$BINARY" -v | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+' )" == "v2.0.0" ]]
+[[ "$( "$BINARY" -v | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' )" == "v2.0.0" ]]
 [[ -s "$PENDING" ]]
 
 echo "Mihomo interrupted-update recovery tests passed."
