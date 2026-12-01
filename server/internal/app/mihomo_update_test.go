@@ -336,3 +336,53 @@ func TestRollbackMihomoAndStartRestoresBeforeStartingService(t *testing.T) {
 		t.Fatalf("startCalled=%v stopCalled=%v, want true/false", startCalled, stopCalled)
 	}
 }
+
+
+func TestRollbackMihomoAndStartStopsServiceWhenRestoredVersionCannotBeVerified(t *testing.T) {
+	dir := t.TempDir()
+	backup := filepath.Join(dir, "mihomo.bak")
+	binary := filepath.Join(dir, "mihomo")
+	if err := os.WriteFile(backup, []byte("known-good-old-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, []byte("unverified-new-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	startCalled, stopCalled, verifyCalled := false, false, false
+	err := rollbackMihomoAndStart(backup, binary,
+		func() ([]byte, error) { startCalled = true; return nil, nil },
+		func() ([]byte, error) { stopCalled = true; return []byte("stopped"), nil },
+		func() error { verifyCalled = true; return fmt.Errorf("API version mismatch") },
+	)
+	if err == nil || !strings.Contains(err.Error(), "已停止 Mihomo 服务") {
+		t.Fatalf("rollback error = %v, want verification failure and stopped service", err)
+	}
+	if !startCalled || !verifyCalled || !stopCalled {
+		t.Fatalf("start=%v verify=%v stop=%v, want all true", startCalled, verifyCalled, stopCalled)
+	}
+	got, readErr := os.ReadFile(binary)
+	if readErr != nil || string(got) != "known-good-old-binary" {
+		t.Fatalf("restored binary = %q, err=%v", got, readErr)
+	}
+}
+
+func TestRollbackMihomoAndStartKeepsServiceWhenRestoredVersionIsVerified(t *testing.T) {
+	dir := t.TempDir()
+	backup := filepath.Join(dir, "mihomo.bak")
+	binary := filepath.Join(dir, "mihomo")
+	if err := os.WriteFile(backup, []byte("known-good-old-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	startCalled, stopCalled, verifyCalled := false, false, false
+	err := rollbackMihomoAndStart(backup, binary,
+		func() ([]byte, error) { startCalled = true; return nil, nil },
+		func() ([]byte, error) { stopCalled = true; return nil, nil },
+		func() error { verifyCalled = true; return nil },
+	)
+	if err != nil {
+		t.Fatalf("verified rollback failed: %v", err)
+	}
+	if !startCalled || !verifyCalled || stopCalled {
+		t.Fatalf("start=%v verify=%v stop=%v, want true/true/false", startCalled, verifyCalled, stopCalled)
+	}
+}
