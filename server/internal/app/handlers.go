@@ -3111,9 +3111,9 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 	type AgentInfo struct {
 		Authorized          bool              `json:"authorized"`
 		TokenConfigured     bool              `json:"token_configured"`
-		LastSeen            int64             `json:"last_seen"`
-		LastConfigRequestedAt int64           `json:"last_config_requested_at"`
-		ServerTime          int64             `json:"server_time"`
+		LastSeen              int64             `json:"last_seen"`
+		LastConfigRequestedAt int64             `json:"last_config_requested_at"`
+		ServerTime            int64             `json:"server_time"`
 		Status              map[string]any    `json:"status,omitempty"`
 		CommandResult       map[string]any    `json:"command_result,omitempty"`
 		PendingCommand      map[string]any    `json:"pending_command,omitempty"`
