@@ -3095,34 +3095,34 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--ensure-v2net-dns-bootstrap-before-services" {
 		if err := os.MkdirAll(mihomoHome(), 0700); err != nil {
-			fmt.Fprintf(os.Stderr, "创建 Agent 数据目录失败: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "创建 Agent 数据目录失败: %v\n", err)
 			os.Exit(1)
 		}
 		path := mihomoConfigPath()
 		data, err := os.ReadFile(path)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "读取 Mihomo 配置失败: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "读取 Mihomo 配置失败: %v\n", err)
 			os.Exit(1)
 		}
 		var cfg map[string]interface{}
 		if err := yaml.Unmarshal(data, &cfg); err != nil {
-			fmt.Fprintf(os.Stderr, "解析 Mihomo 配置失败: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "解析 Mihomo 配置失败: %v\n", err)
 			os.Exit(1)
 		}
 		changed := ensureV2NetDirectRule(cfg)
 		dnsChanged, err := ensureV2NetDNSBootstrap(cfg)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "设置 v2net.cc DNS 引导失败: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "设置 v2net.cc DNS 引导失败: %v\n", err)
 			os.Exit(1)
 		}
 		if changed || dnsChanged {
 			normalized, err := yaml.Marshal(cfg)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "序列化 Mihomo 配置失败: %v\\n", err)
+				fmt.Fprintf(os.Stderr, "序列化 Mihomo 配置失败: %v\n", err)
 				os.Exit(1)
 			}
 			if err := atomicWriteFile(path, normalized, 0600); err != nil {
-				fmt.Fprintf(os.Stderr, "保存 v2net.cc DNS 引导配置失败: %v\\n", err)
+				fmt.Fprintf(os.Stderr, "保存 v2net.cc DNS 引导配置失败: %v\n", err)
 				os.Exit(1)
 			}
 		}
