@@ -208,6 +208,11 @@ jobs:
           assert 'systemctl restart mihomo || echo' in installer
           assert 'systemctl start "$UNIT" || echo' in installer
           assert 'trap on_install_error ERR' in installer
+          assert "trap 'on_install_signal INT 130' INT" in installer
+          assert "trap 'on_install_signal TERM 143' TERM" in installer
+          assert "trap 'on_install_signal HUP 129' HUP" in installer
+          assert 'trap - ERR INT TERM HUP' in installer
+          assert 'set +e' in transaction[transaction.index('rollback_install() {'):transaction.index('on_install_error() {')]
           assert 'ROLLBACK_READY=1' in installer
           assert 'ROLLBACK_READY=0' in installer
           assert 'trap - ERR' in installer
