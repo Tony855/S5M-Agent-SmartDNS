@@ -692,6 +692,7 @@ func TestLegacySmartDNSRoutingMigratesOncePerAuthorizedNode(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-routing-migration.db"))
 	if err != nil { t.Fatal(err) }
 	defer store.db.Close()
+	if _, err := store.db.Exec("DELETE FROM settings WHERE key='smartdns_routing_migrated_v1'"); err != nil { t.Fatal(err) }
 	if err := store.UpdateSettings(map[string]string{
 		"agent_token":"global-token",
 		"agent_machine_node-a":"token-a",
