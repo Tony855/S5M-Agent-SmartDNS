@@ -110,7 +110,7 @@ cat > "$TMP/insecure.conf" <<'CONF'
 IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
 CONF
 sudo chown root:root "$TMP/insecure.conf"
-sudo chmod 0644 "$TMP/insecure.conf"
+sudo chmod 0666 "$TMP/insecure.conf"
 if sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/insecure.conf" \
   DOCKER_CALL_LOG="$TMP/docker.log" bash "$SCRIPT" menu </dev/null >"$TMP/insecure.log" 2>&1; then
   echo "world-readable config unexpectedly loaded" >&2
@@ -125,6 +125,16 @@ if sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/config-link.conf" \
   exit 1
 fi
 grep -Fq '拒绝加载非普通文件或符号链接配置' "$TMP/symlink.log"
+
+# Legacy root-owned readable configs remain loadable but are tightened before sourcing.
+cat > "$TMP/legacy-readable.conf" <<'CONF'
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+CONF
+sudo chown root:root "$TMP/legacy-readable.conf"
+sudo chmod 0644 "$TMP/legacy-readable.conf"
+sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/legacy-readable.conf" \
+  DOCKER_CALL_LOG="$TMP/docker.log" bash "$SCRIPT" menu </dev/null >"$TMP/legacy-readable.log" 2>&1
+sudo test "$(stat -c '%a' "$TMP/legacy-readable.conf")" = "600"
 
 
 
