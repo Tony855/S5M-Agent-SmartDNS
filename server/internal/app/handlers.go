@@ -1537,6 +1537,14 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "备份数据库完整性检查失败")
 		return
 	}
+	// A restored backup may contain older auth versions and commands that
+	// were pending at backup time. Invalidate sessions and drop all queued
+	// commands before this database can replace the live store.
+	if err := candidate.InvalidateRestoredSecurityState(); err != nil {
+		_ = candidate.db.Close()
+		writeErr(w, http.StatusInternalServerError, "清理备份中的旧登录凭证和待执行命令失败，拒绝恢复")
+		return
+	}
 	admins, err := candidate.CountEnabledAdmins()
 	if err != nil || admins < 1 {
 		_ = candidate.db.Close()
