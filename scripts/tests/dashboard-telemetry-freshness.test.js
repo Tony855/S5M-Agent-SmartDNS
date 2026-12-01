@@ -127,6 +127,10 @@ for (const field of [
 }
 assert.equal(heartbeatBranch[0].includes('smartdnsEnabled: status.smartdns_enabled'), false,
   'runtime heartbeat must not overwrite the server desired SmartDNS state');
+for (const field of ['connections:', 'uploadSpeed:', 'downloadSpeed:']) {
+  assert.equal(heartbeatBranch[0].includes(field), false,
+    `heartbeat cached telemetry must not overwrite live ${field.replace(':', '')} values`);
+}
 
 assert.match(heartbeatBranch[0], /if \(receivedAt < latestKnownHeartbeat\) return;/,
   'older heartbeat events must not overwrite newer per-Agent state');
@@ -135,6 +139,8 @@ assert.match(heartbeatBranch[0], /Math\.max\([\s\S]*currentEntry[\s\S]*currentOv
 
 const telemetryBranch = source.match(/else if \(message\.type === 'agent\.telemetry\.updated'[\s\S]*?(?=else if \(\(message\.type === 'agent\.command\.updated')/);
 assert.ok(telemetryBranch, 'live telemetry event handler must exist');
+assert.match(telemetryBranch[0], /\.\.\.normalizeTelemetryFields\(status, receivedAt\)/,
+  'only timestamped telemetry events may update live Agent-list metrics');
 assert.match(telemetryBranch[0], /if \(remoteIndex >= 0 \|\| index >= 0\)[\s\S]*agentStatusRevision\+\+/,
   'telemetry that updates only the Agent list must invalidate an in-flight list snapshot');
 const commandBranch = source.match(/else if \(\(message\.type === 'agent\.command\.updated'[\s\S]*?(?=\n        \};)/);
