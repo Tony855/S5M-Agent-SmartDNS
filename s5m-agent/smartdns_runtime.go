@@ -686,7 +686,8 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 	var smartDNSConfigData []byte
 	if data, err := deps.readConfig(smartDNSConfigPath); err == nil {
 		smartDNSConfigData = data
-		sum := sha256.Sum256(bytes.TrimSpace(data))
+		// Keep the telemetry hash identical to the exact-byte WebSocket sync hash.
+		sum := sha256.Sum256(data)
 		status["smartdns_config_sha256"] = hex.EncodeToString(sum[:])
 		domesticListener := smartDNSConfigHasDomesticListener(data)
 		status["smartdns_domestic_listener"] = domesticListener
@@ -874,7 +875,7 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 		return "", fmt.Errorf("读取现有 SmartDNS 配置失败，拒绝重复应用: %w", readErr)
 	}
 	if replayHealthy {
-		sum := sha256.Sum256(bytes.TrimSpace(data))
+		sum := sha256.Sum256(data)
 		return hex.EncodeToString(sum[:]), nil
 	}
 	alreadyApplied, readErr := smartDNSConfigAlreadyApplied(smartDNSConfigPath, data)
@@ -884,7 +885,7 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 	if alreadyApplied && !smartDNSRuntimeEnabled() {
 		// A disabled node may safely stage a parser-validated config without
 		// starting the daemon. This also makes command replay idempotent.
-		sum := sha256.Sum256(bytes.TrimSpace(data))
+		sum := sha256.Sum256(data)
 		return hex.EncodeToString(sum[:]), nil
 	}
 	if alreadyApplied {
@@ -1021,7 +1022,7 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 				return "", fmt.Errorf("SmartDNS 已禁用且配置已暂存，但同步备份目录失败: %w", err)
 			}
 		}
-		sum := sha256.Sum256(bytes.TrimSpace(data))
+		sum := sha256.Sum256(data)
 		return hex.EncodeToString(sum[:]), nil
 	}
 
@@ -1051,7 +1052,7 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 	for time.Now().Before(deadline) {
 		newPID, pidErr := exec.Command("pidof", "smartdns").Output()
 		if pidErr == nil && len(bytes.TrimSpace(newPID)) > 0 && !bytes.Equal(bytes.TrimSpace(newPID), oldPID) && probeSmartDNSDNS() {
-			sum := sha256.Sum256(bytes.TrimSpace(data))
+			sum := sha256.Sum256(data)
 			if cleanupBackup {
 				if err := os.Remove(backupPath); err != nil && !os.IsNotExist(err) {
 					// The new configuration is already proven healthy. Keep the backup

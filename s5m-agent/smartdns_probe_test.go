@@ -916,7 +916,7 @@ func TestCollectSmartDNSStatusWithDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n")
-	configHash := sha256.Sum256(bytes.TrimSpace(config))
+	configHash := sha256.Sum256(config)
 	good := smartDNSStatusDependencies{
 		binaryInfo: func() (os.FileInfo, error) { return binaryInfo, nil },
 		readConfig: func(string) ([]byte, error) { return config, nil },

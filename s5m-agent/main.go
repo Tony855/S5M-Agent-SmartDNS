@@ -2654,7 +2654,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 						}
 					}
 					if commandErr == nil {
-						sum := sha256.Sum256(bytes.TrimSpace([]byte(cmd.Config)))
+						sum := sha256.Sum256([]byte(cmd.Config))
 						message = "SmartDNS/Mihomo 联合配置已应用并通过健康检查，SmartDNS SHA-256: " + hex.EncodeToString(sum[:])
 					}
 				case "set_smartdns_enabled":

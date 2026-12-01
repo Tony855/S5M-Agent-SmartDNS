@@ -811,6 +811,10 @@ func TestHandleGetAgentsExposesPendingAndCompletedCommandState(t *testing.T) {
 	const machineCode = "node_status"
 	pending := `{"id":"cmd-2","type":"update_mihomo","version":"v1.2.3","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`
 	previous := `{"id":"cmd-1","type":"update_mihomo","status":"failed","message":"previous update failed","updated_at":123}`
+	desiredYAML := "mixed-port: 7890\nsecret: test-secret\n\n"
+	if err := store.SaveNodeConfig(machineCode, desiredYAML); err != nil {
+		t.Fatalf("SaveNodeConfig: %v", err)
+	}
 	if err := store.UpdateSettings(map[string]string{
 		"agent_token":                         "global-secret",
 		"agent_machine_" + machineCode:        "dedicated-secret",
@@ -842,6 +846,14 @@ func TestHandleGetAgentsExposesPendingAndCompletedCommandState(t *testing.T) {
 	}
 	if node["last_config_requested_at"] != float64(1700000123) {
 		t.Fatalf("last_config_requested_at = %#v, want 1700000123", node["last_config_requested_at"])
+	}
+	desiredHash := sha256.Sum256([]byte(desiredYAML))
+	if node["desired_config_sha256"] != hex.EncodeToString(desiredHash[:]) {
+		t.Fatalf("desired_config_sha256 = %#v, want exact saved YAML hash %x", node["desired_config_sha256"], desiredHash)
+	}
+	trimmedHash := sha256.Sum256([]byte(strings.TrimSpace(desiredYAML)))
+	if node["desired_config_sha256"] == hex.EncodeToString(trimmedHash[:]) {
+		t.Fatal("desired_config_sha256 unexpectedly used trimmed YAML bytes")
 	}
 	pendingCommand, ok := node["pending_command"].(map[string]any)
 	if !ok || pendingCommand["id"] != "cmd-2" || pendingCommand["version"] != "v1.2.3" {
