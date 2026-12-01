@@ -464,3 +464,62 @@ func TestRollbackMihomoAndStartStopsServiceWhenRestoredServiceStartFails(t *test
 		t.Fatalf("restored binary = %q, err=%v", got, readErr)
 	}
 }
+
+func TestCopyFileAtomicReplacesDestinationAndPreservesExecutableMode(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source")
+	destination := filepath.Join(dir, "destination")
+	if err := os.WriteFile(source, []byte("known-good-mihomo-binary"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(destination, []byte("stale-binary"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := copyFileAtomic(source, destination); err != nil {
+		t.Fatalf("copyFileAtomic failed: %v", err)
+	}
+	got, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "known-good-mihomo-binary" {
+		t.Fatalf("destination content = %q, want copied source", got)
+	}
+	info, err := os.Stat(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o755 {
+		t.Fatalf("destination mode = %04o, want 0755", info.Mode().Perm())
+	}
+}
+
+func TestCopyFileAtomicMissingSourceLeavesDestinationUntouched(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "missing-source")
+	destination := filepath.Join(dir, "destination")
+	if err := os.WriteFile(destination, []byte("existing-known-good-binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := copyFileAtomic(source, destination); err == nil {
+		t.Fatal("copyFileAtomic accepted a missing source")
+	}
+	got, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "existing-known-good-binary" {
+		t.Fatalf("destination changed after source open failure: %q", got)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".mihomo-copy-") {
+			t.Fatalf("temporary copy file leaked after failure: %s", entry.Name())
+		}
+	}
+}
