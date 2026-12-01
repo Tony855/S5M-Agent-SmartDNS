@@ -2178,6 +2178,49 @@ func TestEnsureV2NetDirectRuleDeduplicatesExistingRules(t *testing.T) {
 	}
 }
 
+func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.T) {
+	data, err := os.ReadFile("smartdns/default-config-smartdns.yaml")
+	if err != nil {
+		t.Fatalf("read SmartDNS default config: %v", err)
+	}
+	var config map[string]interface{}
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		t.Fatalf("parse SmartDNS default config: %v", err)
+	}
+	dns, ok := config["dns"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("SmartDNS default DNS section missing: %#v", config["dns"])
+	}
+	policy, ok := dns["nameserver-policy"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("SmartDNS default nameserver-policy missing: %#v", dns["nameserver-policy"])
+	}
+	resolvers, ok := policy["+.v2net.cc"].([]interface{})
+	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
+		t.Fatalf("controller domain must use independent DoT resolvers: %#v", policy["+.v2net.cc"])
+	}
+	tun, ok := config["tun"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("SmartDNS default TUN section missing: %#v", config["tun"])
+	}
+	hijack, ok := tun["dns-hijack"].([]interface{})
+	if !ok {
+		t.Fatalf("SmartDNS default must hijack system DNS: %#v", tun["dns-hijack"])
+	}
+	for _, required := range []string{"any:53", "tcp://any:53"} {
+		found := false
+		for _, raw := range hijack {
+			if raw == required {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("SmartDNS default DNS hijack missing %q: %#v", required, hijack)
+		}
+	}
+}
+
 func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	cfg := map[string]interface{}{
 		"dns": map[string]interface{}{
