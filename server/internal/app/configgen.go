@@ -1041,8 +1041,7 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 			}
 		}
 	}
-	// Capability and desired state are per Agent. Global routing strategy must
-	// never leak into the controller config, and an explicit node disable wins
+	// Capability, desired state, and routing strategy are per Agent. An explicit node disable wins
 	// over any stale global strategy or healthy heartbeat.
 	nodeSmartDNSDisabled := strings.TrimSpace(machineCode) != "" &&
 		strings.EqualFold(strings.TrimSpace(settings["smartdns_enabled_"+machineCode]), "false")
@@ -1050,7 +1049,8 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 			yml, err = removeGeneratedSmartDNSProcessRules(yml)
 			if err != nil { return "", err }
 		}
-	rawRouting, routingSettingExists := settings["smartdns_routing_config"]
+	routingKey := "smartdns_routing_config_" + strings.TrimSpace(machineCode)
+	rawRouting, routingSettingExists := settings[routingKey]
 	applySharedFallback := false
 	var routing SmartDNSRoutingConfig
 	if routingSettingExists && strings.TrimSpace(rawRouting) != "" {
