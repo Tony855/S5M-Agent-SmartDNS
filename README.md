@@ -4,7 +4,7 @@ Unified source repository for both the S5M-Server controller and the S5M Agent. 
 
 - **Controller (S5M-Server):** native Linux service, installed with `sudo bash scripts/install.sh`; systemd service `s5m-server`.
 - **Agent with SmartDNS:** `ghcr.io/tony855/s5m-agent-smartdns:dev`.
-- **Agent without SmartDNS:** `ghcr.io/tony855/s5m-agent:dev`.
+- **Agent without SmartDNS:** `ghcr.io/tony855/s5m-agent-no-smartdns:dev` (separate GHCR package to prevent collisions with legacy images from other repositories).
 - **Architectures:** Linux AMD64 and ARM64 for both Agent image variants.
 - **SmartDNS listener (SmartDNS image only):** container loopback `127.0.0.1:6053` (UDP/TCP).
 - **Persistent Agent data:** `/data`.
