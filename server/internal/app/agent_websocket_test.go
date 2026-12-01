@@ -2261,3 +2261,41 @@ func TestBrowserEventsWebSocketRejectsStaleAuthVersionTicket(t *testing.T) {
 		t.Fatalf("stale ticket response = %v, want HTTP 401; err=%v", response, err)
 	}
 }
+
+
+func TestAgentSmartDNSReadRejectsUnsafeSnapshotAndPreservesLastKnownGood(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	const previous = "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com"
+	if err := app.store.UpdateSettings(map[string]string{"smartdns_config_" + code: previous}); err != nil {
+		t.Fatalf("seed last-known-good config: %v", err)
+	}
+	const commandID = "read-unsafe-snapshot"
+	payload, err := json.Marshal(map[string]string{"id": commandID, "type": "read_smartdns_config"})
+	if err != nil {
+		t.Fatalf("marshal read command: %v", err)
+	}
+	if err := app.store.QueueAgentSmartDNSReadCommand(code, string(payload)); err != nil {
+		t.Fatalf("queue SmartDNS read: %v", err)
+	}
+
+	_, matched, err := app.store.AckAgentCommandWithConfig(code, commandID, "success", "read complete",
+		"bind 0.0.0.0:53\ninclude /tmp/evil.conf\nserver 8.8.8.8", time.Now().Unix())
+	if err != nil || !matched {
+		t.Fatalf("ack invalid snapshot: matched=%v err=%v", matched, err)
+	}
+	got, err := app.store.GetSetting("smartdns_config_" + code)
+	if err != nil || got != previous {
+		t.Fatalf("invalid snapshot replaced last-known-good config: got=%q err=%v", got, err)
+	}
+	resultRaw, err := app.store.GetSetting("agent_command_result_" + code)
+	if err != nil {
+		t.Fatalf("read command result: %v", err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal([]byte(resultRaw), &result); err != nil {
+		t.Fatalf("decode command result: %v", err)
+	}
+	if result["status"] != "failed" {
+		t.Fatalf("invalid snapshot result status = %v, want failed", result["status"])
+	}
+}
