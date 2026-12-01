@@ -1468,7 +1468,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 
 	generatedPerClientSmartDNS := ""
 	if ingressContract != nil {
-		rawRouting, readErr := a.store.GetSetting("smartdns_routing_config")
+		rawRouting, readErr := a.store.GetSetting("smartdns_routing_config_" + machineCode)
 		if readErr != nil {
 			return fmt.Errorf("读取 per-client SmartDNS 路由设置失败: %w", readErr)
 		}
