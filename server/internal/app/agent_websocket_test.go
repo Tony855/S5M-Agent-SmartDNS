@@ -651,6 +651,26 @@ func TestHTTPAgentHeartbeatAcceptsCompleteTelemetry(t *testing.T) {
 	}
 }
 
+// TestAgentTelemetrySequenceClearedWhenOfflineBindingIsRevoked verifies that
+// sequence state is removed even when the Agent has no active WebSocket session.
+func TestAgentTelemetrySequenceClearedWhenOfflineBindingIsRevoked(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	app.agentTelemetrySeq = map[string]uint64{code: 42}
+
+	revokeReq := httptest.NewRequest(http.MethodDelete, "/api/v1/agents?code="+code, nil)
+	revokeRec := httptest.NewRecorder()
+	app.handleDeleteAgent(revokeRec, revokeReq)
+	if revokeRec.Code != http.StatusOK {
+		t.Fatalf("revoke status = %d, want 200; body=%s", revokeRec.Code, revokeRec.Body.String())
+	}
+	if _, ok := app.agentTelemetrySeq[code]; ok {
+		t.Fatalf("offline Agent telemetry sequence was retained after revocation: %#v", app.agentTelemetrySeq)
+	}
+	if _, ok := app.agentWSConnections[code]; ok {
+		t.Fatal("offline Agent unexpectedly had an active WebSocket session")
+	}
+}
+
 // TestAgentWebSocketCannotPersistHeartbeatAfterAuthorizationRevocation verifies
 // that deleting an Agent binding invalidates its already-open WebSocket session.
 func TestAgentWebSocketCannotPersistHeartbeatAfterAuthorizationRevocation(t *testing.T) {
