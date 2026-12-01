@@ -356,7 +356,6 @@ jobs:
             org.opencontainers.image.title=S5M Agent + SmartDNS
             org.opencontainers.image.source=https://github.com/Tony855/S5M-Agent-SmartDNS
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
-            org.opencontainers.image.source=https://github.com/Tony855/S5M-Agent-SmartDNS
             org.opencontainers.image.revision=${{ github.sha }}
           provenance: true
           sbom: true
