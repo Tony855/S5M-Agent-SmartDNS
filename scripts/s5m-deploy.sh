@@ -136,6 +136,41 @@ find_image_tar() {
   return 1
 }
 
+# The legacy offline bundle is explicitly an AMD64 image. Never guess a source
+# tag from the local Docker cache: an unrelated/old image may match first.
+pin_imported_image() {
+  local platform source_id local_id
+  platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE_SRC")" || {
+    die "导入包中缺少预期镜像：$IMAGE_SRC"
+    return 1
+  }
+  [[ "$platform" == "linux/amd64" ]] || {
+    die "镜像架构不匹配：$IMAGE_SRC 为 $platform，当前离线安装包要求 linux/amd64"
+    return 1
+  }
+  source_id="$(docker image inspect --format '{{.Id}}' "$IMAGE_SRC")" || {
+    die "无法读取导入镜像 ID：$IMAGE_SRC"
+    return 1
+  }
+  [[ "$source_id" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+    die "导入镜像 ID 格式无效：$source_id"
+    return 1
+  }
+  docker tag "$IMAGE_SRC" "$IMAGE_LOCAL" || {
+    die "无法将已验证镜像标记为 $IMAGE_LOCAL"
+    return 1
+  }
+  local_id="$(docker image inspect --format '{{.Id}}' "$IMAGE_LOCAL")" || {
+    die "无法核实本地部署镜像 ID：$IMAGE_LOCAL"
+    return 1
+  }
+  [[ "$local_id" == "$source_id" ]] || {
+    die "本地部署标签与已验证镜像 ID 不一致，拒绝启动"
+    return 1
+  }
+  log "已验证离线镜像：$platform $source_id"
+}
+
 case "$ENABLE_TUN" in
   0) ;;
   1) [ -c /dev/net/tun ] || die "ENABLE_TUN=1 但宿主机缺少字符设备 /dev/net/tun" ;;
@@ -168,10 +203,7 @@ for i in 1 2 3; do
 done
 [ "$ok" -eq 1 ] || die "docker load 失败；检查镜像文件、磁盘空间和权限"
 
-docker tag "$IMAGE_SRC" "$IMAGE_LOCAL" 2>/dev/null || {
-  src="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^s5m-agent' | head -n1 || true)"
-  [ -n "$src" ] && docker tag "$src" "$IMAGE_LOCAL" || die "找不到 s5m-agent 镜像"
-}
+pin_imported_image || die "离线镜像身份校验失败，拒绝继续部署"
 
 validate_data_dir_path || die "数据目录路径不安全，拒绝挂载。"
 log "保留持久化数据目录：$DATA_DIR"
