@@ -302,9 +302,6 @@ jobs:
       - name: Verify official Agent image source and revision
         run: bash scripts/tests/image-identity.sh
 
-      - name: Verify official Agent image source and revision
-        run: bash scripts/tests/image-identity.sh
-
       - name: Verify Compose management Web loopback binding
         run: bash scripts/tests/compose-web-bind.sh
 
