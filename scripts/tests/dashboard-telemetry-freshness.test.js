@@ -117,6 +117,11 @@ for (const field of [
 assert.equal(heartbeatBranch[0].includes('smartdnsEnabled: status.smartdns_enabled'), false,
   'runtime heartbeat must not overwrite the server desired SmartDNS state');
 
+assert.match(heartbeatBranch[0], /if \(receivedAt < latestKnownHeartbeat\) return;/,
+  'older heartbeat events must not overwrite newer per-Agent state');
+assert.match(heartbeatBranch[0], /Math\.max\([\s\S]*currentEntry[\s\S]*currentOverviewNode/,
+  'heartbeat ordering compares both the Agent list and dashboard overview timestamps');
+
 const telemetryBranch = source.match(/else if \(message\.type === 'agent\.telemetry\.updated'[\s\S]*?(?=else if \(\(message\.type === 'agent\.command\.updated')/);
 assert.ok(telemetryBranch, 'live telemetry event handler must exist');
 assert.equal(telemetryBranch[0].includes('online: true'), false, 'telemetry must never mark an Agent online');
