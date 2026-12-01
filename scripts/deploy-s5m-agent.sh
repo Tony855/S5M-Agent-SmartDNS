@@ -20,8 +20,10 @@ ENABLE_PER_CLIENT_INGRESS="0"
 ENABLE_PER_CLIENT_INGRESS_IPV6="0"
 
 # 端口映射（数组内成对出现：参数 值 参数 值 ...）
+# Publish the Agent web UI on every host interface (public IPv4/IPv6 as configured).
+# Mihomo remains loopback-only and is never exposed by this mapping.
 PORT_MAP=(
-  "-p" "127.0.0.1:80:80/tcp"
+  "-p" "0.0.0.0:80:80/tcp"
   "-p" "127.0.0.1:7890:7890/tcp"
   "-p" "127.0.0.1:7890:7890/udp"
 )
@@ -364,11 +366,11 @@ validate_ingress_options() {
   for spec in "${PORT_MAP[@]}"; do
     [[ "$spec" == "-p" ]] && continue
     if [[ "$spec" =~ :80(/tcp)?$ ]] && [[ "$spec" != 127.0.0.1:* && "$spec" != "[::1]:"* ]]; then
-      if [[ "${ALLOW_PUBLIC_WEB_BIND:-false}" != "true" ]]; then
-        err "管理 Web 端口必须绑定 127.0.0.1 或 ::1；如确需直接公开，显式设置 ALLOW_PUBLIC_WEB_BIND=true"
+      if [[ "${ALLOW_PUBLIC_WEB_BIND:-true}" != "true" ]]; then
+        err "公网管理 Web 端口绑定已被显式禁用（ALLOW_PUBLIC_WEB_BIND=false）"
         return 1
       fi
-      warn "管理 Web 端口将绑定非 loopback 地址；请确认防火墙和访问控制已配置"
+      warn "管理 Web 端口将直接绑定公网/所有宿主机接口；HTTP 无 TLS，请确认访问控制和防火墙已配置"
     fi
     if [[ "$spec" =~ :6055(/|$) ]]; then
       err "禁止在 PORT_MAP 中手工映射 6055；请使用 ENABLE_PER_CLIENT_INGRESS 以确保仅 loopback/routed-only 映射"
@@ -913,7 +915,7 @@ change_data_dir() {
 
 change_ports() {
   echo "当前端口映射: $(ports_display)"
-  echo "请输入新的端口映射，用空格分隔，带协议（例如: 127.0.0.1:80:80/tcp 127.0.0.1:7890:7890/tcp 127.0.0.1:7890:7890/udp）"
+  echo "请输入新的端口映射，用空格分隔，带协议（例如: 0.0.0.0:80:80/tcp 127.0.0.1:7890:7890/tcp 127.0.0.1:7890:7890/udp）"
   read -rp "> " input
   [[ -z "${input}" ]] && { warn "未修改"; return; }
   local new_ports=() m
