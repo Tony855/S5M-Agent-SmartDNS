@@ -82,6 +82,18 @@ assert.match(formatTimestamp(1793700000), /^[0-9]{4}[/][0-9]{2}[/][0-9]{2} [0-9]
 assert.equal(formatTimestamp(0), '', 'missing timestamps remain empty');
 assert.equal(formatTimestamp('invalid'), '', 'invalid timestamps remain empty');
 
+const heartbeatBranch = source.match(/if \(message\.type === 'agent\.status\.updated'[\s\S]*?(?=else if \(message\.type === 'agent\.telemetry\.updated')/);
+assert.ok(heartbeatBranch, 'live Agent heartbeat event handler must exist');
+for (const field of [
+  'smartdnsBinaryAvailable:', 'smartdnsAvailable:', 'smartdnsRunning:',
+  'smartdnsDomesticListener:', 'smartdnsDomesticReported:',
+  'smartdnsDNSHealthy:', 'smartdnsLastError:', 'smartdnsVersion:', 'smartdnsConfigHash:'
+]) {
+  assert.equal(heartbeatBranch[0].includes(field), true, `live heartbeat must refresh ${field.replace(':', '')}`);
+}
+assert.equal(heartbeatBranch[0].includes('smartdnsEnabled: status.smartdns_enabled'), false,
+  'runtime heartbeat must not overwrite the server desired SmartDNS state');
+
 const telemetryBranch = source.match(/else if \(message\.type === 'agent\.telemetry\.updated'[\s\S]*?(?=else if \(\(message\.type === 'agent\.command\.updated')/);
 assert.ok(telemetryBranch, 'live telemetry event handler must exist');
 assert.equal(telemetryBranch[0].includes('online: true'), false, 'telemetry must never mark an Agent online');
