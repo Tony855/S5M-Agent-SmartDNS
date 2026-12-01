@@ -10,8 +10,9 @@ CONFIG_FILE="${CONFIG_FILE:-/root/.s5m-agent.conf}"
 
 # ================= 默认配置 =================
 CONTAINER_NAME="s5m-agent"
-IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"
+SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"
 NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"
+IMAGE="${SMARTDNS_IMAGE}"
 DATA_DIR="/opt/s5m-agent/data"
 TZ_VAL="Asia/Shanghai"
 RESTART_POLICY="unless-stopped"
@@ -46,6 +47,17 @@ EXTRA_ENVS=()
 if [[ -f "${CONFIG_FILE}" ]]; then
   # shellcheck disable=SC1090
   source "${CONFIG_FILE}"
+fi
+
+# Migrate the retired generic package name to the canonical no-SmartDNS
+# package. The old generic package was the no-SmartDNS build; preserve its
+# tag so operators do not silently jump release channels.
+LEGACY_IMAGE_MIGRATED="false"
+if [[ "${IMAGE}" =~ ^ghcr\.io/tony855/s5m-agent:([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$ ]]; then
+  LEGACY_IMAGE_TAG="${BASH_REMATCH[1]}"
+  IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:${LEGACY_IMAGE_TAG}"
+  LEGACY_IMAGE_MIGRATED="true"
+  printf '[S5M-Agent][WARN] 检测到已废弃镜像名，已迁移为：%s\n' "${IMAGE}" >&2
 fi
 
 # Enforce canonical GHCR package and OCI source/revision before deployment.
@@ -329,6 +341,12 @@ save_config() {
   } > "${CONFIG_FILE}"
   log "配置已保存到 ${CONFIG_FILE}"
 }
+
+# Persist a legacy image-name migration immediately so the retired alias is
+# not reintroduced on the next menu invocation.
+if [[ "${LEGACY_IMAGE_MIGRATED}" == "true" ]]; then
+  save_config
+fi
 
 # ---------- 验证 ----------
 validate_ingress_options() {
@@ -855,11 +873,34 @@ change_name() {
 }
 
 change_image() {
-  read -rp "新镜像地址 [${IMAGE}]: " input
-  [[ -z "${input}" ]] && { warn "未修改"; return; }
-  IMAGE="${input}"
-  log "镜像已更新（需重建容器生效）"
-  warn "提示：要长期生效请选 19) 保存配置"
+  echo "请选择官方 Agent 镜像类型："
+  echo "  1) 带 SmartDNS     ${SMARTDNS_IMAGE}"
+  echo "  2) 不带 SmartDNS   ${NO_SMARTDNS_IMAGE}"
+  read -rp "选择 [1/2，默认保持当前配置]: " input
+  [[ -z "${input}" ]] && { warn "保持当前镜像不变"; return; }
+
+  local candidate variant
+  case "${input}" in
+    1) candidate="${SMARTDNS_IMAGE}"; variant="smartdns" ;;
+    2) candidate="${NO_SMARTDNS_IMAGE}"; variant="no-smartdns" ;;
+    *) warn "无效选择；只允许使用上述两个官方镜像"; return 1 ;;
+  esac
+
+  log "拉取官方镜像 ${candidate}"
+  docker pull "${candidate}" || { err "镜像拉取失败，当前配置保持不变"; return 1; }
+  s5m_validate_image_identity "${candidate}" "${variant}" || {
+    err "镜像身份校验失败，当前配置保持不变"
+    return 1
+  }
+
+  IMAGE="${candidate}"
+  if [[ "${variant}" == "no-smartdns" ]]; then
+    ENABLE_PER_CLIENT_INGRESS="0"
+    ENABLE_PER_CLIENT_INGRESS_IPV6="0"
+  fi
+  save_config
+  log "镜像选择已保存：${IMAGE}"
+  warn "当前运行中的容器不会被更改；选择 1) 重新部署后生效，数据目录将保留"
 }
 
 change_data_dir() {
@@ -872,7 +913,7 @@ change_data_dir() {
 
 change_ports() {
   echo "当前端口映射: $(ports_display)"
-  echo "请输入新的端口映射，用空格分隔，带协议（例如: 80:80/tcp 127.0.0.1:7890:7890/tcp 127.0.0.1:7890:7890/udp）"
+  echo "请输入新的端口映射，用空格分隔，带协议（例如: 127.0.0.1:80:80/tcp 127.0.0.1:7890:7890/tcp 127.0.0.1:7890:7890/udp）"
   read -rp "> " input
   [[ -z "${input}" ]] && { warn "未修改"; return; }
   local new_ports=() m
@@ -977,7 +1018,7 @@ show_menu() {
   echo "  11) 查看全部容器列表（含已停止）"
   echo "  ── 部署配置 ──"
   echo "  12) 修改容器名称"
-  echo "  13) 修改镜像"
+  echo "  13) 选择官方镜像类型（带 SmartDNS / 不带 SmartDNS）"
   echo "  14) 修改数据目录"
   echo "  15) 修改端口映射"
   echo "  16) 修改时区"
