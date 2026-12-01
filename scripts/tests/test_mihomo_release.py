@@ -86,6 +86,32 @@ class MihomoReleaseTests(unittest.TestCase):
                     mihomo_release.download_verified(asset, output)
             self.assertFalse(output.exists())
 
+    def test_download_enforces_archive_size_limit_and_cleans_temporary_files(self):
+        document, payload = self.release()
+        asset = mihomo_release.resolve_asset(document, "amd64")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "mihomo"
+            output.write_bytes(b"old-binary")
+            with patch.object(mihomo_release, "MAX_ARCHIVE_BYTES", 1), \
+                 patch.object(mihomo_release.urllib.request, "urlopen", return_value=io.BytesIO(payload)):
+                with self.assertRaises(mihomo_release.ReleaseError):
+                    mihomo_release.download_verified(asset, output)
+            self.assertEqual(output.read_bytes(), b"old-binary")
+            self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ["mihomo"])
+
+    def test_download_enforces_decompressed_size_limit_and_preserves_old_binary(self):
+        document, payload = self.release()
+        asset = mihomo_release.resolve_asset(document, "amd64")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "mihomo"
+            output.write_bytes(b"old-binary")
+            with patch.object(mihomo_release, "MAX_BINARY_BYTES", 5), \
+                 patch.object(mihomo_release.urllib.request, "urlopen", return_value=io.BytesIO(payload)):
+                with self.assertRaises(mihomo_release.ReleaseError):
+                    mihomo_release.download_verified(asset, output)
+            self.assertEqual(output.read_bytes(), b"old-binary")
+            self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ["mihomo"])
+
     def test_download_rejects_invalid_gzip(self):
         bad_payload = b"not-a-gzip-stream"
         tag = "v1.19.20"
