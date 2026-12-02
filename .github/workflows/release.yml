@@ -12,11 +12,6 @@ on:
         required: false
         default: false
         type: boolean
-      publish:
-        description: "明确授权将正式多架构镜像发布到 GHCR"
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -325,7 +320,7 @@ jobs:
 
   publish:
     name: Publish versioned multi-arch image (manual opt-in)
-    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [prepare, test-amd64, test-arm64]
     runs-on: ubuntu-latest
     permissions:
@@ -363,7 +358,7 @@ jobs:
 
   publish-no-smartdns:
     name: Publish versioned no-SmartDNS multi-arch image (manual opt-in)
-    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [prepare, test-no-smartdns]
     runs-on: ubuntu-latest
     permissions:
@@ -398,15 +393,6 @@ jobs:
   github-release:
     name: Create GitHub Release
     needs: [prepare, test-amd64, test-arm64, test-no-smartdns, publish, publish-no-smartdns]
-    if: >-
-      always() &&
-      needs.prepare.result == 'success' &&
-      needs.test-amd64.result == 'success' &&
-      needs.test-arm64.result == 'success' &&
-      (needs.publish.result == 'success' ||
-       (needs.publish.result == 'skipped' && inputs.publish != true)) &&
-      (needs.publish-no-smartdns.result == 'success' ||
-       (needs.publish-no-smartdns.result == 'skipped' && inputs.publish != true))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -433,5 +419,22 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: S5M Agent + SmartDNS ${{ needs.prepare.outputs.tag }}
           generate_release_notes: true
+          append_body: true
+          body: |
+            ## Container images
+
+            Multi-architecture images are published to GitHub Container Registry for `linux/amd64` and `linux/arm64`.
+
+            **S5M Agent + SmartDNS**
+            ```bash
+            docker pull ghcr.io/tony855/s5m-agent-smartdns:${{ needs.prepare.outputs.version }}
+            ```
+            [Open SmartDNS image package](https://github.com/Tony855/S5M-Agent-SmartDNS/pkgs/container/s5m-agent-smartdns)
+
+            **S5M Agent without SmartDNS**
+            ```bash
+            docker pull ghcr.io/tony855/s5m-agent-no-smartdns:${{ needs.prepare.outputs.version }}
+            ```
+            [Open no-SmartDNS image package](https://github.com/Tony855/S5M-Agent-SmartDNS/pkgs/container/s5m-agent-no-smartdns)
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           fail_on_unmatched_files: false
