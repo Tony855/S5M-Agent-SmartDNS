@@ -530,7 +530,7 @@ s5m_image_version() {
     err "镜像不是有效的稳定正式版本（OCI version=$version）：$image_ref"
     return 1
   fi
-  printf '%s\\n' "$version"
+  printf '%s\n' "$version"
 }
 
 LATEST_RELEASE_VERSION=""
