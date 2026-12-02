@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +21,36 @@ import (
 	"github.com/gorilla/websocket"
 	"gopkg.in/yaml.v3"
 )
+
+func TestAgentControlPlaneResolverUsesMihomoDNSOnRouterOS(t *testing.T) {
+	listener, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	t.Setenv("S5M_ROUTEROS", "1")
+	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", listener.LocalAddr().String())
+
+	resolver := agentControlPlaneResolver()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	conn, err := resolver.Dial(ctx, "udp", "192.0.2.53:53")
+	if err != nil {
+		t.Fatalf("RouterOS resolver did not dial local Mihomo DNS: %v", err)
+	}
+	defer conn.Close()
+	if got, want := conn.RemoteAddr().String(), listener.LocalAddr().String(); got != want {
+		t.Fatalf("DNS destination = %q, want local Mihomo listener %q", got, want)
+	}
+}
+
+func TestAgentControlPlaneResolverUsesSystemDNSOutsideRouterOS(t *testing.T) {
+	t.Setenv("S5M_ROUTEROS", "0")
+	if got := agentControlPlaneResolver(); got != net.DefaultResolver {
+		t.Fatal("non-RouterOS Agent must retain the platform system resolver")
+	}
+}
 
 func TestAgentBindRequestsAreSerialized(t *testing.T) {
 	var active atomic.Int32

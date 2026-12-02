@@ -198,6 +198,24 @@ RouterOS 镜像不包含 SmartDNS。节点独立配置使用主控下发的 Miho
 - 先验证 DNS bootstrap、主控域名解析、Agent 心跳和 Mihomo 配置加载；
 - 不把容器 TCP/80 误认为 HTTP/SOCKS 代理端口。
 
+### RouterOS 控制面 DNS 引导
+
+RouterOS Agent 不依赖容器继承的系统 DNS 来解析主控域名。Agent 的 Go DNS 解析器固定查询 Mihomo 本地监听 `127.0.0.1:5353`；每次主控配置同步时，运行时安全规范化都会重新确保：
+
+- Mihomo DNS 已启用，且只在容器 loopback 的 `127.0.0.1:5353` 监听；
+- `+.v2net.cc` 使用 `tls://223.5.5.5` 和 `tls://223.6.6.6`；
+- v2net.cc 域名不走 fake-ip，DoT 上游 IP 使用 DIRECT 规则；
+- Agent 的 WebSocket、主控 HTTP 和主控地址排除路由解析都使用这条本地 DNS 路径。
+
+在容器 shell 中可分别检查 Mihomo DNS 与 Agent 自身 Go resolver：
+
+```sh
+dig +short +time=4 +tries=1 @127.0.0.1 -p 5353 bind.v2net.cc A
+/app/s5m-agent --check-controller-dns bind.v2net.cc
+```
+
+两条命令都应返回真实 IP 地址。若失败，检查 RouterOS 出站 NAT/防火墙是否允许容器访问 DoT 上游的 TCP/853，以及是否允许 Agent 访问主控 HTTPS 的 TCP/443。该检查只证明域名解析成功；注册 Token、证书和 WebSocket 连通性仍需单独验收。
+
 **TUN/透明代理不属于本手册已验证功能。** RouterOS 的容器设备节点、capability、策略路由和防火墙行为与普通 Docker Linux 主机不同。只有在具体型号和 RouterOS 版本上完成 \`/dev/net/tun\`、权限、路由回程、DNS 接管和重启验收后，才可考虑单独启用；不要在生产路由器上直接打开开关试验。
 
 ## 8. 升级和回滚

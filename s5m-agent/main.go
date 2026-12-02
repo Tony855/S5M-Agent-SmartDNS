@@ -78,13 +78,105 @@ func safeAgentRegistrationFailure(status int, body []byte) string {
 	}
 }
 
-func newAgentRegistrationHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: 10 * time.Second,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
+const routerOSControlPlaneDNSDefault = "127.0.0.1:5353"
+
+func routerOSControlPlaneDNSAddress() string {
+	if address := strings.TrimSpace(os.Getenv("S5M_ROUTEROS_CONTROL_DNS")); address != "" {
+		return address
+	}
+	return routerOSControlPlaneDNSDefault
+}
+
+// newRouterOSControlPlaneResolver sends Go DNS queries to Mihomo's local
+// bootstrap listener. The listener uses the v2net.cc DoT policy configured
+// before s6 starts the Agent, so controller resolution does not depend on the
+// RouterOS container's inherited /etc/resolv.conf.
+func newRouterOSControlPlaneResolver(dnsAddress string) *net.Resolver {
+	if strings.TrimSpace(dnsAddress) == "" {
+		dnsAddress = routerOSControlPlaneDNSDefault
+	}
+	return &net.Resolver{
+		PreferGo:     true,
+		StrictErrors: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			dialer := net.Dialer{Timeout: 3 * time.Second}
+			return dialer.DialContext(ctx, network, dnsAddress)
 		},
 	}
+}
+
+func agentControlPlaneResolver() *net.Resolver {
+	if isRouterOSRuntime() {
+		return newRouterOSControlPlaneResolver(routerOSControlPlaneDNSAddress())
+	}
+	return net.DefaultResolver
+}
+
+func newAgentControlPlaneDialer() *net.Dialer {
+	return &net.Dialer{
+		Timeout:   10 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Resolver:  agentControlPlaneResolver(),
+	}
+}
+
+// newAgentHTTPClient applies the same RouterOS DNS path to HTTPS control-plane
+// and release downloads while preserving normal system DNS on other platforms.
+func newAgentHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			Proxy:             http.ProxyFromEnvironment,
+			DialContext:       newAgentControlPlaneDialer().DialContext,
+			ForceAttemptHTTP2: true,
+		},
+	}
+}
+
+func newAgentWebSocketDialer() *websocket.Dialer {
+	dialer := newAgentControlPlaneDialer()
+	return &websocket.Dialer{
+		HandshakeTimeout: 8 * time.Second,
+		NetDialContext:   dialer.DialContext,
+	}
+}
+
+func lookupAgentControlPlaneHostIPs(ctx context.Context, host string) ([]net.IP, error) {
+	host = strings.TrimSuffix(strings.TrimSpace(host), ".")
+	if host == "" {
+		return nil, fmt.Errorf("主控域名无效")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IP{ip}, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return agentControlPlaneResolver().LookupIP(ctx, "ip", host)
+}
+
+func checkAgentControlPlaneDNS(host string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	ips, err := lookupAgentControlPlaneHostIPs(ctx, host)
+	if err != nil {
+		return fmt.Errorf("Agent 控制面 DNS 解析失败（%s）: %w", host, err)
+	}
+	if len(ips) == 0 {
+		return fmt.Errorf("Agent 控制面 DNS 未返回 A/AAAA 地址（%s）", host)
+	}
+	for _, ip := range ips {
+		fmt.Println(ip.String())
+	}
+	return nil
+}
+
+func newAgentRegistrationHTTPClient() *http.Client {
+	client := newAgentHTTPClient(10 * time.Second)
+	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return client
 }
 
 func normalizeCentralURLInput(raw string) (string, error) {
@@ -308,8 +400,10 @@ func resolvedCentralRouteCIDRs(centralURL string) ([]string, error) {
 	if ip := net.ParseIP(host); ip != nil {
 		ips = append(ips, ip)
 	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 		var err error
-		ips, err = net.LookupIP(host)
+		ips, err = lookupAgentControlPlaneHostIPs(ctx, host)
 		if err != nil {
 			return nil, fmt.Errorf("解析主控域名 %s 失败: %w", host, err)
 		}
@@ -1361,7 +1455,7 @@ func fetchAgentConfigWebSocket(cfg Config, localHash string) ([]byte, bool, erro
 	base.RawPath = ""
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+cfg.Token)
-	conn, response, err := (&websocket.Dialer{HandshakeTimeout: 8 * time.Second}).Dial(base.String(), header)
+	conn, response, err := newAgentWebSocketDialer().Dial(base.String(), header)
 	if err != nil {
 		if response != nil {
 			return nil, false, fmt.Errorf("WebSocket 握手失败：HTTP %d：%w", response.StatusCode, err)
@@ -1433,7 +1527,7 @@ func reportHeartbeatWebSocket(cfg Config, status map[string]any) error {
 	base.RawPath = ""
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+cfg.Token)
-	dialer := websocket.Dialer{HandshakeTimeout: 8 * time.Second}
+	dialer := newAgentWebSocketDialer()
 	conn, response, err := dialer.Dial(base.String(), header)
 	if err != nil {
 		if response != nil {
@@ -1493,7 +1587,7 @@ func reportHeartbeatHTTP(cfg Config, status map[string]any) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cfg.Token)
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := newAgentHTTPClient(10 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -1535,7 +1629,7 @@ func processAgentCommandWebSocket(cfg Config) error {
 	base.RawPath = ""
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+cfg.Token)
-	conn, response, err := (&websocket.Dialer{HandshakeTimeout: 8 * time.Second}).Dial(base.String(), header)
+	conn, response, err := newAgentWebSocketDialer().Dial(base.String(), header)
 	if err != nil {
 		if response != nil {
 			return fmt.Errorf("WebSocket 握手失败：HTTP %d：%w", response.StatusCode, err)
@@ -1672,7 +1766,7 @@ func processAgentCommand(cfg Config) error {
 		return err
 	}
 	request.Header.Set("Authorization", "Bearer "+cfg.Token)
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := newAgentHTTPClient(10 * time.Second)
 	response, err := client.Do(request)
 	if err != nil {
 		return err
@@ -1712,7 +1806,7 @@ func processAgentCommand(cfg Config) error {
 	}
 	ackReq.Header.Set("Authorization", "Bearer "+cfg.Token)
 	ackReq.Header.Set("Content-Type", "application/json")
-	ackResp, err := (&http.Client{Timeout: 10 * time.Second}).Do(ackReq)
+	ackResp, err := newAgentHTTPClient(10 * time.Second).Do(ackReq)
 	if err != nil {
 		return fmt.Errorf("执行命令后上报结果失败: %w", err)
 	}
@@ -1924,7 +2018,7 @@ func updateMihomoKernel(cmd agentCommand) (result string, retErr error) {
 	if err != nil {
 		return "", err
 	}
-	client := &http.Client{Timeout: 3 * time.Minute}
+	client := newAgentHTTPClient(3 * time.Minute)
 	stage = "download"
 	compressed, err := downloadMihomoAsset(client, request, 4, time.Sleep)
 	if err != nil {
@@ -2412,7 +2506,7 @@ func probeControllerHTTP(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	resp, err := newAgentHTTPClient(5 * time.Second).Do(req)
 	if err != nil {
 		return err
 	}
@@ -2552,7 +2646,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	base.RawPath = ""
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+cfg.Token)
-	dialer := websocket.Dialer{HandshakeTimeout: 8 * time.Second}
+	dialer := newAgentWebSocketDialer()
 	conn, response, err := dialer.Dial(base.String(), header)
 	if err != nil {
 		if response != nil {
@@ -3125,6 +3219,13 @@ func serveAgentRegistrationPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--check-controller-dns" {
+		if err := checkAgentControlPlaneDNS(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--validate-smartdns-ingress-before-service" {
 		if err := validateSmartDNSIngressBeforeServiceStart(); err != nil {
 			fmt.Fprintf(os.Stderr, "SmartDNS ingress service guard rejected startup: %v\\n", err)
