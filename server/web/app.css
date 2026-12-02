@@ -1,11 +1,11 @@
   :root {
     color-scheme: light;
-    --brand:#2563eb; --brand-strong:#1d4ed8; --brand-soft:#eff6ff;
-    --bg:#f4f7fb; --surface:#fff; --surface-muted:#f8fafc;
-    --text:#172033; --sub:#64748b; --border:#e5eaf2;
+    --brand:#356df3; --brand-strong:#2457d6; --brand-soft:#edf3ff;
+    --bg:#f2f5fa; --surface:#fff; --surface-muted:#f7f9fd;
+    --text:#101828; --sub:#667085; --border:#e4e9f2;
     --success:#16a34a; --danger:#dc2626; --warning:#d97706;
-    --shadow:0 8px 28px rgba(15,23,42,.045);
-    --radius:14px;
+    --shadow:0 10px 30px rgba(16,24,40,.055);
+    --radius:16px;
   }
   *{box-sizing:border-box}
   [v-cloak]{display:none!important}
@@ -56,7 +56,7 @@
   .el-table td.el-table__cell,.el-table th.el-table__cell{padding:12px 0}
   .btn-action-edit{background:#eff6ff!important;color:#1d4ed8!important;border-color:#bfdbfe!important}.btn-action-del{background:#fef2f2!important;color:#b91c1c!important;border-color:#fecaca!important}
   .group-tabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:18px;padding:2px 1px 12px;border-bottom:1px solid var(--border)}
-  .group-tab{padding:7px 13px;border-radius:8px;background:#f1f5f9;color:#475569;font-size:12px;font-weight:650;cursor:pointer;white-space:nowrap;border:1px solid transparent;transition:.16s}
+  .group-tab{appearance:none;display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:7px 13px;border-radius:8px;background:#f1f5f9;color:#475569;font:inherit;font-size:12px;font-weight:650;cursor:pointer;white-space:nowrap;border:1px solid transparent;transition:background .16s,border-color .16s,color .16s}
   .group-tab:hover{background:#e2e8f0}.group-tab.active{background:var(--brand-soft);color:var(--brand-strong);border-color:#bfdbfe}
   .group-tab.active.danger{background:#fef2f2;color:#b91c1c;border-color:#fecaca}.group-tab.active.success{background:#f0fdf4;color:#15803d;border-color:#bbf7d0}
   .machine-tag{display:inline-block;padding:3px 7px;background:#eef2ff;color:#4338ca;border-radius:6px;font-size:11px;font-weight:700;overflow-wrap:anywhere}
@@ -82,8 +82,7 @@
   }
   @media(max-width:380px){.grid-cards{grid-template-columns:1fr}.login-card{padding:28px 22px}}
 
-  /* S5M Next refreshed control-center theme */
-  :root{--brand:#356df3;--brand-strong:#2457d6;--brand-soft:#edf3ff;--bg:#f2f5fa;--surface:#fff;--surface-muted:#f7f9fd;--text:#101828;--sub:#667085;--border:#e4e9f2;--shadow:0 10px 30px rgba(16,24,40,.055);--radius:16px}
+  /* Theme tokens are defined once at the top of this file. */
   body{background:linear-gradient(135deg,#f4f7fc 0%,#eef3fa 100%)}
   .aside{background:linear-gradient(180deg,#101a2d 0%,#172744 100%);border-right:1px solid #263653;box-shadow:8px 0 28px rgba(16,24,40,.04)}
   .logo{font-size:20px;letter-spacing:-.7px;padding-top:28px}
@@ -106,7 +105,7 @@
   .el-table th.el-table__cell{background:#f7f9fd!important}
   .el-tag{font-weight:650;border-radius:7px}
   .el-dialog{box-shadow:0 24px 80px rgba(16,24,40,.18)}
-  @media(max-width:760px){.main{padding-top:14px}.top-bar{border-radius:11px;padding:10px 12px;margin-bottom:16px}.card-panel{padding:15px}.logo:before{width:29px;height:29px;border-radius:9px}}
+  @media(max-width:760px){.main{padding-top:14px}.aside{border-right:0;border-bottom:1px solid #263653;box-shadow:0 8px 24px rgba(16,24,40,.08)}.logo{padding:13px 16px 10px}.top-bar{border-radius:11px;padding:10px 12px;margin-bottom:16px}.card-panel{padding:15px}.logo:before{width:29px;height:29px;border-radius:9px}}
 
   /* Refined login and unified instance management; mobile-first layout. */
   .login-wrap{position:relative;isolation:isolate;overflow:hidden;padding:22px;background:radial-gradient(ellipse at 15% 10%,rgba(96,165,250,.30),transparent 38%),radial-gradient(ellipse at 90% 88%,rgba(129,140,248,.24),transparent 38%),linear-gradient(145deg,#101a2d,#172744 55%,#1c3154)}
@@ -230,7 +229,7 @@
   /* S5M 2026 refresh: administrator menu, clearer container operations, IME-friendly login */
   .top-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;padding:10px 14px;margin-bottom:22px;border:1px solid rgba(224,231,241,.95);border-radius:16px;background:rgba(255,255,255,.88);box-shadow:0 6px 22px rgba(16,24,40,.035);backdrop-filter:blur(12px)}
   .topbar-status{display:flex;align-items:center;gap:8px;color:#667085;font-size:12px;font-weight:650}
-  .topbar-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 4px #dcfce7}
+  .topbar-dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#98a2b3;box-shadow:0 0 0 3px rgba(152,162,179,.16)}
   .admin-menu-trigger{display:flex;align-items:center;justify-content:center;gap:5px;padding:4px 7px 4px 4px;border:1px solid #e4e9f2;border-radius:12px;background:#fff;color:#172033;cursor:pointer;text-align:left;transition:border-color .15s,box-shadow .15s}
   .admin-user-text{display:none!important}.admin-avatar{width:34px;height:34px;border-radius:10px}.admin-chevron{font-size:12px;margin-left:0}
   @media(max-width:760px){.admin-menu-trigger{padding:3px 5px 3px 3px;border-radius:10px}.admin-avatar{width:30px;height:30px;border-radius:8px}}
@@ -964,24 +963,8 @@ html, body, #app {
 @media (max-width: 1050px) {
   .instance-panel .instance-list { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 760px) {
-  .instance-panel .docker-controls {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: none;
-    gap: 9px;
-  }
-  .instance-row { padding: 13px; border-radius: 13px; }
-  .instance-row:hover { transform: none; }
-  .instance-row .agent-code { font-size: 13px; }
-  .instance-row .instance-summary { padding: 11px; }
-  .instance-row .instance-summary-secondary { align-items: flex-start; flex-direction: column; gap: 5px; }
-  .instance-row .instance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .instance-row .instance-actions .el-button { width: 100%; margin: 0; padding-left: 7px; padding-right: 7px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .instance-row { transition: none; }
-  .instance-row:hover { transform: none; }
-}
+
+
 
 
 /* Compact instance cards: reduce vertical noise and use restrained controls. */
@@ -1054,6 +1037,18 @@ html, body, #app {
 .instance-host-label { flex: 0 0 auto; color: #667085; font-weight: 600; }
 .instance-row .instance-host-system strong { min-width: 0; color: var(--text); font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
+  .instance-panel .docker-controls {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: none;
+    gap: 9px;
+  }
+  .instance-row { padding: 13px; border-radius: 12px; }
+  .instance-row:hover { transform: none; }
+  .instance-row .agent-code { font-size: 13px; }
+  .instance-row .instance-summary { padding: 11px; }
+  .instance-row .instance-summary-secondary { align-items: flex-start; flex-direction: column; gap: 5px; }
+  .instance-row .instance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .instance-row .instance-actions .el-button { width: 100%; margin: 0; padding-left: 7px; padding-right: 7px; }
   .instance-row .instance-main {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "identity" "statuses" "host";
@@ -1152,3 +1147,209 @@ html, body, #app {
 .machine-smartdns-title strong{font-size:13px}
 @media(max-width:900px){.smartdns-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.smartdns-status-grid{grid-template-columns:1fr 1fr}.smartdns-status-item{padding:10px}.smartdns-section>summary{align-items:flex-start;flex-wrap:wrap}.smartdns-section>summary small{width:100%;margin:0;text-align:left}.smartdns-actions>*{flex:1 1 auto}.smartdns-inline-controls .el-select{width:100%}.smartdns-status-head{display:block}.smartdns-status-description{margin-top:8px}}
+
+
+/* Shared interaction and accessibility baseline. Keep focus visible for keyboard users. */
+:where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 3px solid rgba(53, 109, 243, .55);
+  outline-offset: 2px;
+}
+:where(.el-button, .el-menu-item, .group-tab, .container-nav-trigger) {
+  -webkit-tap-highlight-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .instance-row { transition: none; }
+  .instance-row:hover { transform: none; }
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+
+/* Dashboard metrics: separate infrastructure health from traffic telemetry. */
+.dashboard-metric-section{min-width:0;margin:0 0 20px}
+.dashboard-metric-heading{margin:0 0 10px;color:#475467;font-size:12px;font-weight:750;letter-spacing:.04em}
+.dashboard-metric-grid{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0}
+.dashboard-metric-grid .stat-card{min-width:0}
+.dashboard-metric-grid .stat-value{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@media(max-width:1100px){.dashboard-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+  .dashboard-metric-section{margin-bottom:15px}
+  .dashboard-metric-heading{margin-bottom:8px}
+  .dashboard-metric-grid{gap:10px}
+}
+@media(max-width:380px){.dashboard-metric-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Proxy list controls: keyboard-operable filters and compact mobile interaction. */
+.group-tabs{align-items:center;max-width:100%;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.group-tab:focus-visible{outline:3px solid rgba(53,109,243,.55);outline-offset:2px}
+.proxy-bulk-controls{min-width:0}
+.proxy-bulk-controls .el-select{max-width:100%}
+.proxy-mobile-card{min-width:0}
+.proxy-mobile-row{align-items:flex-start}
+.proxy-mobile-value{min-width:0}
+.proxy-mobile-actions .el-button{min-height:36px;min-width:72px}
+@media(max-width:760px){
+  .group-tabs{gap:7px;margin-bottom:14px;padding-bottom:10px}
+  .group-tab{min-height:42px;padding:8px 12px}
+  .proxy-mobile-card{padding:14px}
+  .proxy-mobile-row{gap:8px}
+  .proxy-mobile-label{width:74px}
+  .proxy-mobile-actions .el-button{flex:1;min-height:40px}
+}
+
+
+/* Proxy editor/import dialogs: predictable scrolling and readable form hierarchy. */
+.proxy-editor-dialog,.proxy-import-dialog{max-width:calc(100vw - 24px)}
+.proxy-editor-dialog .el-dialog__body,
+.proxy-import-dialog .el-dialog__body{max-height:min(72vh,720px);overflow-y:auto;overscroll-behavior:contain}
+.proxy-editor-form .el-form-item{margin-bottom:18px}
+.proxy-editor-form .el-form-item__label{color:#475467;font-weight:650}
+.proxy-editor-form .el-form-item__content{min-width:0;flex-wrap:wrap}
+.proxy-field-help{width:100%;margin-top:6px;line-height:1.65;color:var(--sub);font-size:12px}
+.proxy-json-form-item .el-form-item__content{display:block}
+.proxy-json-input,.proxy-import-textarea{width:100%;min-width:0}
+.proxy-json-input textarea,.proxy-import-textarea textarea{min-height:140px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.proxy-import-security-note{margin:0 0 14px;padding:10px 12px;border:1px solid #f1dfb7;border-radius:9px;background:#fffbeb;color:#854d0e;font-size:12px;line-height:1.6}
+.proxy-import-tabs{min-width:0}
+.proxy-import-file{display:block;box-sizing:border-box;width:100%;max-width:100%;padding:10px;border:1px dashed var(--border);border-radius:9px;background:var(--surface-muted);color:var(--text)}
+.proxy-import-success{margin-top:14px;padding:11px 12px;border:1px solid #bbf7d0;border-radius:9px;background:#f0fdf4;color:#166534;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.proxy-editor-dialog .el-dialog__footer,
+.proxy-import-dialog .el-dialog__footer{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.proxy-editor-dialog .el-dialog__footer .el-button+.el-button,
+.proxy-import-dialog .el-dialog__footer .el-button+.el-button{margin-left:0}
+@media(max-width:600px){
+  .proxy-editor-dialog .el-dialog__body,
+  .proxy-import-dialog .el-dialog__body{max-height:calc(100dvh - 190px);padding:14px 16px}
+  .proxy-editor-form .el-form-item{display:block;margin-bottom:16px}
+  .proxy-editor-form .el-form-item__label{display:block;float:none;width:100%!important;height:auto;line-height:1.5;text-align:left;padding:0 0 6px}
+  .proxy-editor-form .el-form-item__content{margin-left:0!important;display:block}
+  .proxy-editor-form .el-form-item__content>.el-select,
+  .proxy-editor-form .el-form-item__content>.el-input,
+  .proxy-editor-form .el-form-item__content>.el-input-number{width:100%;max-width:100%}
+  .proxy-editor-dialog .el-dialog__footer,
+  .proxy-import-dialog .el-dialog__footer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 16px 16px}
+  .proxy-editor-dialog .el-dialog__footer .el-button,
+  .proxy-import-dialog .el-dialog__footer .el-button{width:100%;min-height:40px}
+  .proxy-import-tabs .el-tabs__nav-wrap{max-width:100%}
+  .proxy-import-file{font-size:12px}
+}
+
+
+/* Instance management: semantic card regions and resilient control rows. */
+.instance-list{min-width:0}
+.instance-row{min-width:0}
+.instance-identity,.instance-identity-top,.instance-statuses,
+.instance-host-system,.instance-summary,.instance-actions,
+.machine-proxy-mode,.machine-smartdns{min-width:0}
+.instance-identity-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.instance-statuses{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.instance-host-system strong,
+.instance-summary-secondary,
+.instance-summary-error,
+.machine-smartdns .section-hint{overflow-wrap:anywhere;word-break:break-word}
+.instance-actions{align-items:stretch}
+.instance-actions .el-button{min-width:0;white-space:normal}
+.machine-proxy-mode{align-items:center;min-width:0}
+.machine-proxy-mode>.el-select{min-width:0;max-width:100%}
+.machine-proxy-mode>.section-hint{flex:1 1 220px;line-height:1.55}
+.machine-smartdns{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-top:1px solid var(--border)}
+.machine-smartdns-title{display:flex;align-items:center;gap:8px;flex:1 1 100%;min-width:0;flex-wrap:wrap}
+
+.machine-smartdns-title .section-hint{line-height:1.5}
+@media(max-width:600px){
+  .token-create-row{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+  .token-create-row>.el-button{width:100%;min-height:42px}
+  .instance-statuses{gap:6px}
+  .instance-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .instance-actions .el-button{width:100%;min-height:40px;padding:8px 6px}
+  .machine-proxy-mode{display:grid!important;grid-template-columns:minmax(0,1fr);gap:9px!important}
+  .machine-proxy-mode>.el-select{width:100%!important}
+  .machine-proxy-mode>.el-button{width:100%;min-height:40px}
+  .machine-smartdns{align-items:flex-start;gap:9px}
+  .machine-smartdns>.el-switch{margin:2px 0}
+  .machine-smartdns-title{align-items:flex-start;flex-direction:column;gap:3px}
+}
+
+
+/* Node configuration console: clearer target selection and editor hierarchy. */
+.config-node-selector,.node-config-toolbar,.config-network-grid,
+.node-config-actions,.smartdns-actions,.smartdns-inline-controls{min-width:0}
+.config-node-selector>.el-select{flex:1 1 260px;min-width:0;max-width:100%}
+.node-config-toolbar>.section-hint{min-width:0;overflow-wrap:anywhere}
+.config-network-grid>.card-panel{min-width:0}
+.config-dns-input,.node-yaml-editor,.smartdns-yaml-editor{width:100%;min-width:0}
+.node-yaml-editor textarea,.smartdns-yaml-editor textarea,
+.config-dns-input textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+.node-yaml-editor textarea{min-height:360px}
+.smartdns-yaml-editor textarea{min-height:220px}
+.smartdns-status-grid{min-width:0}
+.smartdns-status-item{min-width:0;overflow-wrap:anywhere}
+.smartdns-status-item strong{overflow-wrap:anywhere;word-break:break-word}
+.smartdns-config-meta code{max-width:100%;overflow-wrap:anywhere;word-break:break-all}
+.node-config-actions>.el-button{min-width:0}
+.node-config-actions>.el-button[type=primary]{flex:1 1 220px}
+.smartdns-actions>.el-button,.smartdns-inline-controls>.el-button{min-width:0}
+@media(max-width:600px){
+  .config-node-selector{display:grid!important;grid-template-columns:minmax(0,1fr);gap:9px!important}
+  .config-node-selector>.el-select{width:100%;min-width:0}
+  .config-node-selector>.el-button{width:100%;min-height:40px}
+  .node-config-toolbar{align-items:stretch!important}
+  .node-config-toolbar>.el-button{flex:1 1 100%;min-height:40px}
+  .config-network-grid{grid-template-columns:minmax(0,1fr)!important}
+  .config-network-grid>.card-panel{padding:13px!important}
+  .node-config-actions{display:grid!important;grid-template-columns:minmax(0,1fr);gap:9px!important}
+  .node-config-actions>.el-button{width:100%;min-height:42px}
+  .smartdns-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  .smartdns-actions>.el-button{width:100%;min-height:40px}
+  .smartdns-inline-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  .smartdns-inline-controls>.el-select,.smartdns-inline-controls>.el-button{width:100%;min-width:0}
+  .smartdns-inline-controls>.el-button{min-height:40px}
+  .node-yaml-editor textarea{min-height:280px}
+  .smartdns-yaml-editor textarea{min-height:200px}
+}
+
+
+/* System operations: accessible diagnostics, backup actions, and compact status cards. */
+.system-log-viewer{max-width:100%;min-width:0;overscroll-behavior:contain;tab-size:2}
+.system-log-viewer:focus-visible{outline:3px solid rgba(53,109,243,.6);outline-offset:2px}
+.backup-actions,.main-mihomo-actions{min-width:0;align-items:stretch}
+.backup-actions>.el-button,.backup-actions>label.el-button,
+.main-mihomo-actions>.el-button{min-width:0}
+.main-mihomo-status-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.main-mihomo-status-grid .setting-item{min-width:0;overflow-wrap:anywhere}
+.main-mihomo-status-grid .setting-item strong{overflow-wrap:anywhere;word-break:break-word}
+@media(max-width:600px){
+  .system-log-viewer{max-height:45dvh!important;min-height:160px!important;padding:11px!important;font-size:11px!important}
+  .backup-actions{display:grid!important;grid-template-columns:minmax(0,1fr);gap:9px!important}
+  .backup-actions>.el-button,.backup-actions>label.el-button{width:100%;min-height:42px;display:flex;align-items:center;justify-content:center}
+  .main-mihomo-status-grid{grid-template-columns:minmax(0,1fr)}
+  .main-mihomo-actions{display:grid!important;grid-template-columns:minmax(0,1fr);gap:9px!important}
+  .main-mihomo-actions>.el-button{width:100%;min-height:42px}
+}
+
+
+/* Keep the restore picker keyboard reachable while visually hiding the native input. */
+.backup-file-input-visually-hidden{
+  position:absolute;
+  width:1px;
+  height:1px;
+  padding:0;
+  margin:-1px;
+  overflow:hidden;
+  clip:rect(0,0,0,0);
+  white-space:nowrap;
+  border:0;
+}
+.backup-actions>label.el-button:focus-within{
+  outline:3px solid rgba(53,109,243,.6);
+  outline-offset:2px;
+}
+
+
+/* Give the desktop proxy table a named, keyboard-scrollable region. */
+.proxy-table-region{max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain}
+.proxy-table-region:focus-visible{outline:3px solid rgba(53,109,243,.6);outline-offset:2px}
