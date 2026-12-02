@@ -1,4 +1,5 @@
 name: RouterOS s6 dependency validation
+# Validate first-boot TUN safety, DNS bootstrap, supervision recovery, and persistent data.
 
 on:
   pull_request:
