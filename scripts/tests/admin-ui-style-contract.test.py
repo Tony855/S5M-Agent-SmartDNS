@@ -38,8 +38,6 @@ for offset, char in enumerate(without_comments):
         assert depth >= 0, f"unexpected closing brace near character {offset}"
 assert depth == 0, "unclosed CSS block"
 
-print("Admin UI stylesheet contract: PASS")
-
 # Application-shell accessibility and truthful connection-state presentation.
 assert 'aria-label="后台主导航"' in html, "primary navigation needs an accessible label"
 assert 'aria-label="后台内容区域"' in html, "main content needs an accessible label"
@@ -160,3 +158,5 @@ assert '.backup-actions>label.el-button:focus-within' in css, "restore picker la
 assert 'class="proxy-table-region" role="region" aria-label="代理节点列表" tabindex="0"' in html, "desktop proxy table needs a named keyboard-scrollable region"
 assert 'class="proxy-mobile-card" role="group" :aria-label="\'代理 \' + item.name"' in html, "mobile proxy cards need a named group role"
 assert '.proxy-table-region:focus-visible' in css, "desktop proxy table region needs a visible focus indicator"
+
+print("Admin UI stylesheet contract: PASS")
