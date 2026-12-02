@@ -133,7 +133,10 @@ jobs:
           '
 
           # Exercise the Agent's own Go resolver, not only the dig client.
-          docker exec "$container" /app/s5m-agent --check-controller-dns bind.v2net.cc | grep -Eq '^[0-9]{1,3}([.][0-9]{1,3}){3}          restart_supervised_process() {
+          docker exec "$container" /app/s5m-agent --check-controller-dns bind.v2net.cc | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
+
+          # Longrun services must be restarted by s6 after an unexpected exit.
+          restart_supervised_process() {
             local process="$1"
             local old_pid new_pid=""
             old_pid="$(docker exec "$container" pidof "$process" | awk '{print $1}')"
