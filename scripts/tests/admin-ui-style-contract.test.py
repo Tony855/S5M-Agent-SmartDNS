@@ -111,3 +111,9 @@ assert 'class="main-mihomo-actions" role="group" aria-label="主控 Mihomo 状�
 assert '@media(max-width:600px)' in css and '.backup-actions{display:grid!important' in css, "backup controls must stack on mobile"
 assert '@media(max-width:600px)' in css and '.main-mihomo-actions{display:grid!important' in css, "main Mihomo actions must stack on mobile"
 assert '.system-log-viewer:focus-visible' in css, "system log viewer needs a visible keyboard focus state"
+
+
+# A single reduced-motion media query owns all animation and transition overrides.
+assert len(re.findall(r"@media\s*\(prefers-reduced-motion:\s*reduce\)", css)) == 1, "reduced-motion rules should be consolidated"
+assert ".instance-row { transition: none; }" in css and ".instance-row:hover { transform: none; }" in css, "instance hover effects must respect reduced-motion preferences"
+assert "animation-duration: .01ms !important" in css and "transition-duration: .01ms !important" in css, "global reduced-motion overrides must remain intact"
