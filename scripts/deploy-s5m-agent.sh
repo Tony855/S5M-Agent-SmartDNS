@@ -538,6 +538,7 @@ latest_stable_release_version() {
 
 # Pull and verify both images from the exact same latest stable release.
 # A failed pull/identity check never changes IMAGE or the saved deployment config.
+LATEST_RELEASE_VERSION=""
 pull_latest_release_image_pair() {
   local version smartdns_ref no_smartdns_ref
   version="$(latest_stable_release_version)" || return 1
@@ -562,16 +563,17 @@ pull_latest_release_image_pair() {
     err "无 SmartDNS 镜像 OCI 身份校验失败"
     return 1
   }
-  printf '%s\\n' "${version}"
+  LATEST_RELEASE_VERSION="${version}"
 }
 
 # Pull both variants, then retain the currently selected variant in config.
 do_pull() {
   local version variant
-  version="$(pull_latest_release_image_pair)" || {
+  pull_latest_release_image_pair || {
     err "最新正式版镜像对拉取/验证失败；当前配置保持不变"
     return 1
   }
+  version="${LATEST_RELEASE_VERSION}"
   case "${IMAGE}" in
     ghcr.io/tony855/s5m-agent-smartdns:*) variant="smartdns" ;;
     ghcr.io/tony855/s5m-agent-no-smartdns:*) variant="no-smartdns" ;;
@@ -590,10 +592,11 @@ do_pull() {
 # Pull and select the no-SmartDNS variant from the latest stable release.
 do_pull_no_smartdns() {
   local version
-  version="$(pull_latest_release_image_pair)" || {
+  pull_latest_release_image_pair || {
     err "最新正式版双镜像拉取/验证失败，当前配置保持不变"
     return 1
   }
+  version="${LATEST_RELEASE_VERSION}"
   IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:${version}"
   ENABLE_PER_CLIENT_INGRESS="0"
   ENABLE_PER_CLIENT_INGRESS_IPV6="0"
