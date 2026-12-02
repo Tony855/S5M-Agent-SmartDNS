@@ -27,6 +27,7 @@ on:
       - "s5m-agent/go.sum"
       - "s5m-agent/index.html"
       - "s5m-agent/healthcheck.sh"
+      - "s5m-agent/healthcheck-routeros.sh"
       - "s5m-agent/cont-init.d/**"
       - "s5m-agent/services/**"
       - "s5m-agent/routeros/**"
@@ -196,6 +197,28 @@ jobs:
             test -s /etc/s6-overlay/s6-rc.d/agent/run
             test -s /etc/s6-overlay/s6-rc.d/mihomo/run
           '
+          # Exercise the RouterOS image entrypoint and its dedicated healthcheck without privileged TUN.
+          runtime_name="s5m-routeros-runtime-${ARCH}"
+          runtime_data="$(mktemp -d)"
+          cleanup() { docker rm -f "$runtime_name" >/dev/null 2>&1 || true; rm -rf "$runtime_data"; }
+          trap cleanup EXIT
+          docker run -d --name "$runtime_name" --restart no -p 127.0.0.1::80 -v "$runtime_data:/data" "s5m-agent-routeros:${ARCH}" >/dev/null
+          for attempt in $(seq 1 45); do
+            state="$(docker inspect --format '{{.State.Status}}' "$runtime_name")"
+            health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$runtime_name")"
+            [[ "$state" == running ]] || { docker logs "$runtime_name"; exit 1; }
+            [[ "$health" == healthy ]] && break
+            sleep 2
+          done
+          [[ "$(docker inspect --format '{{.State.Health.Status}}' "$runtime_name")" == healthy ]] || {
+            docker inspect --format '{{json .State.Health}}' "$runtime_name"
+            docker logs "$runtime_name"
+            exit 1
+          }
+          host_port="$(docker port "$runtime_name" 80/tcp | sed 's/.*://')"
+          curl --fail --show-error --silent "http://127.0.0.1:${host_port}/api/config" >/dev/null
+          docker exec "$runtime_name" pidof mihomo >/dev/null
+          docker exec "$runtime_name" test -s /data/config.yaml
           sha256sum "dist/s5m-agent-routeros-${ARCH}.tar" > "dist/s5m-agent-routeros-${ARCH}.tar.sha256"
       - name: Upload RouterOS image artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
