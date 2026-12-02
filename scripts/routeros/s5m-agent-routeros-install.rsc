@@ -118,6 +118,16 @@
 :if ([:len [/file find where name=$dataDir]] = 0) do={ /file/make-directory $dataDir; };
 :if ([:len [/file find where name=$tmpDir]] = 0) do={ /file/make-directory $tmpDir; };
 
+# 在修改网络、挂载和容器前，先把 RouterOS 配置导出到外接磁盘。
+:local backupPrefix ($baseDir . "/pre-s5m-agent");
+:local backupSuffix 1;
+:while ([:len [/file find where name=($backupPrefix . "-" . $backupSuffix . ".rsc")]] > 0) do={
+    :set backupSuffix ($backupSuffix + 1);
+};
+:local backupName ($backupPrefix . "-" . $backupSuffix);
+/export file=$backupName;
+:put ("RouterOS configuration export saved: " . $backupName . ".rsc");
+
 # /data 保存 Agent 身份、注册信息、节点配置、Mihomo 内核与回滚文件。
 :local mountList "MOUNT_S5M_AGENT_DATA";
 :local existingMount [/container/mounts find where list=$mountList];
