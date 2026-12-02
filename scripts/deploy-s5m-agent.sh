@@ -517,93 +517,92 @@ verify_container() {
 }
 
 # ---------- 拉取镜像 ----------
-# Resolve the newest published stable GitHub Release (never a draft or prerelease).
-# GHCR publishes both Agent variants under the same version without the leading "v".
-latest_stable_release_version() {
-  local release_tag
-  command -v curl >/dev/null 2>&1 || { err "缺少 curl，无法查询 GitHub 最新正式 Release"; return 1; }
-  command -v python3 >/dev/null 2>&1 || { err "缺少 python3，无法解析 GitHub Release 元数据"; return 1; }
-  release_tag="$(curl --fail --silent --show-error --location \
-    --connect-timeout 10 --max-time 30 --retry 2 \
-    -H 'Accept: application/vnd.github+json' \
-    -H 'X-GitHub-Api-Version: 2022-11-28' \
-    'https://api.github.com/repos/Tony855/S5M-Agent-SmartDNS/releases/latest' | \
-    python3 -c 'import json,re,sys; r=json.load(sys.stdin); t=r.get("tag_name",""); ok=bool(re.fullmatch(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)",t)) and not r.get("draft") and not r.get("prerelease"); print(t if ok else "", end="")')" || {
-      err "查询 GitHub 最新正式 Release 失败"
-      return 1
-    }
-  [[ -n "${release_tag}" ]] || { err "GitHub latest 未返回有效的稳定正式版本标签"; return 1; }
-  printf '%s\n' "${release_tag#v}"
+# GHCR's latest tag is updated only for stable releases by release.yml.
+# Pull the registry tag directly, then derive and pin the immutable version
+# from the OCI metadata carried by the image itself.
+s5m_image_version() {
+  local image_ref="$1" version
+  version="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$image_ref" 2>/dev/null)" || {
+    err "无法读取镜像 OCI version 标签：$image_ref"
+    return 1
+  }
+  if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    err "镜像不是有效的稳定正式版本（OCI version=$version）：$image_ref"
+    return 1
+  fi
+  printf '%s\\n' "$version"
 }
 
-# Pull and verify both images from the exact same latest stable release.
-# A failed pull/identity check never changes IMAGE or the saved deployment config.
 LATEST_RELEASE_VERSION=""
 pull_latest_release_image_pair() {
-  local version smartdns_ref no_smartdns_ref
-  version="$(latest_stable_release_version)" || return 1
-  smartdns_ref="ghcr.io/tony855/s5m-agent-smartdns:${version}"
-  no_smartdns_ref="ghcr.io/tony855/s5m-agent-no-smartdns:${version}"
-  log "GitHub 最新稳定正式版：v${version}"
-  log "拉取 SmartDNS 镜像：${smartdns_ref}"
-  if ! docker pull "${smartdns_ref}"; then
-    err "SmartDNS 正式版镜像拉取失败：${smartdns_ref}"
+  local smartdns_latest no_smartdns_latest smartdns_version no_smartdns_version
+  smartdns_latest="ghcr.io/tony855/s5m-agent-smartdns:latest"
+  no_smartdns_latest="ghcr.io/tony855/s5m-agent-no-smartdns:latest"
+
+  log "直接从 GHCR 拉取 SmartDNS 稳定版：$smartdns_latest"
+  docker pull "$smartdns_latest" || { err "GHCR SmartDNS latest 镜像拉取失败"; return 1; }
+  s5m_validate_image_identity "$smartdns_latest" smartdns || { err "SmartDNS 镜像 OCI 身份校验失败"; return 1; }
+  smartdns_version="$(s5m_image_version "$smartdns_latest")" || return 1
+
+  log "直接从 GHCR 拉取无 SmartDNS 稳定版：$no_smartdns_latest"
+  docker pull "$no_smartdns_latest" || { err "GHCR 无 SmartDNS latest 镜像拉取失败"; return 1; }
+  s5m_validate_image_identity "$no_smartdns_latest" no-smartdns || { err "无 SmartDNS 镜像 OCI 身份校验失败"; return 1; }
+  no_smartdns_version="$(s5m_image_version "$no_smartdns_latest")" || return 1
+
+  if [[ "$smartdns_version" != "$no_smartdns_version" ]]; then
+    err "GHCR 两个 latest 镜像版本不一致：SmartDNS=$smartdns_version，无 SmartDNS=$no_smartdns_version"
     return 1
   fi
-  s5m_validate_image_identity "${smartdns_ref}" smartdns || {
-    err "SmartDNS 镜像 OCI 身份校验失败"
+
+  # Create local immutable version aliases only after both images passed checks.
+  docker tag "$smartdns_latest" "ghcr.io/tony855/s5m-agent-smartdns:$smartdns_version" || {
+    err "无法为 SmartDNS 镜像创建固定版本标签"
     return 1
   }
-  log "拉取无 SmartDNS 镜像：${no_smartdns_ref}"
-  if ! docker pull "${no_smartdns_ref}"; then
-    err "无 SmartDNS 正式版镜像拉取失败：${no_smartdns_ref}"
-    return 1
-  fi
-  s5m_validate_image_identity "${no_smartdns_ref}" no-smartdns || {
-    err "无 SmartDNS 镜像 OCI 身份校验失败"
+  docker tag "$no_smartdns_latest" "ghcr.io/tony855/s5m-agent-no-smartdns:$no_smartdns_version" || {
+    err "无法为无 SmartDNS 镜像创建固定版本标签"
     return 1
   }
-  LATEST_RELEASE_VERSION="${version}"
+  LATEST_RELEASE_VERSION="$smartdns_version"
+  log "GHCR 两个镜像均已验证为稳定正式版 v$LATEST_RELEASE_VERSION"
 }
 
-# Pull both variants, then retain the currently selected variant in config.
 do_pull() {
   local version variant
   pull_latest_release_image_pair || {
-    err "最新正式版镜像对拉取/验证失败；当前配置保持不变"
+    err "GHCR 最新稳定正式版双镜像拉取/验证失败；当前配置保持不变"
     return 1
   }
-  version="${LATEST_RELEASE_VERSION}"
-  case "${IMAGE}" in
+  version="$LATEST_RELEASE_VERSION"
+  case "$IMAGE" in
     ghcr.io/tony855/s5m-agent-smartdns:*) variant="smartdns" ;;
     ghcr.io/tony855/s5m-agent-no-smartdns:*) variant="no-smartdns" ;;
-    *) err "当前镜像不是受支持的官方 Agent 类型：${IMAGE}"; return 1 ;;
+    *) err "当前镜像不是受支持的官方 Agent 类型：$IMAGE"; return 1 ;;
   esac
-  if [[ "${variant}" == "smartdns" ]]; then
-    IMAGE="ghcr.io/tony855/s5m-agent-smartdns:${version}"
+  if [[ "$variant" == "smartdns" ]]; then
+    IMAGE="ghcr.io/tony855/s5m-agent-smartdns:$version"
   else
-    IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:${version}"
+    IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
   fi
   save_config
-  log "两个官方镜像均已更新到 v${version}；当前选择保持为 ${variant}：${IMAGE}"
+  log "两个 GHCR 官方镜像均已更新到 v$version；当前选择保持为 $variant：$IMAGE"
   warn "仅拉取镜像不会重启容器；如需应用更新，请执行“1) 重新部署”"
 }
 
-# Pull and select the no-SmartDNS variant from the latest stable release.
 do_pull_no_smartdns() {
   local version
   pull_latest_release_image_pair || {
-    err "最新正式版双镜像拉取/验证失败，当前配置保持不变"
+    err "GHCR 最新稳定正式版双镜像拉取/验证失败，当前配置保持不变"
     return 1
   }
-  version="${LATEST_RELEASE_VERSION}"
-  IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:${version}"
+  version="$LATEST_RELEASE_VERSION"
+  IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
   ENABLE_PER_CLIENT_INGRESS="0"
   ENABLE_PER_CLIENT_INGRESS_IPV6="0"
   save_config
-  log "已切换当前部署镜像为最新无 SmartDNS 正式版：${IMAGE}"
+  log "已切换当前部署镜像为 GHCR 最新无 SmartDNS 稳定正式版：$IMAGE"
   warn "当前运行中的容器不会被更改；如需生效，请执行“1) 重新部署”"
-  warn "重新部署会保留 ${DATA_DIR} 中的数据"
+  warn "重新部署会保留 $DATA_DIR 中的数据"
 }
 
 # A failed docker stop must never be treated as success. Verify the
@@ -821,21 +820,32 @@ do_recreate() {
     return 1
   fi
   # Resolve the moving "latest" alias to an immutable version before deployment.
-  # Explicit version tags remain pinned and are not silently upgraded.
+  # Resolve moving GHCR latest directly from the image's OCI metadata.
+  # Explicit version pins remain untouched.
   if [[ "${IMAGE}" == ghcr.io/tony855/s5m-agent-smartdns:latest ||
         "${IMAGE}" == ghcr.io/tony855/s5m-agent-no-smartdns:latest ]]; then
-    local latest_version
-    latest_version="$(latest_stable_release_version)" || {
-      err "无法解析最新稳定正式版；现有容器和数据保持不变"
+    local latest_ref latest_version latest_variant
+    latest_ref="${IMAGE}"
+    case "${IMAGE}" in
+      ghcr.io/tony855/s5m-agent-smartdns:latest) latest_variant="smartdns" ;;
+      ghcr.io/tony855/s5m-agent-no-smartdns:latest) latest_variant="no-smartdns" ;;
+    esac
+    log "直接从 GHCR 拉取最新稳定镜像：${latest_ref}"
+    docker pull "${latest_ref}" || { err "GHCR latest 镜像拉取失败；现有容器和数据保持不变"; return 1; }
+    s5m_validate_image_identity "${latest_ref}" "${latest_variant}" || {
+      err "GHCR latest 镜像身份校验失败；现有容器和数据保持不变"
       return 1
     }
-    case "${IMAGE}" in
-      ghcr.io/tony855/s5m-agent-smartdns:latest)
-        IMAGE="ghcr.io/tony855/s5m-agent-smartdns:${latest_version}" ;;
-      ghcr.io/tony855/s5m-agent-no-smartdns:latest)
-        IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:${latest_version}" ;;
-    esac
-    log "已将 latest 固定为正式版本 v${latest_version}"
+    latest_version="$(s5m_image_version "${latest_ref}")" || {
+      err "GHCR latest 不是稳定正式版；现有容器和数据保持不变"
+      return 1
+    }
+    IMAGE="${latest_ref%:latest}:${latest_version}"
+    docker tag "${latest_ref}" "${IMAGE}" || {
+      err "无法固定 GHCR 镜像版本标签；现有容器和数据保持不变"
+      return 1
+    }
+    log "已从 GHCR OCI 标签固定正式版本 v${latest_version}"
   fi
 
   log "拉取镜像 ${IMAGE}"
