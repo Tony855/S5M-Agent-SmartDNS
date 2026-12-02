@@ -88,14 +88,16 @@ jobs:
           docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx agent
           docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx mihomo
 
-          # Dump the compiled service graph on failure-prone dependency boundaries.
-          docker exec "$container" /command/s6-rc-db -c /run/s6/db list all
-          docker exec "$container" /command/s6-rc-db -c /run/s6/db type base || true
-          docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies mihomo
+          # s6-overlay's "base" target is a bundle, so its dependencies are
+          # expanded to the bundle's atomic services in the compiled database.
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db type base | grep -Fx bundle
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db contents base | grep -Fx fix-attrs
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db contents base | grep -Fx legacy-cont-init
 
-          # Agent must depend on Mihomo; Mihomo must depend on the s6 base stage.
+          # Agent must depend on Mihomo; Mihomo must include the full base bundle.
           docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies agent | grep -Fx mihomo
-          docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies mihomo | grep -Fx base
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies mihomo | grep -Fx fix-attrs
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies mihomo | grep -Fx legacy-cont-init
 
           # Verify both supervised processes are actually alive after ordered startup.
           docker exec "$container" pidof mihomo >/dev/null
