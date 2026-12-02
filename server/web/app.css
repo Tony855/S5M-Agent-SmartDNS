@@ -1,11 +1,11 @@
   :root {
     color-scheme: light;
-    --brand:#2563eb; --brand-strong:#1d4ed8; --brand-soft:#eff6ff;
-    --bg:#f4f7fb; --surface:#fff; --surface-muted:#f8fafc;
-    --text:#172033; --sub:#64748b; --border:#e5eaf2;
+    --brand:#356df3; --brand-strong:#2457d6; --brand-soft:#edf3ff;
+    --bg:#f2f5fa; --surface:#fff; --surface-muted:#f7f9fd;
+    --text:#101828; --sub:#667085; --border:#e4e9f2;
     --success:#16a34a; --danger:#dc2626; --warning:#d97706;
-    --shadow:0 8px 28px rgba(15,23,42,.045);
-    --radius:14px;
+    --shadow:0 10px 30px rgba(16,24,40,.055);
+    --radius:16px;
   }
   *{box-sizing:border-box}
   [v-cloak]{display:none!important}
@@ -82,8 +82,7 @@
   }
   @media(max-width:380px){.grid-cards{grid-template-columns:1fr}.login-card{padding:28px 22px}}
 
-  /* S5M Next refreshed control-center theme */
-  :root{--brand:#356df3;--brand-strong:#2457d6;--brand-soft:#edf3ff;--bg:#f2f5fa;--surface:#fff;--surface-muted:#f7f9fd;--text:#101828;--sub:#667085;--border:#e4e9f2;--shadow:0 10px 30px rgba(16,24,40,.055);--radius:16px}
+  /* Theme tokens are defined once at the top of this file. */
   body{background:linear-gradient(135deg,#f4f7fc 0%,#eef3fa 100%)}
   .aside{background:linear-gradient(180deg,#101a2d 0%,#172744 100%);border-right:1px solid #263653;box-shadow:8px 0 28px rgba(16,24,40,.04)}
   .logo{font-size:20px;letter-spacing:-.7px;padding-top:28px}
@@ -1152,3 +1151,21 @@ html, body, #app {
 .machine-smartdns-title strong{font-size:13px}
 @media(max-width:900px){.smartdns-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.smartdns-status-grid{grid-template-columns:1fr 1fr}.smartdns-status-item{padding:10px}.smartdns-section>summary{align-items:flex-start;flex-wrap:wrap}.smartdns-section>summary small{width:100%;margin:0;text-align:left}.smartdns-actions>*{flex:1 1 auto}.smartdns-inline-controls .el-select{width:100%}.smartdns-status-head{display:block}.smartdns-status-description{margin-top:8px}}
+
+
+/* Shared interaction and accessibility baseline. Keep focus visible for keyboard users. */
+:where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 3px solid rgba(53, 109, 243, .55);
+  outline-offset: 2px;
+}
+:where(.el-button, .el-menu-item, .group-tab, .container-nav-trigger) {
+  -webkit-tap-highlight-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
