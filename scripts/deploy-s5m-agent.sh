@@ -576,7 +576,8 @@ restore_previous_container() {
   local backup_container="$1"
   [[ -n "${backup_container}" ]] || return 0
   if ! docker inspect "${backup_container}" >/dev/null 2>&1; then
-    return 0
+    err "旧容器回滚副本不存在：${backup_container}"
+    return 1
   fi
   warn "新容器部署失败，正在恢复旧容器 ${backup_container}"
   docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
@@ -592,10 +593,152 @@ restore_previous_container() {
   return 0
 }
 
+# Validate rollback archives before root extraction. Only regular files and
+# directories below the expected DATA_DIR root are allowed; links and special
+# files could redirect extraction outside the data directory.
+validate_wipe_archive() {
+  local archive_path="$1" expected_root="$2"
+  command -v python3 >/dev/null 2>&1 || {
+    err "缺少 python3，拒绝验证并恢复数据回滚备份"
+    return 1
+  }
+  python3 - "${archive_path}" "${expected_root}" <<'PY'
+import sys
+import tarfile
+
+def reject(reason):
+    print("rollback archive rejected: " + reason, file=sys.stderr)
+    raise SystemExit(1)
+
+archive_path, expected_root = sys.argv[1:3]
+if not expected_root or "/" in expected_root or expected_root in {".", ".."}:
+    reject("invalid expected data directory")
+
+try:
+    with tarfile.open(archive_path, "r:gz") as archive:
+        members = archive.getmembers()
+except (OSError, tarfile.TarError, EOFError) as exc:
+    reject("cannot read archive: " + str(exc))
+
+if not members:
+    reject("archive is empty")
+
+seen = {}
+root_seen = False
+for member in members:
+    name = member.name
+    if not isinstance(name, str) or not name or "\x00" in name:
+        reject("empty or invalid member name")
+    if name.startswith("/"):
+        reject("absolute member path")
+    if name.endswith("/"):
+        if not member.isdir():
+            reject("non-directory member has a trailing slash")
+        name = name[:-1]
+    parts = name.split("/")
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        reject("member path contains an empty, dot, or traversal component")
+    if parts[0] != expected_root:
+        reject("member escapes the expected DATA_DIR root")
+    normalized = "/".join(parts)
+    if normalized in seen:
+        reject("duplicate member path")
+    if member.issym() or member.islnk():
+        reject("symbolic and hard links are not allowed")
+    if not (member.isdir() or member.isfile()):
+        reject("special archive member type is not allowed")
+    if member.mode & 0o7000:
+        reject("setuid, setgid, and sticky mode bits are not allowed")
+    if member.pax_headers.get("linkpath"):
+        reject("PAX link targets are not allowed")
+    kind = "dir" if member.isdir() else "file"
+    if normalized == expected_root:
+        if kind != "dir":
+            reject("DATA_DIR archive root is not a directory")
+        root_seen = True
+    seen[normalized] = kind
+
+for path in seen:
+    parent = path.rpartition("/")[0]
+    while parent:
+        if parent in seen and seen[parent] != "dir":
+            reject("a file is used as a parent directory")
+        parent = parent.rpartition("/")[0]
+
+if not root_seen:
+    reject("DATA_DIR archive root is missing")
+PY
+}
+
+# Restore the exact pre-reset data snapshot before an old container is allowed
+# to start again. A failed extraction leaves the old container stopped and the
+# verified archive intact for manual recovery.
+restore_wiped_data() {
+  local backup_path="${1:-}" expected_dir
+  expected_dir="$(basename -- "${DATA_DIR}")"
+  if [[ -z "${backup_path}" ]]; then
+    rm -rf -- "${DATA_DIR}" || {
+      err "无法恢复原始空数据目录状态：${DATA_DIR}"
+      return 1
+    }
+    install -d -m 0700 -- "${DATA_DIR}" || {
+      err "无法重建原始空数据目录：${DATA_DIR}"
+      return 1
+    }
+    return 0
+  fi
+
+  if [[ ! -f "${backup_path}" || -L "${backup_path}" ]]; then
+    err "数据回滚备份缺失或不是普通文件：${backup_path}"
+    return 1
+  fi
+  local backup_uid backup_mode
+  backup_uid="$(stat -c '%u' -- "${backup_path}")" || {
+    err "无法读取数据回滚备份所有者：${backup_path}"
+    return 1
+  }
+  backup_mode="$(stat -c '%a' -- "${backup_path}")" || {
+    err "无法读取数据回滚备份权限：${backup_path}"
+    return 1
+  }
+  if [[ "${backup_uid}" != "0" ]] || (( (8#${backup_mode}) & 077 )); then
+    err "数据回滚备份必须由 root 拥有且权限不得宽于 0600：${backup_path}"
+    return 1
+  fi
+  if ! tar -tzf "${backup_path}" >/dev/null 2>&1 ||
+     ! validate_wipe_archive "${backup_path}" "${expected_dir}"; then
+    err "数据回滚备份包含越界路径、链接或不支持的文件类型：${backup_path}"
+    return 1
+  fi
+  rm -rf -- "${DATA_DIR}" || {
+    err "无法清理失败部署的数据目录：${DATA_DIR}"
+    return 1
+  }
+  if ! tar --no-same-owner -C "$(dirname -- "${DATA_DIR}")" -xzf "${backup_path}"; then
+    err "数据备份恢复失败；保留备份且旧容器保持停止：${backup_path}"
+    return 1
+  fi
+  [[ -d "${DATA_DIR}" && ! -L "${DATA_DIR}" ]] || {
+    err "数据恢复后目录校验失败：${DATA_DIR}"
+    return 1
+  }
+  return 0
+}
+
+rollback_recreate() {
+  local wipe_data="${1:-false}" backup_path="${2:-}" backup_container="${3:-}"
+  if [[ "${wipe_data}" == "true" ]] && ! restore_wiped_data "${backup_path}"; then
+    err "持久化数据尚未恢复，拒绝启动旧 Agent；回滚容器保持停止"
+    return 1
+  fi
+  restore_previous_container "${backup_container}"
+}
+
 do_recreate() {
   local remove_image="${1:-false}"
   local wipe_data="${2:-false}"
   local backup_container=""
+  local wipe_backup_path=""
 
   # Validate every existing path component before mkdir, bind-mount, or deletion.
   validate_data_dir_path || return 1
@@ -637,61 +780,73 @@ do_recreate() {
   log "已固定本次部署镜像：${image_id}"
 
   if [[ "${wipe_data}" == "true" ]]; then
-    local wipe_container_stopped="false"
-    local backup_path=""
-
-    # Stop the Agent before archiving its SQLite database and runtime state,
-    # but keep the old container available until the backup is verified.
+    # Fail before stopping the old Agent if safe archive validation is unavailable.
+    if [[ -d "${DATA_DIR}" ]] && ! command -v python3 >/dev/null 2>&1; then
+      err "完整重置需要 python3 验证回滚归档；当前容器和数据保持不变"
+      return 1
+    fi
+    # Stop and retain the old container until the replacement and routed
+    # ingress have both passed. The data archive is the rollback point.
     if container_exists; then
-      log "停止旧容器，准备备份后再执行数据清理"
+      log "停止旧容器，准备备份并保留回滚副本"
       if ! stop_container_checked "${CONTAINER_NAME}"; then
         err "无法确认旧容器已停止；为保护数据，取消清理"
         return 1
       fi
-      wipe_container_stopped="true"
+      backup_container="${CONTAINER_NAME}-rollback-$(date +%s)-${BASHPID}"
     fi
 
     if [[ -d "${DATA_DIR}" ]]; then
-      backup_path="${DATA_DIR}.backup.$(date -u +%Y%m%dT%H%M%SZ).${BASHPID}.tar.gz"
       if ! command -v tar >/dev/null 2>&1; then
         err "找不到 tar，拒绝删除持久化数据"
-        [[ "${wipe_container_stopped}" != "true" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+        [[ -z "${backup_container}" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
         return 1
       fi
-      log "破坏性清理前备份持久化数据到 ${backup_path}"
-      if ! tar -C "$(dirname "${DATA_DIR}")" -czf "${backup_path}" "$(basename "${DATA_DIR}")"; then
-        err "数据备份失败，拒绝删除数据"
-        rm -f -- "${backup_path}"
-        [[ "${wipe_container_stopped}" != "true" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+      wipe_backup_path="$(umask 077; mktemp --suffix=.tar.gz "${DATA_DIR}.backup.$(date -u +%Y%m%dT%H%M%SZ).${BASHPID}.XXXXXX")" || {
+        err "无法创建 root 私有数据回滚备份"
+        [[ -z "${backup_container}" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
         return 1
-      fi
-      if ! tar -tzf "${backup_path}" >/dev/null 2>&1; then
-        err "备份完整性校验失败，拒绝删除数据"
-        rm -f -- "${backup_path}"
-        [[ "${wipe_container_stopped}" != "true" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+      }
+      log "破坏性清理前备份持久化数据到 ${wipe_backup_path}"
+      if ! (umask 077; tar -C "$(dirname -- "${DATA_DIR}")" -czf "${wipe_backup_path}" "$(basename -- "${DATA_DIR}")") ||
+         ! chmod 0600 -- "${wipe_backup_path}" ||
+         ! tar -tzf "${wipe_backup_path}" >/dev/null 2>&1; then
+        err "数据备份、权限或完整性校验失败，拒绝删除数据"
+        rm -f -- "${wipe_backup_path}"
+        [[ -z "${backup_container}" ]] || docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
         return 1
       fi
       log "数据备份及完整性校验通过"
     fi
 
-    # Only remove the old container after a verified archive exists.
-    if container_exists; then
-      if ! docker rm "${CONTAINER_NAME}" >/dev/null 2>&1; then
-        err "删除旧容器失败；为保护数据，保留数据目录并取消清理"
+    if [[ -n "${backup_container}" ]]; then
+      if ! docker rename "${CONTAINER_NAME}" "${backup_container}"; then
+        err "无法保留旧容器回滚副本，取消完整重建"
         docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
         return 1
       fi
-      if docker inspect "${CONTAINER_NAME}" >/dev/null 2>&1; then
-        err "旧容器删除后仍可被检查到；为保护数据，保留数据目录并取消清理"
-        docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+      local wipe_backup_state
+      wipe_backup_state="$(docker inspect "${backup_container}" --format '{{.State.Status}}' 2>/dev/null)" || wipe_backup_state="unknown"
+      if [[ "${wipe_backup_state}" != "exited" && "${wipe_backup_state}" != "created" ]]; then
+        err "旧容器暂存后状态异常（${wipe_backup_state}），取消完整重建"
+        restore_previous_container "${backup_container}" || warn "旧容器恢复失败，必须人工检查回滚副本"
         return 1
       fi
     fi
+
     if [[ -d "${DATA_DIR}" || -L "${DATA_DIR}" ]]; then
       log "删除旧数据目录 ${DATA_DIR}"
-      rm -rf -- "${DATA_DIR}"
+      if ! rm -rf -- "${DATA_DIR}"; then
+        err "删除旧数据目录失败，正在恢复原数据和容器"
+        rollback_recreate true "${wipe_backup_path}" "${backup_container}" || warn "完整回滚未完成；请保留数据备份并人工恢复"
+        return 1
+      fi
     fi
-    install -d -m 0700 -- "${DATA_DIR}"
+    if ! install -d -m 0700 -- "${DATA_DIR}"; then
+      err "无法创建干净的数据目录，正在恢复原数据和容器"
+      rollback_recreate true "${wipe_backup_path}" "${backup_container}" || warn "完整回滚未完成；请保留数据备份并人工恢复"
+      return 1
+    fi
   else
     warn "保留现有数据目录 ${DATA_DIR}"
     if ! install -d -m 0700 -- "${DATA_DIR}"; then
@@ -744,21 +899,21 @@ do_recreate() {
     if docker ps -a --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
       docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
     fi
-    restore_previous_container "${backup_container}" || true
+    rollback_recreate "${wipe_data}" "${wipe_backup_path}" "${backup_container}" || warn "完整回滚未完成；请保留数据备份并人工恢复"
     return 1
   fi
 
   if ! verify_container; then
     err "新容器健康检查未通过"
     docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
-    restore_previous_container "${backup_container}" || true
+    rollback_recreate "${wipe_data}" "${wipe_backup_path}" "${backup_container}" || warn "完整回滚未完成；请保留数据备份并人工恢复"
     return 1
   fi
 
   if ! provision_per_client_ingress "" "" "" "$backup_container"; then
     err "per-client ingress provisioning 未完成，正在回滚新容器"
     docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
-    if restore_previous_container "${backup_container}"; then
+    if rollback_recreate "${wipe_data}" "${wipe_backup_path}" "${backup_container}"; then
       if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" &&
             -x /usr/local/libexec/s5m-agent-ingress/controller.py &&
             -f /etc/s5m-agent-ingress/config.json ]]; then

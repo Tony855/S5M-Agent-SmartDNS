@@ -5,6 +5,8 @@ on:
     paths:
       - "scripts/lab/smartdns-dns-ingress/**"
       - "scripts/host-ingress/**"
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/tests/deploy-s5m-agent-rollback.sh"
       - "docs/SMARTDNS-PER-CLIENT-DNS-INGRESS-ADR-CN.md"
       - "s5m-agent/Dockerfile.smartdns"
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
@@ -12,6 +14,8 @@ on:
     paths:
       - "scripts/lab/smartdns-dns-ingress/**"
       - "scripts/host-ingress/**"
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/tests/deploy-s5m-agent-rollback.sh"
       - "docs/SMARTDNS-PER-CLIENT-DNS-INGRESS-ADR-CN.md"
       - "s5m-agent/Dockerfile.smartdns"
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
