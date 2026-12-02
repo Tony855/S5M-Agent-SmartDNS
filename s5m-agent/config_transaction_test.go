@@ -236,8 +236,8 @@ func TestConfigTransactionRestoresAllSnapshotsWhenMihomoReloadFails(t *testing.T
 	if reloadCalls != 2 {
 		t.Fatalf("expected candidate and rollback reload, got %d calls", reloadCalls)
 	}
-	if restarts != 1 {
-		t.Fatalf("expected SmartDNS restart during rollback, got %d", restarts)
+	if restarts != 0 {
+		t.Fatalf("fallback-only transaction must not restart unchanged SmartDNS during rollback, got %d", restarts)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "config.yaml.previous")); err != nil {
 		t.Fatalf("Mihomo rollback copy should remain available after failed transaction: %v", err)
