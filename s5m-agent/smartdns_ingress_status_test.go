@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -159,5 +160,53 @@ func TestCollectSmartDNSStatusFailsClosedOnPartialIngressObservationError(t *tes
 	if status["dns_ingress_ready"] != false || status["dns_ingress_ipv4_ready"] != false ||
 		status["dns_ingress_smartdns_listener_ready"] != true {
 		t.Fatalf("partial interface observation must not establish ingress readiness: %#v", status)
+	}
+}
+
+
+func TestCollectSmartDNSStatusDoesNotTreatAttestationPresenceAsIngressReadiness(t *testing.T) {
+	status := map[string]any{}
+	config, _ := validPerClientIngressFixture()
+	info, err := os.Stat(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	attestation := validSmartDNSHostIngressAttestationFixture()
+	attestation.FirewallReady = false
+	restartCalled := false
+	perClientProbeCalled := false
+	collectSmartDNSStatusWithDependencies(status, smartDNSStatusDependencies{
+		enabled: func() bool { return true },
+		binaryInfo: func() (os.FileInfo, error) { return info, nil },
+		readConfig: func(string) ([]byte, error) { return config, nil },
+		version: func() ([]byte, error) { return []byte("SmartDNS test"), nil },
+		process: func() ([]byte, error) { return []byte("1234"), nil },
+		restart: func() error { restartCalled = true; return nil },
+		waitHealthy: func(time.Duration) bool { return false },
+		ingressAttestation: func() (smartDNSHostIngressAttestation, error) { return attestation, nil },
+		ingressObservation: func() (smartDNSIngressObservation, error) {
+			return smartDNSIngressObservation{
+				Interfaces: []string{"eth1"},
+				IPv4: []string{attestation.IPv4Address},
+				AddressInterfaces: map[string]string{attestation.IPv4Address: "eth1"},
+			}, nil
+		},
+		ingressSocketBound: func(string) (bool, error) { return true, nil },
+		perClientProbe: func([]byte, smartDNSHostIngressAttestation) bool {
+			perClientProbeCalled = true
+			return true
+		},
+	})
+	if status["dns_ingress_ready"] != false {
+		t.Fatalf("incomplete host attestation was reported ready: %#v", status)
+	}
+	if status["smartdns_dns_healthy"] != false {
+		t.Fatalf("per-client resolver was reported healthy without firewall proof: %#v", status)
+	}
+	if perClientProbeCalled || restartCalled {
+		t.Fatalf("unproven ingress must not be probed or restarted: probe=%v restart=%v", perClientProbeCalled, restartCalled)
+	}
+	if strings.TrimSpace(status["smartdns_last_error"].(string)) == "" {
+		t.Fatalf("missing actionable proof failure: %#v", status)
 	}
 }
