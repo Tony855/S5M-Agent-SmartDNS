@@ -550,7 +550,7 @@ pull_latest_release_image_pair() {
   no_smartdns_version="$(s5m_image_version "$no_smartdns_latest")" || return 1
 
   if [[ "$smartdns_version" != "$no_smartdns_version" ]]; then
-    err "GHCR 两个 latest 镜像版本不一致：SmartDNS=$smartdns_version，无 SmartDNS=$no_smartdns_version"
+    err "GHCR latest image versions do not match: SmartDNS=${smartdns_version}, no-SmartDNS=${no_smartdns_version}"
     return 1
   fi
 
