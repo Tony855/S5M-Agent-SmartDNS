@@ -15,6 +15,7 @@ on:
       - "s5m-agent/Dockerfile"
       - "scripts/s5m-deploy.sh"
       - "s5m-agent/Dockerfile.routeros"
+      - "docs/ROUTEROS_NATIVE_AGENT_CN.md"
       - "s5m-agent/smartdns/**"
       - "s5m-agent/main.go"
       - "s5m-agent/*.go"
@@ -188,6 +189,7 @@ jobs:
           actual_arch="$(docker image inspect "s5m-agent-routeros:${ARCH}" --format '{{.Architecture}}')"
           test "$actual_arch" = "$ARCH"
           docker run --rm --platform "$PLATFORM" --entrypoint /bin/sh "s5m-agent-routeros:${ARCH}" -ec '
+            set -eux
             test -x /init
             test -x /app/s5m-agent
             test -x /usr/local/bin/mihomo.initial
