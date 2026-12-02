@@ -51,8 +51,9 @@ for forbidden in (
     assert forbidden not in script, f"Unsafe or unintended command found: {forbidden}"
 
 # Verify that all paths used for persistent state are on the configurable disk.
-assert '($diskName . "/s5m-agent/root")' in script
-assert '($diskName . "/s5m-agent/data")' in script
+assert '($diskName . "/s5m-agent")' in script
+assert '($baseDir . "/root")' in script
+assert '($baseDir . "/data")' in script
 assert '($diskName . "/tmp")' in script
 
 print("RouterOS one-click installer static safety contract verified.")
