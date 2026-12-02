@@ -117,3 +117,10 @@ assert '.system-log-viewer:focus-visible' in css, "system log viewer needs a vis
 assert len(re.findall(r"@media\s*\(prefers-reduced-motion:\s*reduce\)", css)) == 1, "reduced-motion rules should be consolidated"
 assert ".instance-row { transition: none; }" in css and ".instance-row:hover { transform: none; }" in css, "instance hover effects must respect reduced-motion preferences"
 assert "animation-duration: .01ms !important" in css and "transition-duration: .01ms !important" in css, "global reduced-motion overrides must remain intact"
+
+
+# Instance cards share one 760px breakpoint so component rules stay together.
+assert ".instance-panel .docker-controls" in css and '.instance-row .instance-main' in css, "instance mobile layout rules must remain present"
+assert css.count('@media (max-width: 760px) {') >= 1, "760px responsive breakpoint must remain defined"
+assert 'grid-template-areas: "identity" "statuses" "host";' in css, "instance identity, status, and host regions must stack on mobile"
+assert '.instance-row .instance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }' in css, "instance actions must remain a two-column mobile grid"
