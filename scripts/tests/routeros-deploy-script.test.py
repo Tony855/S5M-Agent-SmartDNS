@@ -18,6 +18,8 @@ required = (
     '/system/package find where name="container" and disabled=no',
     'routerLanIPFound',
     'MOUNT_S5M_AGENT_DATA',
+    '/export file=$backupName',
+    'pre-s5m-agent',
     'dst=/data',
     'start-on-boot=yes',
     'logging=yes',
