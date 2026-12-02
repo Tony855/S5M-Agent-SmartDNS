@@ -243,10 +243,24 @@ func readSmartDNSConfig() ([]byte, error) {
 
 // readSmartDNSConfigForRuntimeAt validates shared-mode configurations with the
 // strict shared policy. Per-client configurations additionally require a fresh,
-// host-owned, read-only ingress attestation before their 6055 binds can be read
-// back to the Master. Reading does not provision listeners or weaken the
-// contract-bound validation required by configuration publication.
+// host-owned read-only attestation plus an independent Agent interface observation
+// before their 6055 binds can be read back to the Master. Reading does not provision
+// listeners or weaken the contract-bound validation required by publication.
 func readSmartDNSConfigForRuntimeAt(path string, readAttestation func() (smartDNSHostIngressAttestation, error)) ([]byte, error) {
+	return readSmartDNSConfigForRuntimeAtWithObservation(path, readAttestation, func() (smartDNSIngressObservation, error) {
+		return collectSmartDNSIngressObservation(defaultSmartDNSIngressObservationDependencies())
+	})
+}
+
+// readSmartDNSConfigForRuntimeAtWithObservation returns per-client configuration
+// only when the current host proof is complete and the exact ingress addresses
+// are visible on active Agent interfaces. A present/readable attestation file is
+// not sufficient: every host readiness claim is checked against the contract.
+func readSmartDNSConfigForRuntimeAtWithObservation(
+	path string,
+	readAttestation func() (smartDNSHostIngressAttestation, error),
+	observe func() (smartDNSIngressObservation, error),
+) ([]byte, error) {
 	data, err := readSmartDNSFileNoFollow(path, 8<<10)
 	if err != nil {
 		return nil, fmt.Errorf("读取 SmartDNS 配置失败: %w", err)
@@ -264,17 +278,59 @@ func readSmartDNSConfigForRuntimeAt(path string, readAttestation func() (smartDN
 	if err != nil {
 		return nil, fmt.Errorf("读取 per-client SmartDNS ingress 证明失败: %w", err)
 	}
+	if observe == nil {
+		return nil, fmt.Errorf("读取 per-client SmartDNS 配置需要 Agent 网卡状态观察器")
+	}
+	observation, err := observe()
+	if err != nil {
+		return nil, fmt.Errorf("观察 per-client SmartDNS ingress 网卡状态失败: %w", err)
+	}
+	if err := validateSmartDNSPerClientRuntimeConfig(data, attestation, observation); err != nil {
+		return nil, fmt.Errorf("当前 per-client SmartDNS 配置缺少完整 ingress 证明: %w", err)
+	}
+	return data, nil
+}
+
+// smartDNSPerClientContractFromAttestation derives the internal validation
+// contract only after the complete host-owned proof (including every readiness
+// field, freshness, address and exact CIDR set) has passed validation. The
+// contract Ready bit is never accepted as an attestation on its own.
+func smartDNSPerClientContractFromAttestation(attestation smartDNSHostIngressAttestation) (smartDNSPerClientIngressContract, error) {
 	contract := smartDNSPerClientIngressContract{
-		Version: attestation.Version,
+		Version: smartDNSPerClientIngressContractVersion,
 		Ready: true,
 		IPv4Address: attestation.IPv4Address,
 		IPv6Address: attestation.IPv6Address,
-		ClientCIDRs: attestation.ClientCIDRs,
+		ClientCIDRs: append([]string(nil), attestation.ClientCIDRs...),
+	}
+	if err := validateSmartDNSHostIngressContract(contract, attestation); err != nil {
+		return smartDNSPerClientIngressContract{}, err
+	}
+	return contract, nil
+}
+
+// validateSmartDNSPerClientRuntimeConfig joins the host controller's fresh
+// physical/firewall proof with the Agent's independently observed interface
+// state before any per-client config is reported or probed as usable.
+func validateSmartDNSPerClientRuntimeConfig(
+	data []byte,
+	attestation smartDNSHostIngressAttestation,
+	observation smartDNSIngressObservation,
+) error {
+	if !hasPerClientSmartDNSDirectives(data) {
+		return fmt.Errorf("configuration does not contain per-client SmartDNS directives")
+	}
+	contract, err := smartDNSPerClientContractFromAttestation(attestation)
+	if err != nil {
+		return fmt.Errorf("fresh local host ingress proof is incomplete: %w", err)
+	}
+	if err := validateSmartDNSHostIngressObservation(attestation, observation); err != nil {
+		return fmt.Errorf("attested ingress address is not present on an active Agent interface: %w", err)
 	}
 	if err := validateSmartDNSConfigWithIngress(data, contract); err != nil {
-		return nil, fmt.Errorf("当前 per-client SmartDNS 配置不符合安全策略: %w", err)
+		return fmt.Errorf("per-client SmartDNS config does not match the verified ingress contract: %w", err)
 	}
-	return data, nil
+	return nil
 }
 
 // readSmartDNSConfigAt opens the file without following symlinks, then validates
@@ -733,12 +789,11 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 		// SmartDNS deployment unhealthy or change its existing DNS behavior.
 		configErr := validateSmartDNSConfig(data)
 		if configErr != nil && hasPerClientSmartDNSDirectives(data) && hostIngressAttestationAvailable {
-			contract := smartDNSPerClientIngressContract{
-				Version: hostIngressAttestation.Version, Ready: true,
-				IPv4Address: hostIngressAttestation.IPv4Address, IPv6Address: hostIngressAttestation.IPv6Address,
-				ClientCIDRs: hostIngressAttestation.ClientCIDRs,
+			if observationErr != nil {
+				configErr = fmt.Errorf("Agent ingress observation is unavailable: %w", observationErr)
+			} else {
+				configErr = validateSmartDNSPerClientRuntimeConfig(data, hostIngressAttestation, observation)
 			}
-			configErr = validateSmartDNSConfigWithIngress(data, contract)
 			perClientConfig = configErr == nil
 		}
 		if configErr != nil {
@@ -1248,12 +1303,8 @@ func smartDNSLocalListenerSocketsBound(address string, port int) bool {
 // localhost DNS query there is expected to fail closed. Health instead checks
 // the dedicated domestic 6054 resolver plus every exact 6055 ingress socket.
 func smartDNSPerClientRuntimeHealthy(data []byte, attestation smartDNSHostIngressAttestation) bool {
-	contract := smartDNSPerClientIngressContract{
-		Version: attestation.Version, Ready: true,
-		IPv4Address: attestation.IPv4Address, IPv6Address: attestation.IPv6Address,
-		ClientCIDRs: attestation.ClientCIDRs,
-	}
-	if !hasPerClientSmartDNSDirectives(data) || validateSmartDNSConfigWithIngress(data, contract) != nil ||
+	observation, err := collectSmartDNSIngressObservation(defaultSmartDNSIngressObservationDependencies())
+	if err != nil || validateSmartDNSPerClientRuntimeConfig(data, attestation, observation) != nil ||
 		!smartDNSConfigHasDomesticListener(data) {
 		return false
 	}
