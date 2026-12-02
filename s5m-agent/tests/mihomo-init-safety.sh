@@ -18,7 +18,7 @@ export S5M_AGENT_CALLS="$TMP/agent-calls"
 run_init() {
   MIHOMO_HOME="$1" \
   MIHOMO_BIN="$TMP/mihomo-installed" \
-  DEFAULT_CONFIG_PATH="$TMP/default.yaml" \
+  DEFAULT_CONFIG_PATH="${2:-$TMP/default.yaml}" \
   LEGACY_CONFIG_PATH="$TMP/legacy/config.yaml" \
     sh "$INIT"
 }
@@ -31,6 +31,13 @@ test -f "$DATA/config.yaml"
 test "$(stat -c '%a' "$DATA/config.yaml")" = 600
 test "$(stat -c '%a' "$DATA")" = 700
 grep -q '^secret: test-secret$' "$DATA/config.yaml"
+
+# A generated-secret placeholder must be replaced with a valid quoted 64-hex secret.
+printf 'secret: __S5M_GENERATED_SECRET__\n' > "$TMP/default-placeholder.yaml"
+PLACEHOLDER_DATA="$TMP/placeholder-data"
+run_init "$PLACEHOLDER_DATA" "$TMP/default-placeholder.yaml"
+grep -Eq '^secret: "[0-9a-f]{64}"$' "$PLACEHOLDER_DATA/config.yaml"
+test "$(stat -c '%a' "$PLACEHOLDER_DATA/config.yaml")" = 600
 
 # The interrupted transaction is recovered before the DNS bootstrap is enforced.
 test "$(sed -n '1p' "$S5M_AGENT_CALLS")" = "--recover-config-transaction-before-services"
