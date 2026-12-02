@@ -53,5 +53,5 @@ assert ".aside .el-menu" in css and "overflow-x:auto" in css, "mobile navigation
 assert 'aria-labelledby="dashboard-node-metrics-title"' in html, "node metric section is missing"
 assert 'aria-labelledby="dashboard-traffic-metrics-title"' in html, "traffic metric section is missing"
 assert 'dashboard-node-metrics' in html and 'dashboard-traffic-metrics' in html, "dashboard metric groups are missing"
-assert ".dashboard-metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}" in css, "dashboard desktop metric grid is missing"
-assert "@media(max-width:380px){.dashboard-metric-grid{grid-template-columns:minmax(0,1fr)}}" in css, "dashboard narrow mobile layout is missing"
+assert re.search(r"\\.dashboard-metric-grid\\s*\\{[^}]*grid-template-columns:\\s*repeat\\(3,\\s*minmax\\(0,1fr\\)\\)", css), "dashboard desktop metric grid is missing"
+assert re.search(r"@media\\s*\\(max-width:\\s*380px\\)[^{]*\\{[^}]*\\.dashboard-metric-grid\\s*\\{[^}]*grid-template-columns:\\s*minmax\\(0,1fr\\)", css), "dashboard narrow mobile layout is missing"
