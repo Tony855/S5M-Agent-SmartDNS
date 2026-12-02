@@ -264,15 +264,15 @@ fi
 assert_unsafe_archive_rejected() {
   local kind="$1" data_dir="$2" config_file="$TMP/${kind}-archive.conf"
   mkdir -p "$data_dir"
-  printf 'preserve-before-unsafe-restore\\n' > "$data_dir/identity"
+  printf 'preserve-before-unsafe-restore\n' > "$data_dir/identity"
   cat > "$config_file" <<EOF
 DATA_DIR="$data_dir"
 EOF
-  printf 's5m-agent|running\\n' > "$TMP/state"
+  printf 's5m-agent|running\n' > "$TMP/state"
   : > "$TMP/docker.log"
-  if run_deploy CONFIG_FILE="$config_file" FAIL_RUN=true FULL_RESET=true \\
-      WIPE_DATA=true ALLOW_DATA_WIPE=true CONFIRM_DATA_WIPE="DELETE:$data_dir" \\
-      TAMPER_ARCHIVE_TYPE="$kind" TAMPER_DATA_DIR="$data_dir" \\
+  if run_deploy CONFIG_FILE="$config_file" FAIL_RUN=true FULL_RESET=true \
+      WIPE_DATA=true ALLOW_DATA_WIPE=true CONFIRM_DATA_WIPE="DELETE:$data_dir" \
+      TAMPER_ARCHIVE_TYPE="$kind" TAMPER_DATA_DIR="$data_dir" \
       TAMPER_ESCAPE_TARGET="$TMP/${kind}-escape"; then
     echo "full reset unexpectedly accepted unsafe $kind archive" >&2
     exit 1
