@@ -412,6 +412,37 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" "$TARGET_SHA" -m "Release $TAG"
           git push origin "refs/tags/$TAG"
+      - name: Build downloadable deployment assets
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="s5m-agent-${VERSION}-deployment"
+          mkdir -p "dist/${package}/scripts" "dist/${package}/s5m-agent" "dist/${package}/docs"
+          install -m 0755 scripts/deploy-s5m-agent.sh "dist/${package}/scripts/deploy-s5m-agent.sh"
+          install -m 0644 s5m-agent/docker-compose.yml "dist/${package}/s5m-agent/docker-compose.yml"
+          install -m 0644 s5m-agent/docker-compose.tun.yml "dist/${package}/s5m-agent/docker-compose.tun.yml"
+          install -m 0644 docs/AGENT-DEPLOYMENT.md "dist/${package}/docs/AGENT-DEPLOYMENT.md"
+          if [[ -f LICENSE ]]; then install -m 0644 LICENSE "dist/${package}/LICENSE"; fi
+          cat > "dist/${package}/README.txt" <<'EOF'
+          S5M Agent deployment bundle
+          ==========================
+          This archive contains the interactive deployment script, Docker Compose
+          examples, and deployment documentation for this exact source release.
+          
+          Start with:
+            chmod 0755 scripts/deploy-s5m-agent.sh
+            sudo ./scripts/deploy-s5m-agent.sh
+          
+          Official multi-architecture container images are published separately
+          to GHCR. See the GitHub Release notes for exact docker pull commands.
+          EOF
+          tar -C dist -czf "dist/${package}.tar.gz" "${package}"
+          (cd dist && zip -qr "${package}.zip" "${package}")
+          (cd dist && sha256sum "${package}.tar.gz" "${package}.zip" > SHA256SUMS)
+          ls -lh dist
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
@@ -419,6 +450,10 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: S5M Agent + SmartDNS ${{ needs.prepare.outputs.tag }}
           generate_release_notes: true
+          files: |
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-deployment.tar.gz
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-deployment.zip
+            dist/SHA256SUMS
           append_body: true
           body: |
             ## Container images
