@@ -154,3 +154,9 @@ assert 'class="backup-file-input-visually-hidden" type="file"' in html, "restore
 assert 'aria-label="选择用于恢复的 SQLite 数据库备份文件"' in html, "restore file picker needs an accessible name"
 assert 'style="display:none;"' not in html[html.find('aria-label="选择用于恢复的 SQLite 数据库备份文件"')-120:html.find('aria-label="选择用于恢复的 SQLite 数据库备份文件"')+260], "restore file picker must not be removed from keyboard navigation"
 assert '.backup-actions>label.el-button:focus-within' in css, "restore picker label needs a visible focus indicator"
+
+
+# Proxy table and mobile cards must expose useful named regions to assistive technology.
+assert 'class="proxy-table-region" role="region" aria-label="代理节点列表" tabindex="0"' in html, "desktop proxy table needs a named keyboard-scrollable region"
+assert 'class="proxy-mobile-card" role="group" :aria-label="\'代理 \' + item.name"' in html, "mobile proxy cards need a named group role"
+assert '.proxy-table-region:focus-visible' in css, "desktop proxy table region needs a visible focus indicator"
