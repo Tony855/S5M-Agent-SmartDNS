@@ -639,10 +639,34 @@ createApp({
               if (eventAtMs < previousAtMs ||
                   (queued && commandID && commandID === String(previous.lastCommandId || '')
                     && previous.lastCommandStatus && previous.lastCommandStatus !== 'queued')) return;
+              const pending = previous.pendingCommand && typeof previous.pendingCommand === 'object'
+                ? previous.pendingCommand : null;
+              const pendingID = String(pending && pending.id || '');
+              const matchesPending = Boolean(pending && (!commandID || !pendingID || pendingID === commandID));
+              const commandType = String(message.command_type || (pending && pending.type) || '');
+              const commandStatus = queued ? 'queued' : String(message.status || 'unknown');
+              const pendingCommand = queued
+                ? { ...(pending || {}), id: commandID || pendingID, type: commandType || (pending && pending.type) || '' }
+                : (matchesPending ? null : pending);
+              const commandResult = queued ? previous.commandResult : (matchesPending ? {
+                type: commandType,
+                status: commandStatus,
+                message: String(message.message || ''),
+                commandId: commandID,
+                updated_at: Math.floor(eventAtMs / 1000)
+              } : previous.commandResult);
+              const desiredSmartDNSEnabled = pending && typeof pending.enabled === 'boolean' ? pending.enabled : null;
+              const smartDNSCommandSucceeded = !queued && matchesPending
+                && commandStatus === 'success' && commandType === 'set_smartdns_enabled'
+                && typeof desiredSmartDNSEnabled === 'boolean';
               agentEntries.value.splice(index, 1, {
                 ...previous,
+                pendingCommand,
+                commandResult,
+                smartdnsEnabled: smartDNSCommandSucceeded ? desiredSmartDNSEnabled : previous.smartdnsEnabled,
+                smartdnsEnabledReported: smartDNSCommandSucceeded ? true : previous.smartdnsEnabledReported,
                 lastCommandId: commandID || previous.lastCommandId || '',
-                lastCommandStatus: queued ? 'queued' : String(message.status || 'unknown'),
+                lastCommandStatus: commandStatus,
                 lastCommandMessage: queued ? ('命令已排队' + (message.version ? '：' + message.version : '')) : String(message.message || ''),
                 lastCommandAt: Math.floor(eventAtMs / 1000),
                 lastCommandAtMs: eventAtMs
