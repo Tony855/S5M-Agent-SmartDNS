@@ -7,13 +7,6 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/bin"
-cat > "$TMP/bin/curl" <<'CURL'
-#!/usr/bin/env bash
-set -euo pipefail
-printf '%s\n' '{"tag_name":"v1.4.7","draft":false,"prerelease":false}'
-CURL
-chmod +x "$TMP/bin/curl"
-
 cat > "$TMP/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -25,12 +18,15 @@ case "${1:-} ${2:-}" in
     exit 0
     ;;
   "image inspect")
-    [[ "${MOCK_INSPECT_FAIL:-0}" != 1 ]] || exit 1
-    if [[ "${3:-}" == "--format" ]]; then
+    [[ "\${MOCK_INSPECT_FAIL:-0}" != 1 ]] || exit 1
+    if [[ "\${3:-}" == "--format" && "\${4:-}" == *"org.opencontainers.image.version"* ]]; then
+      printf '%s\n' '1.4.7'
+    elif [[ "\${3:-}" == "--format" ]]; then
       printf '%s|%s\n' 'https://github.com/Tony855/S5M-Agent-SmartDNS' '0123456789abcdef0123456789abcdef01234567'
     fi
     exit 0
     ;;
+  "tag") exit 0 ;;
   "ps"*) exit 0 ;;
   *) exit 0 ;;
 esac
