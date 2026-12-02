@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEPLOY_SCRIPT="$ROOT/scripts/deploy-s5m-agent.sh"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+trap 'sudo rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/bin"
 : > "$TMP/docker.log"
@@ -262,7 +262,8 @@ fi
 
 # Archives containing links or traversal paths must be rejected before extraction.
 assert_unsafe_archive_rejected() {
-  local kind="$1" data_dir="$2" config_file="$TMP/${kind}-archive.conf"
+  local kind="$1" data_dir="$2" config_file
+  config_file="$TMP/${kind}-archive.conf"
   mkdir -p "$data_dir"
   printf 'preserve-before-unsafe-restore\n' > "$data_dir/identity"
   cat > "$config_file" <<EOF
@@ -283,7 +284,7 @@ EOF
     exit 1
   fi
   [[ -d "$data_dir" ]]
-  [[ -z "$(find "$data_dir" -mindepth 1 -print -quit)" ]]
+  [[ -z "$(sudo find "$data_dir" -mindepth 1 -print -quit)" ]]
   [[ ! -e "$TMP/${kind}-escape" ]]
   compgen -G "$data_dir.backup.*.tar.gz" >/dev/null
   if grep -Fq "start s5m-agent" "$TMP/docker.log"; then
@@ -315,7 +316,7 @@ fi
 # Exercise the explicit ingress gate independently from Docker and prove the
 # old-container deletion is ordered after routed network provisioning.
 ingress_fn="$(mktemp)"
-trap 'rm -rf "$TMP"; rm -f "$ingress_fn"' EXIT
+trap 'sudo rm -rf "$TMP"; rm -f "$ingress_fn"' EXIT
 awk '/^provision_per_client_ingress\(\)/ { copy=1 } copy { print } copy && /^}/ { exit }' "$DEPLOY_SCRIPT" >"$ingress_fn"
 log() { :; }
 err() { :; }
