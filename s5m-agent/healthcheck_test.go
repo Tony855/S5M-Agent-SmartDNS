@@ -20,12 +20,22 @@ func TestHealthcheckRequiresSmartDNSWhenEnabled(t *testing.T) {
 	runHealthcheckFixture(t, false, true)
 }
 
+func TestHealthcheckAllowsUnboundBootstrapWithoutClaimingDNSReady(t *testing.T) {
+	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
+	runHealthcheckFixtureWithAgentConfig(t, false, true, true, config, true)
+}
+
 func runHealthcheckFixture(t *testing.T, disabled, smartDNSRunning bool) {
 	t.Helper()
 	runHealthcheckFixtureExpected(t, disabled, smartDNSRunning, true)
 }
 
 func runHealthcheckFixtureExpected(t *testing.T, disabled, smartDNSRunning, wantSuccess bool) {
+	runHealthcheckFixtureWithAgentConfig(t, disabled, smartDNSRunning, wantSuccess,
+		`{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":true}`, false)
+}
+
+func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunning, wantSuccess bool, agentConfig string, digFail bool) {
 	t.Helper()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
@@ -46,9 +56,9 @@ func runHealthcheckFixtureExpected(t *testing.T, disabled, smartDNSRunning, want
 	}
 
 	stubs := map[string]string{
-		"wget": "#!/bin/sh\nexit 0\n",
+		"wget": "#!/bin/sh\nprintf '%s\\n' \"$MOCK_AGENT_CONFIG\"\nexit 0\n",
 		"pidof": "#!/bin/sh\ncase \"$1\" in mihomo) exit 0 ;; smartdns) [ \"$MOCK_SMARTDNS\" = 1 ] ;; *) exit 1 ;; esac\n",
-		"dig": "#!/bin/sh\nfor arg in \"$@\"; do last=\"$arg\"; done\ncase \"$last\" in AAAA) echo 2001:db8::1 ;; *) echo 192.0.2.1 ;; esac\n",
+		"dig": "#!/bin/sh\n[ \"$MOCK_DIG_FAIL\" != 1 ] || exit 1\nfor arg in \"$@\"; do last=\"$arg\"; done\ncase \"$last\" in AAAA) echo 2001:db8::1 ;; *) echo 192.0.2.1 ;; esac\n",
 	}
 	for name, content := range stubs {
 		path := filepath.Join(binDir, name)
@@ -69,6 +79,8 @@ func runHealthcheckFixtureExpected(t *testing.T, disabled, smartDNSRunning, want
 			cmd.Env = append(os.Environ(),
 				"PATH="+binDir+":"+os.Getenv("PATH"),
 				"MOCK_SMARTDNS="+map[bool]string{true:"1", false:"0"}[smartDNSRunning],
+				"MOCK_AGENT_CONFIG="+agentConfig,
+				"MOCK_DIG_FAIL="+map[bool]string{true:"1", false:"0"}[digFail],
 			)
 			output, err := cmd.CombinedOutput()
 			if wantSuccess && err != nil {
