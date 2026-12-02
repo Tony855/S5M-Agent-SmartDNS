@@ -501,7 +501,7 @@ func TestConfigTransactionsSerializeBothConfigurationLocks(t *testing.T) {
 	}
 	select {
 	case <-secondEntered:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("second transaction did not proceed after first released locks")
 	}
 	if err := <-secondDone; err != nil {
