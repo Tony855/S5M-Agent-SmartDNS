@@ -189,6 +189,9 @@ test -s /data/config.yaml
 RouterOS 镜像不包含 SmartDNS。节点独立配置使用主控下发的 Mihomo YAML；按节点分别配置，不会因为修改一个节点就自动复制到其他节点。
 
 首次上线建议：
+- RouterOS Agent 在配置事务入口会再次强制关闭 TUN，并清除 `auto-route`、`auto-redirect`、`auto-detect-interface`、`dns-hijack` 和路由排除项；即使主控下发的通用 YAML 含 `tun.enable: true`，实际写入并交给 Mihomo 校验/重载的运行配置仍保持 TUN 关闭；
+- Agent 保留主控原始 YAML 的 SHA-256 协议载荷，运行时安全副本单独处理；
+
 - \`tun.enable: false\`；
 - 不将 \`external-controller: 127.0.0.1:8088\` 改成公网或 LAN 监听；
 - 保留非空 Mihomo API \`secret\`；

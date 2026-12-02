@@ -1106,3 +1106,28 @@ func TestPerClientTransactionRestartsRestoredSmartDNSAfterPostApplyFailure(t *te
 		t.Fatalf("per-client rollback must restart and verify restored config: restarts=%d perClientHealth=%d", restartCalls, perClientHealthCalls)
 	}
 }
+
+func TestRouterOSCapabilityGuardRunsAtSharedTransactionBoundary(t *testing.T) {
+	t.Setenv("S5M_ROUTEROS", "1")
+	applyCalled := false
+	err := applyAgentConfigTransactionWithSmartDNSApply(
+		[]byte("tun: true\n"),
+		nil,
+		false,
+		"",
+		false,
+		[]byte("tun: true\n"),
+		true,
+		func([]byte, bool) (string, error) {
+			applyCalled = true
+			return "", nil
+		},
+		nil,
+	)
+	if err == nil {
+		t.Fatal("RouterOS transaction boundary accepted malformed TUN YAML")
+	}
+	if applyCalled {
+		t.Fatal("SmartDNS apply ran before RouterOS capability validation")
+	}
+}

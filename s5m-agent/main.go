@@ -1248,9 +1248,19 @@ func calculateMihomoSpeeds(upload, download uint64, now time.Time) (uint64, uint
 	return upSpeed, downSpeed
 }
 
+func agentRuntimeCapabilities() (string, bool) {
+	if isRouterOSRuntime() {
+		return "routeros_container", false
+	}
+	return "linux_container", true
+}
+
 func collectMihomoStatus() map[string]any {
+	runtimePlatform, tunSupported := agentRuntimeCapabilities()
 	status := map[string]any{
 		"arch": runtime.GOARCH, "os": runtime.GOOS,
+		"runtime_platform": runtimePlatform,
+		"tun_supported": tunSupported,
 		"hostname": "", "mihomo_version": "", "mihomo_healthy": false,
 		"mihomo_process_running": false, "mihomo_api_healthy": false,
 		"upload_total": int64(0), "download_total": int64(0),

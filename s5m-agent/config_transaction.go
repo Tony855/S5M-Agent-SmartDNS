@@ -293,6 +293,16 @@ func applyAgentConfigTransactionWithIngress(mihomoYAML, smartDNSConfig []byte, u
 }
 
 func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []byte, updateSmartDNS bool, centralURL string, verifyFallbackDNS bool, controllerPayload []byte, skipSmartDNSHealth bool, applySmartDNS func([]byte, bool) (string, error), postApplyCheck func() error) error {
+	// Enforce the RouterOS capability boundary at the lowest shared transaction
+	// entry point so normal, fallback-probe and per-client paths cannot bypass it.
+	// Keep controllerPayload untouched for protocol hash acknowledgement.
+	if isRouterOSRuntime() {
+		var err error
+		mihomoYAML, err = normalizeRouterOSRuntimeYAML(mihomoYAML)
+		if err != nil {
+			return fmt.Errorf("RouterOS Agent 拒绝不兼容的 Mihomo 配置: %w", err)
+		}
+	}
 	if applySmartDNS == nil {
 		return fmt.Errorf("SmartDNS transaction apply function is unavailable")
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/gorilla/websocket"
+	"gopkg.in/yaml.v3"
 )
 
 func websocketTestApp(t *testing.T) (*App, string, string) {
@@ -100,6 +101,8 @@ func TestAgentWebSocketAcceptsHeartbeatAndPersistsStatus(t *testing.T) {
 	status := map[string]any{
 		"mihomo_version": "v1.19.3",
 		"mihomo_healthy": true,
+		"runtime_platform": "routeros_container",
+		"tun_supported": false,
 		"upload_total":   12,
 		"download_total": 34,
 		"upload_speed":   1,
@@ -129,6 +132,9 @@ func TestAgentWebSocketAcceptsHeartbeatAndPersistsStatus(t *testing.T) {
 	}
 	if saved["mihomo_version"] != "v1.19.3" || saved["received_at"] == nil {
 		t.Fatalf("unexpected persisted status: %#v", saved)
+	}
+	if saved["runtime_platform"] != "routeros_container" || saved["tun_supported"] != false {
+		t.Fatalf("runtime capabilities were not persisted: %#v", saved)
 	}
 	if settings["agent_lastseen_"+code] == "" {
 		t.Fatal("heartbeat did not persist last-seen timestamp")
@@ -2397,5 +2403,94 @@ func TestBrowserEventsWebSocketRejectsDuplicateControlMembersBeforeMutation(t *t
 	stored, err := app.store.GetSetting("agent_machine_" + code)
 	if err != nil || stored == "" {
 		t.Fatalf("ambiguous browser request revoked Agent binding: stored=%q err=%v", stored, err)
+	}
+}
+
+func TestAgentWebSocketProjectsRouterOSCapabilitiesWithoutMutatingSavedYAML(t *testing.T) {
+	app, code, token := websocketTestApp(t)
+	configYAML := "allow-lan: true\nmixed-port: 7890\nsecret: test-secret\ntun:\n  enable: true\n  auto-route: true\n  dns-hijack:\n    - any:53\ndns:\n  enable: true\n"
+	if err := app.store.SaveNodeConfig(code, configYAML); err != nil {
+		t.Fatalf("save node config: %v", err)
+	}
+	if err := app.store.UpdateSettings(map[string]string{
+		"agent_status_" + code: fmt.Sprintf(`{"runtime_platform":"routeros_container","tun_supported":false,"received_at":%d}`, time.Now().Unix()),
+	}); err != nil {
+		t.Fatalf("save RouterOS runtime capabilities: %v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
+	defer server.Close()
+
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):], header)
+	if err != nil {
+		t.Fatalf("dial authenticated WebSocket: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var welcome map[string]any
+	if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "welcome" {
+		t.Fatalf("read welcome: %#v, err=%v", welcome, err)
+	}
+	if err := conn.WriteJSON(map[string]any{
+		"type": "config.request", "id": "routeros-capability-config", "config_sha256": "",
+	}); err != nil {
+		t.Fatalf("request RouterOS config: %v", err)
+	}
+	var response map[string]any
+	if err := conn.ReadJSON(&response); err != nil {
+		t.Fatalf("read RouterOS config: %v", err)
+	}
+	delivered, ok := response["yaml"].(string)
+	if !ok || response["type"] != "config.sync" {
+		t.Fatalf("unexpected RouterOS config response: %#v", response)
+	}
+	var decoded map[string]any
+	if err := yaml.Unmarshal([]byte(delivered), &decoded); err != nil {
+		t.Fatalf("decode delivered RouterOS YAML: %v", err)
+	}
+	tun, ok := decoded["tun"].(map[string]any)
+	if !ok || tun["enable"] != false {
+		t.Fatalf("RouterOS runtime projection did not disable TUN: %#v", decoded["tun"])
+	}
+	if _, exists := tun["auto-route"]; exists {
+		t.Fatalf("RouterOS runtime projection retained auto-route: %#v", tun)
+	}
+	if _, exists := tun["dns-hijack"]; exists {
+		t.Fatalf("RouterOS runtime projection retained dns-hijack: %#v", tun)
+	}
+	sum := sha256.Sum256([]byte(delivered))
+	if response["sha256"] != hex.EncodeToString(sum[:]) {
+		t.Fatalf("delivered config SHA-256 does not match payload: %#v", response["sha256"])
+	}
+	saved, err := app.store.GetNodeConfig(code)
+	if err != nil {
+		t.Fatalf("read saved node YAML: %v", err)
+	}
+	if saved == nil {
+		t.Fatal("saved node YAML disappeared after runtime projection")
+	}
+	var savedConfig map[string]any
+	if err := yaml.Unmarshal([]byte(saved.YAML), &savedConfig); err != nil {
+		t.Fatalf("decode saved node YAML: %v", err)
+	}
+	savedTun, ok := savedConfig["tun"].(map[string]any)
+	if !ok || savedTun["enable"] != true || savedTun["auto-route"] != true {
+		t.Fatalf("RouterOS runtime projection overwrote the operator's saved TUN policy: %#v", savedConfig["tun"])
+	}
+	if _, exists := savedTun["dns-hijack"]; !exists {
+		t.Fatalf("RouterOS runtime projection removed the operator's saved DNS policy: %#v", savedTun)
+	}
+	if err := conn.WriteJSON(map[string]any{
+		"type": "config.request", "id": "routeros-capability-unchanged", "config_sha256": response["sha256"],
+	}); err != nil {
+		t.Fatalf("request unchanged RouterOS config: %v", err)
+	}
+	var unchanged map[string]any
+	if err := conn.ReadJSON(&unchanged); err != nil {
+		t.Fatalf("read unchanged RouterOS config response: %v", err)
+	}
+	if unchanged["type"] != "config.unchanged" || unchanged["sha256"] != response["sha256"] {
+		t.Fatalf("RouterOS capability projection is not stable across sync: %#v", unchanged)
 	}
 }
