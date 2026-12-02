@@ -21,9 +21,9 @@ case "${1:-} ${2:-}" in
     [[ "${MOCK_INSPECT_FAIL:-0}" != 1 ]] || exit 1
     if [[ "${3:-}" == "--format" && "${4:-}" == *"org.opencontainers.image.version"* ]]; then
       if [[ "${5:-}" == *"no-smartdns"* && -n "${MOCK_NO_SMARTDNS_VERSION:-}" ]]; then
-        printf '%s\\n' "${MOCK_NO_SMARTDNS_VERSION}"
+        printf '%s\n' "${MOCK_NO_SMARTDNS_VERSION}"
       else
-        printf '%s\\n' '1.4.7'
+        printf '%s\n' '1.4.7'
       fi
     elif [[ "${3:-}" == "--format" ]]; then
       printf '%s|%s\n' 'https://github.com/Tony855/S5M-Agent-SmartDNS' '0123456789abcdef0123456789abcdef01234567'
