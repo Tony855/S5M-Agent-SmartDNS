@@ -1302,7 +1302,7 @@ html, body, #app {
   .config-network-grid{grid-template-columns:minmax(0,1fr)!important}
   .config-network-grid>.card-panel{padding:13px!important}
   .node-config-actions{display:grid!important;grid-template-columns:minmax(0,1fr);gap:9px!important}
-  .node-config-actions>.el-button{width:100%;min-height:42px}
+  .node-config-actions>.el-button{width:100%;min-height:42px;margin:0!important;box-sizing:border-box;justify-self:stretch}
   .smartdns-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
   .smartdns-actions>.el-button{width:100%;min-height:40px}
   .smartdns-inline-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
