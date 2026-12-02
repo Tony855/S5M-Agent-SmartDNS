@@ -106,8 +106,10 @@ run_menu "$TMP/success.conf"
 echo '--- success output ---' >&2; cat "$TMP/output.log" >&2
 echo '--- docker calls ---' >&2; cat "$TMP/docker.log" >&2
 grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/success.conf"
-grep -Fq 'pull ghcr.io/tony855/s5m-agent-smartdns:1.4.7' "$TMP/docker.log"
-grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/docker.log"
+grep -Fq 'pull ghcr.io/tony855/s5m-agent-smartdns:latest' "$TMP/docker.log"
+grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:latest' "$TMP/docker.log"
+grep -Fq 'tag ghcr.io/tony855/s5m-agent-smartdns:latest ghcr.io/tony855/s5m-agent-smartdns:1.4.7' "$TMP/docker.log"
+grep -Fq 'tag ghcr.io/tony855/s5m-agent-no-smartdns:latest ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/docker.log"
 if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
   echo "Image selection unexpectedly changed container lifecycle" >&2
   cat "$TMP/docker.log" >&2
