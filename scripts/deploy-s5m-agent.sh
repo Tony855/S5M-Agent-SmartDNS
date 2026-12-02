@@ -593,6 +593,83 @@ restore_previous_container() {
   return 0
 }
 
+# Validate rollback archives before root extraction. Only regular files and
+# directories below the expected DATA_DIR root are allowed; links and special
+# files could redirect extraction outside the data directory.
+validate_wipe_archive() {
+  local archive_path="$1" expected_root="$2"
+  command -v python3 >/dev/null 2>&1 || {
+    err "缺少 python3，拒绝验证并恢复数据回滚备份"
+    return 1
+  }
+  python3 - "${archive_path}" "${expected_root}" <<'PY'
+import sys
+import tarfile
+
+def reject(reason):
+    print("rollback archive rejected: " + reason, file=sys.stderr)
+    raise SystemExit(1)
+
+archive_path, expected_root = sys.argv[1:3]
+if not expected_root or "/" in expected_root or expected_root in {".", ".."}:
+    reject("invalid expected data directory")
+
+try:
+    with tarfile.open(archive_path, "r:gz") as archive:
+        members = archive.getmembers()
+except (OSError, tarfile.TarError, EOFError) as exc:
+    reject("cannot read archive: " + str(exc))
+
+if not members:
+    reject("archive is empty")
+
+seen = {}
+root_seen = False
+for member in members:
+    name = member.name
+    if not isinstance(name, str) or not name or "\x00" in name:
+        reject("empty or invalid member name")
+    if name.startswith("/"):
+        reject("absolute member path")
+    if name.endswith("/"):
+        if not member.isdir():
+            reject("non-directory member has a trailing slash")
+        name = name[:-1]
+    parts = name.split("/")
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        reject("member path contains an empty, dot, or traversal component")
+    if parts[0] != expected_root:
+        reject("member escapes the expected DATA_DIR root")
+    normalized = "/".join(parts)
+    if normalized in seen:
+        reject("duplicate member path")
+    if member.issym() or member.islnk():
+        reject("symbolic and hard links are not allowed")
+    if not (member.isdir() or member.isfile()):
+        reject("special archive member type is not allowed")
+    if member.mode & 0o7000:
+        reject("setuid, setgid, and sticky mode bits are not allowed")
+    if member.pax_headers.get("linkpath"):
+        reject("PAX link targets are not allowed")
+    kind = "dir" if member.isdir() else "file"
+    if normalized == expected_root:
+        if kind != "dir":
+            reject("DATA_DIR archive root is not a directory")
+        root_seen = True
+    seen[normalized] = kind
+
+for path in seen:
+    parent = path.rpartition("/")[0]
+    while parent:
+        if parent in seen and seen[parent] != "dir":
+            reject("a file is used as a parent directory")
+        parent = parent.rpartition("/")[0]
+
+if not root_seen:
+    reject("DATA_DIR archive root is missing")
+PY
+}
+
 # Restore the exact pre-reset data snapshot before an old container is allowed
 # to start again. A failed extraction leaves the old container stopped and the
 # verified archive intact for manual recovery.
@@ -628,26 +705,16 @@ restore_wiped_data() {
     err "数据回滚备份必须由 root 拥有且权限不得宽于 0600：${backup_path}"
     return 1
   fi
-  if ! tar -tzf "${backup_path}" | awk -v expected="${expected_dir}" '
-    {
-      name = $0
-      sub(/^\.\//, "", name)
-      if ((name != expected && index(name, expected "/") != 1) ||
-          name ~ /^\// || name ~ /(^|\/)\.\.(\/|$)/) {
-        invalid = 1
-      }
-      count++
-    }
-    END { exit (invalid || count == 0) }
-  '; then
-    err "数据回滚备份路径校验失败：${backup_path}"
+  if ! tar -tzf "${backup_path}" >/dev/null 2>&1 ||
+     ! validate_wipe_archive "${backup_path}" "${expected_dir}"; then
+    err "数据回滚备份包含越界路径、链接或不支持的文件类型：${backup_path}"
     return 1
   fi
   rm -rf -- "${DATA_DIR}" || {
     err "无法清理失败部署的数据目录：${DATA_DIR}"
     return 1
   }
-  if ! tar -C "$(dirname -- "${DATA_DIR}")" -xzf "${backup_path}"; then
+  if ! tar --no-same-owner -C "$(dirname -- "${DATA_DIR}")" -xzf "${backup_path}"; then
     err "数据备份恢复失败；保留备份且旧容器保持停止：${backup_path}"
     return 1
   fi
@@ -713,6 +780,11 @@ do_recreate() {
   log "已固定本次部署镜像：${image_id}"
 
   if [[ "${wipe_data}" == "true" ]]; then
+    # Fail before stopping the old Agent if safe archive validation is unavailable.
+    if [[ -d "${DATA_DIR}" ]] && ! command -v python3 >/dev/null 2>&1; then
+      err "完整重置需要 python3 验证回滚归档；当前容器和数据保持不变"
+      return 1
+    fi
     # Stop and retain the old container until the replacement and routed
     # ingress have both passed. The data archive is the rollback point.
     if container_exists; then
