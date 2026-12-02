@@ -600,26 +600,26 @@
         <div class="card-panel">
           <div class="card-title">
             <span>系统运维</span>
-            <el-button size="small" :loading="loadingSystemLogs" @click="loadSystemLogs">刷新日志</el-button>
+            <el-button size="small" :loading="loadingSystemLogs" @click="loadSystemLogs" aria-label="刷新系统日志">刷新日志</el-button>
           </div>
           <p class="import-note">显示最近 100 行 S5M 服务日志。日志读取依赖服务器上的 systemd journal 权限。</p>
-          <pre style="max-height:55vh;min-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#101828;color:#e5edf8;padding:14px;border-radius:10px;font-size:12px;">{{ systemLogs || '暂无日志，或尚未加载。点击“刷新日志”读取。' }}</pre>
+          <pre class="system-log-viewer" role="region" aria-label="最近 100 行 S5M 系统日志" tabindex="0" style="max-height:55vh;min-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#101828;color:#e5edf8;padding:14px;border-radius:10px;font-size:12px;">{{ systemLogs || '暂无日志，或尚未加载。点击“刷新日志”读取。' }}</pre>
         </div>
         <div class="card-panel">
           <div class="card-title">数据库备份与恢复</div>
           <p class="import-note">备份会下载 SQLite 数据库快照。恢复操作会覆盖当前数据库，请务必先备份；仅接受有效的 S5M SQLite 数据库，上传上限 128 MiB。</p>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <div class="backup-actions" role="group" aria-label="数据库备份与恢复操作" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
             <el-button type="primary" @click="downloadBackup">下载数据库备份</el-button>
             <label class="el-button" :class="{ 'is-loading': restoringBackup }" style="margin-left:0;">
               {{ restoringBackup ? '正在恢复…' : '选择备份并恢复' }}
-              <input type="file" accept=".db,.sqlite,.sqlite3,application/octet-stream" :disabled="restoringBackup" @change="restoreBackup" style="display:none;">
+              <input type="file" aria-label="选择用于恢复的 SQLite 数据库备份文件" accept=".db,.sqlite,.sqlite3,application/octet-stream" :disabled="restoringBackup" @change="restoreBackup" style="display:none;">
             </label>
           </div>
         </div>
         <div class="card-panel">
           <div class="card-title">主控服务器 Mihomo 内核</div>
           <p class="import-note">此处仅显示主控服务器本机 Mihomo 状态，不会自动更新或重启，也不会更新各个 Agent 节点。手动更新会替换 /opt/mihomo/mihomo 并重启 mihomo systemd 服务；更新期间代理流量可能中断。Agent 节点内核请在节点实例列表中单独排队更新。</p>
-          <div class="settings-grid" style="margin:16px 0;">
+          <div class="settings-grid main-mihomo-status-grid" role="group" aria-label="主控服务器 Mihomo 状态" style="margin:16px 0;">
             <div class="setting-item">
               <span class="setting-label">当前 Mihomo 版本</span>
               <strong :class="mainMihomoStatus.version ? '' : 'status-text-unknown'">{{ mainMihomoStatus.version || '未知' }}</strong>
@@ -649,7 +649,7 @@
           <el-alert v-if="mainMihomoStatus.queryError || mainMihomoStatus.binary_error || mainMihomoStatus.service_error || mainMihomoStatus.api_error" type="warning" :closable="false" show-icon title="状态诊断">
             {{ mainMihomoStatus.queryError || mainMihomoStatus.binary_error || mainMihomoStatus.service_error || mainMihomoStatus.api_error }}
           </el-alert>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+          <div class="main-mihomo-actions" role="group" aria-label="主控 Mihomo 状态与更新操作" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
             <el-button :loading="mainMihomoStatus.loading" @click="loadMainMihomoStatus">刷新版本与状态</el-button>
             <el-button type="primary" :loading="updatingKernel" @click="updateKernel">更新主控 Mihomo 内核</el-button>
             <el-button @click="recoverMihomoUpdateTask">查询最近更新任务</el-button>
