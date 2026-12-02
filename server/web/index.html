@@ -417,29 +417,62 @@
           </div>
           <p class="section-hint">下方节点独立 YAML 与 Agent SmartDNS 配置/状态始终使用此处选中的同一个节点。</p>
         </div>
-        <div class="card-panel">
-          <div class="card-title">节点独立配置 (YAML)</div>
-          <p class="import-note">每个机器码保存一份独立配置。代理管理中新增、编辑、删除或重新绑定代理时，主控端会自动同步该节点 YAML 的 proxies/rules；其他自定义设置保持不变。保存 YAML 后，Agent 会在下一次拉取时应用。</p>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-            <el-button type="warning" :loading="retryingNodeConfigSync" @click="retryNodeConfigSync">立即重试同步所有节点</el-button>
+        <div class="card-panel node-yaml-panel">
+          <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <span>节点独立配置</span>
+            <el-tag v-if="selectedConfigNode" :type="selectedSmartDNSNode && selectedSmartDNSNode.online ? 'success' : 'info'" effect="light">
+              {{ selectedSmartDNSNode && selectedSmartDNSNode.online ? '节点在线' : '节点离线 / 状态未知' }}
+            </el-tag>
           </div>
-          <p class="import-note">如果之前出现“代理已保存，但节点配置同步失败”，可在修复导致失败的配置问题后点击此按钮。操作会重建所有已授权节点的代理规则，并保留节点 YAML 中其他自定义设置。</p>
-          <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap;">
-            <el-button @click="loadAgentsData">刷新节点</el-button>
-            <el-button @click="loadNodeConfig" :disabled="!selectedConfigNode">重新加载 YAML</el-button>
+          <p class="import-note">当前配置只属于上方选中的机器码。代理管理自动维护此节点 YAML 的 proxies / proxy-groups / rules；基础设置只修改本节点 TUN 与 DNS，不会改动其他节点。</p>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0;">
+            <el-button @click="loadNodeConfig" :disabled="!selectedConfigNode" :loading="savingConfig">重新读取本节点配置</el-button>
+            <el-button @click="loadAgentsData" :loading="agentLoading || agentRefreshing">刷新节点状态</el-button>
+            <span class="section-hint" v-if="selectedConfigNode">机器码：{{ selectedConfigNode }}</span>
+            <span class="section-hint" v-else>请先在上方选择节点</span>
           </div>
-          <div class="instance-link-summary" style="align-items:center;gap:14px;margin:10px 0;">
-            <div class="config-quick-toggle"><span>TUN</span><el-switch v-model="configTunEnabled" @change="applyConfigQuickSettings" /></div>
-            <div class="config-quick-toggle"><span>DNS</span><el-switch v-model="configDnsEnabled" @change="applyConfigQuickSettings" /></div>
-            <el-input v-model="configDnsNameservers" type="textarea" :rows="2" placeholder="DNS nameserver，每行一个地址" style="min-width:240px;flex:1;" />
-            <el-button size="small" @click="applyConfigQuickSettings" :disabled="!selectedConfigNode">应用快捷设置到 YAML</el-button>
+          <div class="subsection-heading"><span>基础网络设置</span><span class="section-hint">先更新 YAML 草稿，再单独保存</span></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0;">
+            <div class="card-panel" style="margin:0;padding:14px;background:var(--panel,rgba(127,127,127,.06));">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                <strong>TUN 透明代理</strong>
+                <el-switch v-model="configTunEnabled" @change="applyConfigQuickSettings" :disabled="!selectedConfigNode" />
+              </div>
+              <p class="section-hint" style="margin:8px 0 0;">控制当前节点 Mihomo TUN 接口。RouterOS 容器默认保持关闭，除非设备能力已单独验证。</p>
+            </div>
+            <div class="card-panel" style="margin:0;padding:14px;background:var(--panel,rgba(127,127,127,.06));">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                <strong>DNS 接管</strong>
+                <el-switch v-model="configDnsEnabled" @change="applyConfigQuickSettings" :disabled="!selectedConfigNode" />
+              </div>
+              <p class="section-hint" style="margin:8px 0 0;">控制当前节点 Mihomo DNS 模块，不影响其他节点的 DNS 配置。</p>
+            </div>
           </div>
-          <p class="section-hint">快捷设置直接修改下方同一份完整 YAML；检查后再保存。</p>
-          <el-input v-model="configYaml" @input="syncConfigQuickSettingsFromYaml" type="textarea" :rows="18" placeholder="先选择节点，再粘贴或编辑该节点专属的 Mihomo YAML 配置..."></el-input>
-          <div style="display:flex;gap:10px;margin-top:15px;">
-            <el-button type="primary" style="flex:1;" @click="saveNodeConfig" :loading="savingConfig" :disabled="!selectedConfigNode">保存当前节点配置</el-button>
+          <div style="margin:12px 0;">
+            <div style="font-weight:600;margin-bottom:8px;">DNS 上游服务器</div>
+            <el-input v-model="configDnsNameservers" type="textarea" :rows="3" :disabled="!selectedConfigNode" placeholder="每行一个 DNS 地址，例如 https://dns.cloudflare.com/dns-query" />
+            <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+              <el-button size="small" @click="applyConfigQuickSettings" :disabled="!selectedConfigNode">应用基础设置到 YAML 草稿</el-button>
+            </div>
           </div>
-          <p style="color:var(--sub);font-size:12px;margin-top:10px;">每个机器码独立保存。保存后只有对应节点会获取这份 YAML；未保存配置的节点不会回退到全局 YAML。</p>
+          <details class="smartdns-section" style="margin-top:16px;">
+            <summary><span>高级配置 · 完整 Mihomo YAML</span><small>代理规则、DNS 策略、路由、端口及自定义字段</small></summary>
+            <div class="smartdns-section-body">
+              <p class="section-hint">这里是当前节点完整配置的原文编辑区。手动修改不会自动保存；请检查 YAML 格式，再点击下方保存。自动同步代理规则时会尽量保留其他自定义设置。</p>
+              <el-input v-model="configYaml" @input="syncConfigQuickSettingsFromYaml" type="textarea" :rows="24" :disabled="!selectedConfigNode" placeholder="选择节点后自动加载其专属 Mihomo YAML..." />
+            </div>
+          </details>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">
+            <el-button type="primary" style="flex:1;min-width:180px;" @click="saveNodeConfig" :loading="savingConfig" :disabled="!selectedConfigNode || !configYaml.trim()">保存当前节点配置</el-button>
+            <el-button type="warning" :loading="retryingNodeConfigSync" @click="retryNodeConfigSync">重试同步所有节点代理规则</el-button>
+          </div>
+          <p class="section-hint" style="margin-top:10px;">保存会回读校验主控端存储内容；Agent 在下一次配置拉取时应用。每个机器码独立保存，未保存配置的节点不会回退到全局 YAML。</p>
+          <details class="smartdns-section" style="margin-top:10px;">
+            <summary><span>同步说明与故障恢复</span><small>仅在代理规则同步失败时使用</small></summary>
+            <div class="smartdns-section-body">
+              <p class="import-note">重试操作会为所有已授权节点重新生成代理相关规则，并保留各节点 YAML 中其他自定义设置。它不是 YAML 保存按钮，也不会把当前节点配置复制到其他节点。</p>
+            </div>
+          </details>
         </div>
         <div class="card-panel smartdns-console">
           <div class="smartdns-console-header">
