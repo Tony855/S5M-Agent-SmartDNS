@@ -206,7 +206,7 @@ jobs:
           trap cleanup EXIT
           # Use an ephemeral tmpfs volume: the container intentionally chmods /data to 0700,
           # which must not mutate runner-owned host directory permissions.
-          docker run -d --platform "$PLATFORM" --name "$runtime_name" --restart no -p 127.0.0.1::80 --tmpfs /data:rw,exec,nosuid,size=64m "s5m-agent-routeros:${ARCH}" >/dev/null
+          docker run -d --platform "$PLATFORM" --name "$runtime_name" --restart no -p 127.0.0.1::80 --tmpfs /data:rw,exec,nosuid,size=512m "s5m-agent-routeros:${ARCH}" >/dev/null
           for attempt in $(seq 1 45); do
             state="$(docker inspect --format '{{.State.Status}}' "$runtime_name")"
             health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$runtime_name")"
