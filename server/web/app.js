@@ -117,29 +117,41 @@ createApp({
     const selectedSmartDNSNode = computed(() => agentEntries.value.find(item => item.code === String(selectedConfigNode.value || '').trim()) || null);
     const smartdnsRuntimeView = computed(() => {
       const node = selectedSmartDNSNode.value;
-      if (!selectedConfigNode.value) return { label:'未选择节点', type:'info', detail:'先选择一个 Agent 节点以查看 SmartDNS 的实时状态。', version:'', configHash:'', lastError:'', enabledLabel:'未知' };
-      if (!node) return { label:'等待节点数据', type:'info', detail:'正在读取节点绑定信息与运行状态。', version:'', configHash:'', lastError:'', enabledLabel:'未知' };
+      const empty = { label:'未选择节点', type:'info', detail:'先选择一个 Agent 节点。', imageLabel:'—', programLabel:'—', controlLabel:'—', enabledLabel:'—', processLabel:'—', listenerLabel:'—', healthLabel:'—', version:'', configHash:'', lastError:'' };
+      if (!selectedConfigNode.value) return empty;
+      if (!node) return { ...empty, label:'等待节点数据', detail:'正在读取节点绑定信息与运行状态。' };
       const version = String(node.smartdnsVersion || smartdnsStatus.value.version || '');
       const configHash = String(node.smartdnsConfigHash || smartdnsStatus.value.configHash || '');
       const lastError = String(node.smartdnsLastError || smartdnsStatus.value.lastError || '');
-      const imageLabel = node.online && node.runtimeReported && node.smartdnsImageIncludedReported
-        ? (node.smartdnsImageIncluded ? '包含 SmartDNS' : '无 SmartDNS 镜像')
-        : '镜像类型未确认';
-      const base = { version, configHash, lastError, imageLabel, enabledLabel: node.smartdnsEnabledReported ? (node.smartdnsEnabled ? '已启用' : '已禁用') : '未确认' };
-      if (!node.online) return { ...base, label:'Agent 离线', type:'danger', detail:'无法获取当前 SmartDNS 状态；镜像类型和以下版本、哈希均为历史上报，不代表当前运行状态。' };
-      if (!node.runtimeReported) return { ...base, label:'运行状态未上报', type:'warning', detail:'Agent 已连接，但尚未收到有效运行状态。' };
-      if (node.smartdnsImageIncludedReported && !node.smartdnsImageIncluded) return { ...base, label:'无 SmartDNS 镜像', type:'info', detail:'当前 Agent 使用不包含 SmartDNS 的镜像变体。该镜像不会启动 SmartDNS，也不支持 SmartDNS 配置下发。' };
-      if (!node.smartdnsCapabilityReported) return { ...base, label:'能力状态未上报', type:'warning', detail:'当前 Agent 未提供 SmartDNS 能力字段，无法判断是否安装或支持远程管理。' };
-      if (!node.smartdnsBinaryAvailable) return { ...base, label:'未安装 SmartDNS', type:'info', detail:'此 Agent 未检测到 SmartDNS 程序。' };
-      if (node.smartdnsEnabledReported && !node.smartdnsEnabled) {
-        return { ...base, label:node.smartdnsRunning ? '已禁用 · 检测到残留进程' : '已禁用 · 进程已停止', type:node.smartdnsRunning ? 'warning' : 'info', detail:node.smartdnsRunning ? '禁用状态与进程状态不一致，请检查 Agent 服务收敛情况。' : 'SmartDNS 已按节点设置禁用。' };
-      }
-      if (!node.smartdnsEnabledReported) return { ...base, label:'启用状态未确认', type:'warning', detail:'已检测到 SmartDNS 程序，但没有可靠的启用配置状态。' };
-      if (!node.smartdnsRunning) return { ...base, label:'已启用 · 服务未运行', type:'danger', detail:'节点配置要求启用 SmartDNS，但 Agent 当前未检测到运行进程。' };
-      if (node.smartdnsDomesticReported && !node.smartdnsDomesticListener) return { ...base, label:'进程运行中 · 国内 DNS 监听缺失', type:'danger', detail:'SmartDNS 进程存在，但国内 DNS 监听未建立。' };
-      if (!node.smartdnsDNSHealthReported) return { ...base, label:'进程运行中 · DNS 状态未上报', type:'warning', detail:'进程存在，但尚无可确认的 DNS 健康检查结果。' };
-      if (!node.smartdnsDNSHealthy) return { ...base, label:'进程运行中 · DNS 健康检查失败', type:'danger', detail:'SmartDNS 进程存在，但 DNS 健康检查未通过。' };
-      return { ...base, label:'运行正常 · DNS 健康', type:'success', detail:'Agent 已确认 SmartDNS 进程运行，DNS 健康检查通过。' };
+      const live = node.online && node.runtimeReported;
+      const knownImage = live && node.smartdnsImageIncludedReported;
+      const hasImage = knownImage && node.smartdnsImageIncluded;
+      const capable = live && node.smartdnsCapabilityReported && node.smartdnsBinaryAvailable;
+      const value = (reported, current, yes, no) => !live || !reported ? (node.online ? '未上报' : '离线') : (current ? yes : no);
+      const base = {
+        version, configHash, lastError,
+        imageLabel: knownImage ? (hasImage ? 'SmartDNS 镜像' : '无 SmartDNS 镜像') : (node.online ? '未上报' : '离线'),
+        programLabel: !knownImage ? (node.online ? '等待能力上报' : '离线') : (!hasImage ? '不适用' : (!node.smartdnsCapabilityReported ? '能力未上报' : (node.smartdnsBinaryAvailable ? (version || '已安装 · 版本未上报') : '程序不可用'))),
+        controlLabel: !hasImage ? (knownImage ? '不支持' : '未确认') : (!node.smartdnsControlSupportedReported ? '未上报' : (node.smartdnsControlSupported ? '支持远程管理' : 'Agent 版本不支持')),
+        enabledLabel: !hasImage ? '不适用' : value(node.smartdnsEnabledReported, node.smartdnsEnabled, '已启用', '已禁用'),
+        processLabel: !capable ? (!hasImage && knownImage ? '不适用' : (node.online ? '未确认' : '离线')) : value(node.smartdnsRunningReported, node.smartdnsRunning, '运行中', '未运行'),
+        listenerLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : value(node.smartdnsDomesticReported, node.smartdnsDomesticListener, '正常', '缺失'),
+        healthLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : value(node.smartdnsDNSHealthReported, node.smartdnsDNSHealthy, '检查通过', '检查失败')
+      };
+      if (!node.online) return { ...base, label:'Agent 离线', type:'danger', detail:'当前状态不可确认；历史上报仅供参考，恢复连接后会自动刷新。' };
+      if (!node.runtimeReported) return { ...base, label:'等待状态上报', type:'warning', detail:'Agent 已连接，等待第一份有效运行状态。' };
+      if (!node.smartdnsImageIncludedReported) return { ...base, label:'镜像能力未上报', type:'warning', detail:'当前 Agent 尚未报告镜像能力，暂不判断 SmartDNS 是否存在。' };
+      if (!node.smartdnsImageIncluded) return { ...base, label:'此镜像不包含 SmartDNS', type:'info', detail:'这是无 SmartDNS 镜像；SmartDNS 专属配置和运行状态不适用。' };
+      if (!node.smartdnsCapabilityReported) return { ...base, label:'SmartDNS 能力未上报', type:'warning', detail:'镜像包含 SmartDNS，但 Agent 尚未报告程序检测结果。' };
+      if (!node.smartdnsBinaryAvailable) return { ...base, label:'SmartDNS 程序不可用', type:'danger', detail:'镜像声明包含 SmartDNS，但当前未检测到可用程序。' };
+      if (node.smartdnsEnabledReported && !node.smartdnsEnabled) return { ...base, label:node.smartdnsRunning ? '已禁用但进程仍运行' : '已禁用', type:node.smartdnsRunning ? 'warning' : 'info', detail:node.smartdnsRunning ? '配置要求停止服务，但检测到残留进程。' : '该节点已关闭 SmartDNS。' };
+      if (!node.smartdnsEnabledReported) return { ...base, label:'启用配置未上报', type:'warning', detail:'程序存在，但 Agent 尚未报告该节点的启用配置。' };
+      if (!node.smartdnsRunningReported) return { ...base, label:'进程状态未上报', type:'warning', detail:'已启用 SmartDNS，等待进程状态上报。' };
+      if (!node.smartdnsRunning) return { ...base, label:'已启用但服务未运行', type:'danger', detail:'节点配置要求启用 SmartDNS，但未检测到运行进程。' };
+      if (node.smartdnsDomesticReported && !node.smartdnsDomesticListener) return { ...base, label:'国内 DNS 监听异常', type:'danger', detail:'SmartDNS 进程运行中，但国内 DNS 监听未建立。' };
+      if (!node.smartdnsDNSHealthReported) return { ...base, label:'DNS 健康状态未上报', type:'warning', detail:'进程运行中，等待 DNS 健康检查结果。' };
+      if (!node.smartdnsDNSHealthy) return { ...base, label:'DNS 健康检查失败', type:'danger', detail:'SmartDNS 进程运行中，但 DNS 健康检查未通过。' };
+      return { ...base, label:'运行正常', type:'success', detail:'SmartDNS 已启用，进程运行中，DNS 健康检查通过。' };
     });
     const smartdnsRoutingStrategy = ref('fallback');
     const savingSmartDNSRouting = ref(false);
@@ -518,6 +530,9 @@ createApp({
                 smartdnsImageIncludedReported: typeof status.smartdns_image_included === 'boolean',
                 smartdnsImageIncluded: status.smartdns_image_included === true,
                 smartdnsCapabilityReported: typeof status.smartdns_available === 'boolean',
+                smartdnsControlSupportedReported: typeof status.smartdns_control_supported === 'boolean',
+                smartdnsControlSupported: status.smartdns_control_supported === true,
+                smartdnsRunningReported: typeof status.smartdns_running === 'boolean',
                 smartdnsBinaryAvailable: status.smartdns_available === true,
                 smartdnsAvailable: status.smartdns_available === true && status.smartdns_control_supported === true,
                 smartdnsEnabledReported: typeof status.smartdns_enabled === 'boolean' || previous.smartdnsEnabledReported === true,
@@ -1415,6 +1430,9 @@ createApp({
             smartdnsImageIncludedReported: typeof status.smartdns_image_included === 'boolean',
             smartdnsImageIncluded: status.smartdns_image_included === true,
             smartdnsCapabilityReported: typeof status.smartdns_available === 'boolean',
+            smartdnsControlSupportedReported: typeof status.smartdns_control_supported === 'boolean',
+            smartdnsControlSupported: status.smartdns_control_supported === true,
+            smartdnsRunningReported: online && typeof status.smartdns_running === 'boolean',
             smartdnsBinaryAvailable: status.smartdns_available === true,
             smartdnsAvailable: status.smartdns_available === true && status.smartdns_control_supported === true,
             smartdnsEnabledReported: typeof item.smartdns_enabled === 'boolean' || typeof status.smartdns_enabled === 'boolean',
