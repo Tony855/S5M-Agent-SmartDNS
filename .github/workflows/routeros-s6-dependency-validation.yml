@@ -57,11 +57,16 @@ jobs:
         run: |
           set -Eeuo pipefail
           container="routeros-s6-validation-$ARCH"
-          cleanup() { docker rm -f "$container" >/dev/null 2>&1 || true; }
+          data_volume="routeros-s6-data-$ARCH-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          cleanup() {
+            docker rm -f "$container" >/dev/null 2>&1 || true
+            docker volume rm "$data_volume" >/dev/null 2>&1 || true
+          }
           trap cleanup EXIT
+          docker volume create "$data_volume" >/dev/null
 
           docker run -d --platform "$PLATFORM" --name "$container" --restart no \
-            --tmpfs /data:rw,exec,nosuid,size=512m \
+            -v "$data_volume:/data" \
             "s5m-agent-routeros-s6:$ARCH" >/dev/null
 
           healthy=0
@@ -104,3 +109,45 @@ jobs:
           docker exec "$container" pidof s5m-agent >/dev/null
           docker exec "$container" test -s /data/config.yaml
           docker exec "$container" /healthcheck.sh
+
+          # Longrun services must be restarted by s6 after an unexpected exit.
+          restart_supervised_process() {
+            local process="$1"
+            local old_pid new_pid=""
+            old_pid="$(docker exec "$container" pidof "$process" | awk '{print $1}')"
+            test -n "$old_pid"
+            docker exec "$container" kill -TERM "$old_pid"
+            for attempt in $(seq 1 30); do
+              new_pid="$(docker exec "$container" pidof "$process" 2>/dev/null | awk '{print $1}' || true)"
+              if [[ -n "$new_pid" && "$new_pid" != "$old_pid" ]]; then break; fi
+              sleep 1
+            done
+            if [[ -z "$new_pid" || "$new_pid" == "$old_pid" ]]; then
+              echo "s6 did not restart $process after SIGTERM" >&2
+              docker logs "$container" >&2 || true
+              return 1
+            fi
+          }
+
+          wait_healthy() {
+            for attempt in $(seq 1 30); do
+              if docker exec "$container" /healthcheck.sh; then return 0; fi
+              sleep 1
+            done
+            echo "RouterOS image did not recover healthy" >&2
+            docker logs "$container" >&2 || true
+            return 1
+          }
+
+          restart_supervised_process mihomo
+          wait_healthy
+          restart_supervised_process s5m-agent
+          wait_healthy
+
+          # A full container restart must preserve the persistent config and kernel.
+          config_sha="$(docker exec "$container" sha256sum /data/config.yaml | awk '{print $1}')"
+          docker exec "$container" test -x /data/bin/mihomo
+          docker restart --time 30 "$container" >/dev/null
+          wait_healthy
+          [[ "$(docker exec "$container" sha256sum /data/config.yaml | awk '{print $1}')" == "$config_sha" ]]
+          docker exec "$container" test -x /data/bin/mihomo
