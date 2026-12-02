@@ -55,3 +55,11 @@ assert 'aria-labelledby="dashboard-traffic-metrics-title"' in html, "traffic met
 assert 'dashboard-node-metrics' in html and 'dashboard-traffic-metrics' in html, "dashboard metric groups are missing"
 assert re.search(r"\.dashboard-metric-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,1fr\)\)", css), "dashboard desktop metric grid is missing"
 assert re.search(r"@media\s*\(max-width:\s*380px\)[^{]*\{[^}]*\.dashboard-metric-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,1fr\)", css), "dashboard narrow mobile layout is missing"
+
+# Proxy group filters are native keyboard-operable buttons with an exposed selected state.
+assert 'role="group" aria-label="代理节点分组筛选"' in html, "proxy group filters need an accessible group label"
+assert 'class="group-tab"' in html and ':aria-pressed="activeGroup ===' in html, "proxy group filters must expose their selected state"
+assert '<button type="button" class="group-tab' in html, "proxy group filters must be native buttons"
+assert 'aria-label="代理节点列表"' in html, "desktop proxy table needs an accessible label"
+assert 'role="region" aria-label="已选代理批量操作"' in html, "bulk proxy actions need a region label"
+assert re.search(r"\.group-tab\s*\{[^}]*min-height:\s*40px", css), "proxy filter tabs need a usable touch target"
