@@ -19,6 +19,16 @@ This document records the currently implemented controller/Agent contract and di
 - HTTP Mihomo API requests to `127.0.0.1:8088` are local core operations, not Agent-to-controller transport. Never expose that local API beyond loopback.
 
 
+## Runtime platform capabilities
+
+- Authenticated Agent heartbeats report `runtime_platform` and `tun_supported` alongside the existing OS and architecture fields.
+- The RouterOS image reports `runtime_platform=routeros_container` and `tun_supported=false`; a normal Linux Agent container reports `linux_container` and `tun_supported=true`.
+- The controller uses the authenticated, persisted capability report to create a per-node runtime YAML projection. For RouterOS, it forces `tun.enable=false` and removes TUN host-routing/DNS interception options without rewriting the operator's saved node YAML.
+- The Agent independently enforces the same RouterOS policy before validation, persistence, and Mihomo reload. This defense-in-depth means a controller regression cannot enable TUN in the RouterOS container.
+- When either runtime capability field is present, the Master accepts only a fresh server-stamped heartbeat snapshot with canonical, duplicate-free JSON member names and a consistent `runtime_platform` / `tun_supported` pair; partial, stale, ambiguous, unknown, or contradictory reports fail closed. Legacy Linux heartbeats that predate both fields remain compatible; the RouterOS Agent's local transaction guard remains authoritative and independently forces TUN off.
+- The exact controller-delivered YAML bytes remain the source for the WebSocket configuration SHA-256 acknowledgement. The runtime policy must be idempotent so the Agent's local guard does not cause an endless config-sync loop.
+- Missing or inconsistent RouterOS capability fields fail closed at delivery; the controller must not silently send a TUN-enabled configuration to a node that identifies itself as RouterOS.
+
 ## Current limitations
 
 - `last_seen` records successful authenticated Agent communication. A recent timestamp alone does not prove the Agent process or Mihomo is healthy.

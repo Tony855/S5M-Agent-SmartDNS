@@ -1575,6 +1575,21 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if err != nil {
 		return err
 	}
+	// Capability-aware delivery: only a node that has authenticated and
+	// reported the RouterOS runtime marker receives a TUN-disabled payload.
+	// Keep the saved node YAML unchanged; this is a per-node runtime projection.
+	settings, settingsErr := a.store.GetSettings()
+	if settingsErr != nil {
+		return fmt.Errorf("读取 Agent 运行能力失败: %w", settingsErr)
+	}
+	runtimeStatus, capabilityErr := decodeAgentRuntimeCapabilitySnapshot(settings["agent_status_"+machineCode])
+	if capabilityErr != nil {
+		return fmt.Errorf("Agent 运行能力快照无效，拒绝下发配置: %w", capabilityErr)
+	}
+	yml, err = applyAgentRuntimeCapabilities(yml, runtimeStatus)
+	if err != nil {
+		return err
+	}
 	sum := sha256.Sum256([]byte(yml))
 	hash := hex.EncodeToString(sum[:])
 	// A controller-managed SmartDNS document participates in the same
