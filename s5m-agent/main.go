@@ -80,10 +80,6 @@ func safeAgentRegistrationFailure(status int, body []byte) string {
 
 const routerOSControlPlaneDNSDefault = "127.0.0.1:5353"
 
-func isRouterOSAgentRuntime() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("S5M_ROUTEROS")), "1")
-}
-
 func routerOSControlPlaneDNSAddress() string {
 	if address := strings.TrimSpace(os.Getenv("S5M_ROUTEROS_CONTROL_DNS")); address != "" {
 		return address
@@ -110,7 +106,7 @@ func newRouterOSControlPlaneResolver(dnsAddress string) *net.Resolver {
 }
 
 func agentControlPlaneResolver() *net.Resolver {
-	if isRouterOSAgentRuntime() {
+	if isRouterOSRuntime() {
 		return newRouterOSControlPlaneResolver(routerOSControlPlaneDNSAddress())
 	}
 	return net.DefaultResolver
