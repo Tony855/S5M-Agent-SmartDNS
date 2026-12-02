@@ -1,16 +1,19 @@
 name: RouterOS s6 dependency validation
+# Validate first-boot TUN safety, DNS bootstrap, supervision recovery, and persistent data.
 
 on:
   pull_request:
     branches: [main]
     paths:
       - "s5m-agent/Dockerfile.routeros"
+      - "s5m-agent/default-config-routeros.yaml"
       - "s5m-agent/routeros/**"
       - ".github/workflows/routeros-s6-dependency-validation.yml"
   push:
     branches: [main]
     paths:
       - "s5m-agent/Dockerfile.routeros"
+      - "s5m-agent/default-config-routeros.yaml"
       - "s5m-agent/routeros/**"
       - ".github/workflows/routeros-s6-dependency-validation.yml"
   workflow_dispatch:
@@ -88,6 +91,9 @@ jobs:
 
           # Inspect the exact database compiled by s6-overlay at container startup.
           docker exec "$container" /command/s6-rc-db -c /run/s6/db check
+          # First-boot RouterOS config must not retain dormant TUN routing knobs.
+          docker exec "$container" sh -ec '! grep -Eq "^[[:space:]]+(auto-route|auto-redirect|auto-detect-interface|dns-hijack|route-exclude-address|route-exclude-address6):" /app/default-config.yaml'
+          docker exec "$container" grep -Eq "^[[:space:]]+enable:[[:space:]]+false$" /app/default-config.yaml
           docker exec "$container" /command/s6-rc-db -c /run/s6/db type agent | grep -Fx longrun
           docker exec "$container" /command/s6-rc-db -c /run/s6/db type mihomo | grep -Fx longrun
           docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx agent
@@ -109,6 +115,22 @@ jobs:
           docker exec "$container" pidof s5m-agent >/dev/null
           docker exec "$container" test -s /data/config.yaml
           docker exec "$container" /healthcheck.sh
+
+          # Prove first-boot Mihomo DNS resolves the real controller hostname
+          # through the dedicated v2net.cc DoT policy.
+          docker exec "$container" sh -ec '
+            answer=""
+            for attempt in $(seq 1 20); do
+              answer="$(dig +short +time=4 +tries=1 @127.0.0.1 -p 5353 bind.v2net.cc A || true)"
+              if printf "%s\\n" "$answer" | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"; then
+                printf "bind.v2net.cc resolved to %s\\n" "$answer"
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "RouterOS bootstrap DNS could not resolve bind.v2net.cc" >&2
+            exit 1
+          '
 
           # Longrun services must be restarted by s6 after an unexpected exit.
           restart_supervised_process() {
