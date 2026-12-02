@@ -147,3 +147,10 @@ for binding in (
     'v-model="selectedConfigNode"',
 ):
     assert binding in html, f"Critical Vue binding must remain unchanged: {binding}"
+
+
+# The database restore picker must remain keyboard reachable inside its visible label.
+assert 'class="backup-file-input-visually-hidden" type="file"' in html, "restore file picker must use a visually-hidden, focusable input"
+assert 'aria-label="选择用于恢复的 SQLite 数据库备份文件"' in html, "restore file picker needs an accessible name"
+assert 'style="display:none;"' not in html[html.find('aria-label="选择用于恢复的 SQLite 数据库备份文件"')-120:html.find('aria-label="选择用于恢复的 SQLite 数据库备份文件"')+260], "restore file picker must not be removed from keyboard navigation"
+assert '.backup-actions>label.el-button:focus-within' in css, "restore picker label needs a visible focus indicator"
