@@ -12,11 +12,6 @@ on:
         required: false
         default: false
         type: boolean
-      publish:
-        description: "明确授权将正式多架构镜像发布到 GHCR"
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -324,8 +319,8 @@ jobs:
           docker exec "$name" sh -ec 'test ! -e /usr/sbin/smartdns; ! pidof smartdns; grep -q "127.0.0.1:5353" /app/default-config.yaml'
 
   publish:
-    name: Publish versioned multi-arch image (manual opt-in)
-    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
+    name: Publish versioned multi-arch SmartDNS image
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [prepare, test-amd64, test-arm64]
     runs-on: ubuntu-latest
     permissions:
@@ -362,8 +357,8 @@ jobs:
 
 
   publish-no-smartdns:
-    name: Publish versioned no-SmartDNS multi-arch image (manual opt-in)
-    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
+    name: Publish versioned no-SmartDNS multi-arch image
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [prepare, test-no-smartdns]
     runs-on: ubuntu-latest
     permissions:
@@ -398,18 +393,10 @@ jobs:
   github-release:
     name: Create GitHub Release
     needs: [prepare, test-amd64, test-arm64, test-no-smartdns, publish, publish-no-smartdns]
-    if: >-
-      always() &&
-      needs.prepare.result == 'success' &&
-      needs.test-amd64.result == 'success' &&
-      needs.test-arm64.result == 'success' &&
-      (needs.publish.result == 'success' ||
-       (needs.publish.result == 'skipped' && inputs.publish != true)) &&
-      (needs.publish-no-smartdns.result == 'success' ||
-       (needs.publish-no-smartdns.result == 'skipped' && inputs.publish != true))
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -426,6 +413,79 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" "$TARGET_SHA" -m "Release $TAG"
           git push origin "refs/tags/$TAG"
+      - name: Build downloadable deployment assets
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="s5m-agent-${VERSION}-deployment"
+          mkdir -p "dist/${package}/scripts" "dist/${package}/s5m-agent" "dist/${package}/docs"
+          install -m 0755 scripts/deploy-s5m-agent.sh "dist/${package}/scripts/deploy-s5m-agent.sh"
+          install -m 0644 s5m-agent/docker-compose.yml "dist/${package}/s5m-agent/docker-compose.yml"
+          install -m 0644 s5m-agent/docker-compose.tun.yml "dist/${package}/s5m-agent/docker-compose.tun.yml"
+          install -m 0644 docs/AGENT-DEPLOYMENT.md "dist/${package}/docs/AGENT-DEPLOYMENT.md"
+          if [[ -f LICENSE ]]; then install -m 0644 LICENSE "dist/${package}/LICENSE"; fi
+          cat > "dist/${package}/README.txt" <<'EOF'
+          S5M Agent deployment bundle
+          ==========================
+          This archive contains the interactive deployment script, Docker Compose
+          examples, and deployment documentation for this exact source release.
+          
+          Start with:
+            chmod 0755 scripts/deploy-s5m-agent.sh
+            sudo ./scripts/deploy-s5m-agent.sh
+          
+          Official multi-architecture container images are published separately
+          to GHCR. See the GitHub Release notes for exact docker pull commands.
+          EOF
+          tar -C dist -czf "dist/${package}.tar.gz" "${package}"
+          (cd dist && zip -qr "${package}.zip" "${package}")
+
+          # Export each published architecture as a Docker-loadable archive.
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          for variant in smartdns no-smartdns; do
+            if [[ "$variant" == smartdns ]]; then
+              image="ghcr.io/tony855/s5m-agent-smartdns"
+            else
+              image="ghcr.io/tony855/s5m-agent-no-smartdns"
+            fi
+
+            # Fail the Release if the published tag is not a real two-architecture OCI index.
+            manifest="$(skopeo inspect --raw --creds "${GITHUB_ACTOR}:${GHCR_TOKEN}" "docker://${image}:${VERSION}")"
+            printf '%s' "$manifest" | jq -e '
+              [.manifests[]? | select(.platform.os == "linux") | .platform.architecture] |
+              unique | sort == ["amd64", "arm64"]
+            ' >/dev/null || {
+              echo "Published image ${image}:${VERSION} is missing linux/amd64 or linux/arm64." >&2
+              exit 1
+            }
+
+            for arch in amd64 arm64; do
+              archive="s5m-agent-${VERSION}-${variant}-linux-${arch}.docker.tar"
+              skopeo copy --override-os linux --override-arch "$arch" \
+                --src-creds "${GITHUB_ACTOR}:${GHCR_TOKEN}" \
+                "docker://${image}:${VERSION}" \
+                "docker-archive:dist/${archive}:${image}:${VERSION}"
+              gzip -9 "dist/${archive}"
+            done
+          done
+          (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
+          for required in \
+            "dist/${package}.tar.gz" \
+            "dist/${package}.zip" \
+            "dist/s5m-agent-${VERSION}-smartdns-linux-amd64.docker.tar.gz" \
+            "dist/s5m-agent-${VERSION}-smartdns-linux-arm64.docker.tar.gz" \
+            "dist/s5m-agent-${VERSION}-no-smartdns-linux-amd64.docker.tar.gz" \
+            "dist/s5m-agent-${VERSION}-no-smartdns-linux-arm64.docker.tar.gz" \
+            "dist/SHA256SUMS"; do
+            test -s "$required" || { echo "Missing release asset: $required" >&2; exit 1; }
+          done
+          (cd dist && sha256sum -c SHA256SUMS)
+          ls -lh dist
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
@@ -433,5 +493,39 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: S5M Agent + SmartDNS ${{ needs.prepare.outputs.tag }}
           generate_release_notes: true
+          files: |
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-deployment.tar.gz
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-deployment.zip
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-smartdns-linux-amd64.docker.tar.gz
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-smartdns-linux-arm64.docker.tar.gz
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-no-smartdns-linux-amd64.docker.tar.gz
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-no-smartdns-linux-arm64.docker.tar.gz
+            dist/SHA256SUMS
+          append_body: true
+          body: |
+            ## Downloads
+
+            Release assets include:
+            - Deployment bundle (.tar.gz and .zip) with the interactive deployment script and Compose examples.
+            - Docker-loadable image archives for SmartDNS and no-SmartDNS, each for linux/amd64 and linux/arm64.
+            - SHA256SUMS for integrity verification. Verify with: sha256sum -c SHA256SUMS.
+
+            To import a downloaded image archive, decompress it and run docker load -i <image-archive.tar>.
+
+            ## Container images
+
+            Multi-architecture images are published to GitHub Container Registry for `linux/amd64` and `linux/arm64`.
+
+            **S5M Agent + SmartDNS**
+            ```bash
+            docker pull ghcr.io/tony855/s5m-agent-smartdns:${{ needs.prepare.outputs.version }}
+            ```
+            [Open SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-smartdns)
+
+            **S5M Agent without SmartDNS**
+            ```bash
+            docker pull ghcr.io/tony855/s5m-agent-no-smartdns:${{ needs.prepare.outputs.version }}
+            ```
+            [Open no-SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-no-smartdns)
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true

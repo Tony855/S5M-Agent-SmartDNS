@@ -1044,19 +1044,45 @@ change_image() {
   read -rp "选择 [1/2，默认保持当前配置]: " input
   [[ -z "${input}" ]] && { warn "保持当前镜像不变"; return; }
 
-  local candidate variant
+  local repository variant default_tag tag_input candidate
   case "${input}" in
-    1) candidate="${SMARTDNS_IMAGE}"; variant="smartdns" ;;
-    2) candidate="${NO_SMARTDNS_IMAGE}"; variant="no-smartdns" ;;
-    *) warn "无效选择；只允许使用上述两个官方镜像"; return 1 ;;
+    1)
+      repository="ghcr.io/tony855/s5m-agent-smartdns"
+      variant="smartdns"
+      default_tag="latest"
+      ;;
+    2)
+      repository="ghcr.io/tony855/s5m-agent-no-smartdns"
+      variant="no-smartdns"
+      default_tag="latest"
+      ;;
+    *)
+      warn "无效选择；只允许使用上述两个官方镜像"
+      return 1
+      ;;
   esac
 
-  log "拉取官方镜像 ${candidate}"
-  docker pull "${candidate}" || { err "镜像拉取失败，当前配置保持不变"; return 1; }
-  s5m_validate_image_identity "${candidate}" "${variant}" || {
+  echo "可选标签：latest（最新稳定正式版）、1.2.3（指定正式版）、1.2（稳定次版本）、1.2.3-rc.1（预发布版）"
+  read -rp "输入镜像标签 [${default_tag}]: " tag_input
+  tag_input="${tag_input:-${default_tag}}"
+  if [[ ! "${tag_input}" =~ ^(latest|[0-9]+\.[0-9]+\.[0-9]+(-((alpha|beta|rc)\.[0-9]+))?|[0-9]+\.[0-9]+)$ ]]; then
+    err "镜像标签格式无效：${tag_input}"
+    err "正式版本请使用 1.2.3，预发布版本请使用 1.2.3-rc.1"
+    return 1
+  fi
+  candidate="${repository}:${tag_input}"
+
+  log "拉取官方 ${variant} 镜像：${candidate}"
+  if ! docker pull "${candidate}"; then
+    err "镜像标签不存在或拉取失败：${candidate}"
+    err "请先在 GitHub Actions 的 S5M Agent SmartDNS Release 工作流中发布该正式版本"
+    err "当前运行容器、镜像选择和持久化数据均保持不变"
+    return 1
+  fi
+  if ! s5m_validate_image_identity "${candidate}" "${variant}"; then
     err "镜像身份校验失败，当前配置保持不变"
     return 1
-  }
+  fi
 
   IMAGE="${candidate}"
   if [[ "${variant}" == "no-smartdns" ]]; then
@@ -1183,7 +1209,7 @@ show_menu() {
   echo "  11) 查看全部容器列表（含已停止）"
   echo "  ── 部署配置 ──"
   echo "  12) 修改容器名称"
-  echo "  13) 选择官方镜像类型（带 SmartDNS / 不带 SmartDNS）"
+  echo "  13) 选择官方镜像类型及正式版本标签（默认 latest 稳定版）"
   echo "  14) 修改数据目录"
   echo "  15) 修改端口映射"
   echo "  16) 修改时区"
