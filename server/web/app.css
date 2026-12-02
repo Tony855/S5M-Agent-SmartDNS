@@ -1260,7 +1260,7 @@ html, body, #app {
 .machine-proxy-mode>.section-hint{flex:1 1 220px;line-height:1.55}
 .machine-smartdns{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-top:1px solid var(--border)}
 .machine-smartdns-title{display:flex;align-items:center;gap:8px;flex:1 1 100%;min-width:0;flex-wrap:wrap}
-.machine-smartdns-title strong{font-size:13px}
+
 .machine-smartdns-title .section-hint{line-height:1.5}
 @media(max-width:600px){
   .token-create-row{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
