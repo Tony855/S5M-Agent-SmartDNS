@@ -15,7 +15,7 @@ This document describes the managed lifecycle in `scripts/deploy-s5m-agent.sh`. 
 
 ## Explicit full reset
 
-An explicit `WIPE_DATA=true` operation first creates a root-owned mode-0600 data archive and validates its ownership, permissions and contents, then stops and renames the old container. The old container and archive are retained while the new data directory and candidate container are prepared.
+An explicit `WIPE_DATA=true` operation first creates a root-owned mode-0600 data archive and validates its ownership, permissions and contents, then stops and renames the old container. Python 3 is required before the old container is stopped when an existing data directory must be archived. Before root extraction, the validator rejects absolute/traversal/duplicate paths, symbolic links, hard links, special files, and setuid/setgid/sticky mode bits; extraction does not restore archive ownership. The old container and archive are retained while the new data directory and candidate container are prepared.
 
 If candidate creation, health validation, or routed ingress provisioning fails:
 
