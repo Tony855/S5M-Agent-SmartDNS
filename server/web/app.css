@@ -963,20 +963,7 @@ html, body, #app {
 @media (max-width: 1050px) {
   .instance-panel .instance-list { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 760px) {
-  .instance-panel .docker-controls {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: none;
-    gap: 9px;
-  }
-  .instance-row { padding: 13px; border-radius: 13px; }
-  .instance-row:hover { transform: none; }
-  .instance-row .agent-code { font-size: 13px; }
-  .instance-row .instance-summary { padding: 11px; }
-  .instance-row .instance-summary-secondary { align-items: flex-start; flex-direction: column; gap: 5px; }
-  .instance-row .instance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .instance-row .instance-actions .el-button { width: 100%; margin: 0; padding-left: 7px; padding-right: 7px; }
-}
+
 
 
 
@@ -1050,6 +1037,18 @@ html, body, #app {
 .instance-host-label { flex: 0 0 auto; color: #667085; font-weight: 600; }
 .instance-row .instance-host-system strong { min-width: 0; color: var(--text); font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
+  .instance-panel .docker-controls {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: none;
+    gap: 9px;
+  }
+  .instance-row { padding: 13px; border-radius: 12px; }
+  .instance-row:hover { transform: none; }
+  .instance-row .agent-code { font-size: 13px; }
+  .instance-row .instance-summary { padding: 11px; }
+  .instance-row .instance-summary-secondary { align-items: flex-start; flex-direction: column; gap: 5px; }
+  .instance-row .instance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .instance-row .instance-actions .el-button { width: 100%; margin: 0; padding-left: 7px; padding-right: 7px; }
   .instance-row .instance-main {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "identity" "statuses" "host";
