@@ -88,6 +88,11 @@ jobs:
           docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx agent
           docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx mihomo
 
+          # Dump the compiled service graph on failure-prone dependency boundaries.
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db list all
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db type base || true
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies mihomo
+
           # Agent must depend on Mihomo; Mihomo must depend on the s6 base stage.
           docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies agent | grep -Fx mihomo
           docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies mihomo | grep -Fx base
