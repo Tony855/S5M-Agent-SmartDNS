@@ -42,7 +42,11 @@ run_menu() {
   shift
   printf '20\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" "$@" \
-    bash "$SCRIPT" menu >"$TMP/output.log" 2>&1
+    bash "$SCRIPT" menu >"$TMP/output.log" 2>&1 || {
+      cat "$TMP/output.log" >&2
+      cat "$TMP/docker.log" >&2
+      return 1
+    }
 }
 
 
