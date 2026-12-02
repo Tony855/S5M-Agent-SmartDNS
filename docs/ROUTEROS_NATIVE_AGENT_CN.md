@@ -93,7 +93,7 @@ sha256sum -c s5m-agent-routeros-arm64.tar.sha256
 
 \`/data\` 必须长期指向同一个 RouterOS 目录。它保存 Agent 主控地址和注册凭据、稳定机器码、节点 Mihomo YAML、Mihomo 内核及更新回滚文件。重建容器时必须复用该挂载；不要清空或换用新目录，否则节点身份和配置可能丢失。
 
-容器的 \`root-dir\` 是镜像根文件系统，不等于持久化 \`/data\`。两者应使用不同目录。
+容器的 \`root-dir\` 是镜像根文件系统，不等于持久化 \`/data\`。两者应使用不同目录。 请为镜像层和持久化数据预留充足空间：建议外接存储至少预留 1 GB 可用空间，并在升级及 GeoIP、GeoSite 数据首次下载期间监控剩余空间。Mihomo 首次加载可能下载 GeoIP MMDB 和规则数据库；空间不足会导致内核反复启动失败并出现 `no space left on device`。
 
 ## 4. 创建隔离网络和管理入口
 
