@@ -1239,3 +1239,39 @@ html, body, #app {
   .proxy-import-tabs .el-tabs__nav-wrap{max-width:100%}
   .proxy-import-file{font-size:12px}
 }
+
+
+/* Instance management: semantic card regions and resilient control rows. */
+.instance-list{min-width:0}
+.instance-row{min-width:0}
+.instance-identity,.instance-identity-top,.instance-statuses,
+.instance-host-system,.instance-summary,.instance-actions,
+.machine-proxy-mode,.machine-smartdns{min-width:0}
+.instance-identity-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.instance-statuses{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.instance-host-system strong,
+.instance-summary-secondary,
+.instance-summary-error,
+.machine-smartdns .section-hint{overflow-wrap:anywhere;word-break:break-word}
+.instance-actions{align-items:stretch}
+.instance-actions .el-button{min-width:0;white-space:normal}
+.machine-proxy-mode{align-items:center;min-width:0}
+.machine-proxy-mode>.el-select{min-width:0;max-width:100%}
+.machine-proxy-mode>.section-hint{flex:1 1 220px;line-height:1.55}
+.machine-smartdns{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-top:1px solid var(--border)}
+.machine-smartdns-title{display:flex;align-items:center;gap:8px;flex:1 1 100%;min-width:0;flex-wrap:wrap}
+.machine-smartdns-title strong{font-size:13px}
+.machine-smartdns-title .section-hint{line-height:1.5}
+@media(max-width:600px){
+  .token-create-row{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+  .token-create-row>.el-button{width:100%;min-height:42px}
+  .instance-statuses{gap:6px}
+  .instance-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .instance-actions .el-button{width:100%;min-height:40px;padding:8px 6px}
+  .machine-proxy-mode{display:grid!important;grid-template-columns:minmax(0,1fr);gap:9px!important}
+  .machine-proxy-mode>.el-select{width:100%!important}
+  .machine-proxy-mode>.el-button{width:100%;min-height:40px}
+  .machine-smartdns{align-items:flex-start;gap:9px}
+  .machine-smartdns>.el-switch{margin:2px 0}
+  .machine-smartdns-title{align-items:flex-start;flex-direction:column;gap:3px}
+}
