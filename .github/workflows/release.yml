@@ -499,18 +499,6 @@ jobs:
           pattern: s5m-agent-routeros-release-*
           path: dist
           merge-multiple: true
-      - name: Create tag for manual release
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          TAG: ${{ needs.prepare.outputs.tag }}
-          TARGET_SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" "$TARGET_SHA" -m "Release $TAG"
-          git push origin "refs/tags/$TAG"
       - name: Build downloadable deployment assets
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -585,6 +573,19 @@ jobs:
           done
           (cd dist && sha256sum -c SHA256SUMS)
           ls -lh dist
+
+      - name: Create tag for manual release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          TARGET_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$TARGET_SHA" -m "Release $TAG"
+          git push origin "refs/tags/$TAG"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
