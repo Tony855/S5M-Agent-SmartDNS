@@ -85,3 +85,18 @@ assert 'role="group" :aria-label="\'实例操作 \' + item.code' in html, "insta
 assert 'role="group" aria-label="代理模式管理"' in html and 'role="group" aria-label="SmartDNS 管理"' in html, "per-instance service controls need semantic groups"
 assert "@media(max-width:600px)" in css and ".machine-proxy-mode{display:grid!important" in css, "instance proxy mode controls must stack on mobile"
 assert re.search(r"\.instance-actions \.el-button\s*\{[^}]*white-space:\s*normal", css), "instance action labels must wrap rather than overflow"
+
+
+# Per-node YAML and SmartDNS configuration controls retain accessible labels and mobile layouts.
+assert 'class="config-node-selector" role="group" aria-label="选择配置目标节点"' in html, "configuration target selector needs an accessible group"
+assert 'aria-label="当前配置节点"' in html, "selected configuration node needs an accessible label"
+assert 'class="node-config-toolbar" role="group"' in html, "node config refresh controls need a semantic group"
+assert 'class="config-network-grid" role="group" aria-label="基础网络设置"' in html, "basic network settings need a semantic group"
+assert 'class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置"' in html, "node YAML editor needs an accessible label"
+assert 'class="smartdns-yaml-editor" aria-label="当前节点 SmartDNS YAML 配置"' in html, "SmartDNS YAML editor needs an accessible label"
+assert 'role="group" aria-label="SmartDNS 运行状态详情"' in html, "SmartDNS status summary needs a semantic group"
+assert 'role="group" aria-label="节点配置保存与同步操作"' in html, "node config save and sync actions need a semantic group"
+assert 'role="group" aria-label="SmartDNS 配置操作"' in html, "SmartDNS actions need a semantic group"
+assert '@media(max-width:600px)' in css and '.config-node-selector{display:grid!important' in css, "node selector must stack on mobile"
+assert '@media(max-width:600px)' in css and '.node-config-actions{display:grid!important' in css, "node config actions must stack on mobile"
+assert '.node-yaml-editor textarea{min-height:360px}' in css, "node YAML editor needs a readable minimum height"
