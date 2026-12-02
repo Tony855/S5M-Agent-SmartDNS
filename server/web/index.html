@@ -226,14 +226,14 @@
         </div>
 
         <!-- 新增/编辑弹窗 -->
-        <el-dialog v-model="proxyDialog" :title="proxyForm.id ? '编辑节点' : '新增节点'" width="90%" style="max-width: 520px;">
-          <el-form :model="proxyForm" label-width="90px">
+        <el-dialog v-model="proxyDialog" class="proxy-editor-dialog" :title="proxyForm.id ? '编辑节点' : '新增节点'" width="90%" style="max-width: 520px;">
+          <el-form class="proxy-editor-form" :model="proxyForm" label-width="90px">
             <el-form-item label="关联节点实例">
               <el-select v-model="proxyForm.machine_code" placeholder="留空为未绑定；选择全局节点可同步到所有已授权节点" clearable filterable style="width:100%">
                 <el-option label="全局节点（同步到所有已授权节点）" value="__GLOBAL__"></el-option>
                 <el-option v-for="code in availableMachineCodes" :key="code" :label="machineCodeOptionLabel(code)" :value="code"></el-option>
               </el-select>
-              <div class="section-hint" style="line-height:1.6;margin-top:5px;">选择具体实例后仅进入该实例配置；选择“全局节点”会同步到所有已授权节点；留空则为未绑定，仅保留在主控列表。保存后自动同步 proxies/rules，不覆盖节点其他自定义设置。</div>
+              <div class="section-hint proxy-field-help" id="proxy-machine-help">选择具体实例后仅进入该实例配置；选择“全局节点”会同步到所有已授权节点；留空则为未绑定，仅保留在主控列表。保存后自动同步 proxies/rules，不覆盖节点其他自定义设置。</div>
             </el-form-item>
             <el-form-item label="启用代理">
               <el-switch v-model="proxyForm.enabled" active-text="启用" inactive-text="禁用"></el-switch>
@@ -252,9 +252,9 @@
             <el-form-item label="端口"><el-input-number v-model="proxyForm.port" :min="1" :max="65535" style="width:100%"></el-input-number></el-form-item>
             <el-form-item label="账号"><el-input v-model="proxyForm.username" placeholder="可选"></el-input></el-form-item>
             <el-form-item label="密码"><el-input v-model="proxyForm.password" placeholder="留空则保留现有密码；清除请编辑高级参数 JSON"></el-input></el-form-item>
-            <el-form-item label="高级参数 JSON">
-              <el-input v-model="proxyForm.extra_json" type="textarea" :rows="5" placeholder='{"uuid":"...","tls":true,"servername":"...","network":"ws"}'></el-input>
-              <div class="section-hint" style="line-height:1.6;margin-top:5px;">保存时会保留此 JSON 中的 UUID、TLS/SNI、WebSocket 等参数。必须是合法 JSON 对象；仅修改名称或地址时不要清空这些字段。</div>
+            <el-form-item class="proxy-json-form-item" label="高级参数 JSON">
+              <el-input class="proxy-json-input" v-model="proxyForm.extra_json" type="textarea" :rows="5" placeholder='{"uuid":"...","tls":true,"servername":"...","network":"ws"}'></el-input>
+              <div class="section-hint proxy-field-help" id="proxy-json-help">保存时会保留此 JSON 中的 UUID、TLS/SNI、WebSocket 等参数。必须是合法 JSON 对象；仅修改名称或地址时不要清空这些字段。</div>
             </el-form-item>
           </el-form>
           <template #footer>
@@ -264,8 +264,9 @@
         </el-dialog>
 
         <!-- 批量导入弹窗 -->
-        <el-dialog v-model="showImport" title="批量导入代理" width="90%" style="max-width: 560px;">
+        <el-dialog v-model="showImport" class="proxy-import-dialog" title="批量导入代理" width="90%" style="max-width: 560px;">
           <p class="import-note">导入时可直接选择关联实例；导入成功的代理会自动绑定到该实例。留空则只导入到主控代理列表，不自动关联。</p>
+          <p class="proxy-import-security-note">导入文件或文本可能包含代理账号、密码及 UUID。请仅导入可信来源的数据，并妥善保护原始文件。</p>
           <el-form label-position="top">
             <el-form-item label="导入后关联实例">
               <el-select v-model="importMachineCode" clearable filterable placeholder="不关联（仅导入到代理列表）" style="width:100%">
@@ -273,16 +274,16 @@
               </el-select>
             </el-form-item>
           </el-form>
-<el-tabs v-model="importTab">
+<el-tabs class="proxy-import-tabs" v-model="importTab">
             <el-tab-pane label="文本粘贴" name="text">
               <p style="color:var(--sub);font-size:13px;margin-bottom:10px;">
                 支持格式：<code>名称 类型 服务器 端口</code> 或 <code>socks5://user:pass@ip:port</code>
               </p>
-              <el-input v-model="importText" type="textarea" :rows="8" placeholder="node1 socks5 1.2.3.4 1080&#10;socks5://user:pass@5.6.7.8:1080"></el-input>
+              <el-input class="proxy-import-textarea" v-model="importText" type="textarea" :rows="8" placeholder="node1 socks5 1.2.3.4 1080&#10;socks5://user:pass@5.6.7.8:1080"></el-input>
             </el-tab-pane>
             <el-tab-pane label="上传文件" name="file">
-              <input type="file" accept=".txt,.csv,.json" @change="handleFileUpload" style="margin-top: 10px;" />
-              <div v-if="importTab === 'file' && importText" style="margin-top: 15px; padding: 10px; background: #f0fdf4; border-radius: 4px; color: #166534; font-size: 13px;">
+              <input class="proxy-import-file" type="file" accept=".txt,.csv,.json" aria-label="选择代理导入文件" @change="handleFileUpload" />
+              <div v-if="importTab === 'file' && importText" class="proxy-import-success">
                 文件已解析，共 {{ importText.split('\n').filter(Boolean).length }} 条数据，点击“导入”生效。
               </div>
             </el-tab-pane>
