@@ -10,7 +10,7 @@ host_port=""
 
 cleanup() {
   docker rm -f "$container" >/dev/null 2>&1 || true
-  rm -rf "$data_dir"
+  sudo rm -rf -- "$data_dir"
 }
 trap cleanup EXIT
 
