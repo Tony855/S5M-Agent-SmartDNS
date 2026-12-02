@@ -7,6 +7,64 @@
 - 推荐方式：使用外接 SSD / USB 存储保存镜像 root-dir 与持久化数据
 - 默认安全策略：TUN 关闭；只通过受限管理网访问 Agent TCP/80；不发布 Mihomo API 8088
 
+## 快速一键部署（推荐）
+
+仓库提供 RouterOS 原生脚本：[`scripts/routeros/s5m-agent-routeros-install.rsc`](../scripts/routeros/s5m-agent-routeros-install.rsc)。脚本适用于 ARM64 / AMD64，会按设备 `architecture-name` 自动选择镜像文件。它不会在 RouterOS 上运行 Bash、Docker 或下载 GHCR 镜像。
+
+### A. 在电脑上准备镜像
+
+1. 打开本仓库 [Actions](https://github.com/Tony855/S5M-Agent-SmartDNS/actions)，选择成功的 `S5M Agent + SmartDNS image` workflow run。
+2. 下载 `s5m-agent-routeros-arm64`（RB5009 通常应以设备报告的 `arm64` 为准）或 `s5m-agent-routeros-amd64` Artifact，并解压。
+3. 在电脑上校验镜像：
+
+```bash
+# RB5009 / ARM64
+sha256sum -c s5m-agent-routeros-arm64.tar.sha256
+
+# x86_64
+sha256sum -c s5m-agent-routeros-amd64.tar.sha256
+```
+
+必须显示 `OK`。将解压后的 `.tar`（不是 Artifact 外层 zip）上传到 RouterOS 外接磁盘的 `disk1/s5m-agent/` 目录。该目录需先在 WinBox Files 中建立。
+
+### B. 上传并编辑安装脚本
+
+将 `s5m-agent-routeros-install.rsc` 上传到同一目录。用文本编辑器修改脚本顶部的「现场参数」：
+
+- `diskName`：外接磁盘名称，默认 `disk1`；
+- `routerLanIP`：RouterOS 实际 LAN 地址，默认示例 `192.168.88.1`；
+- `managementCIDR`：允许打开 Agent 管理页面的管理网段，默认示例 `192.168.88.0/24`；
+- `lanInterfaceList` / `wanInterfaceList`：必须与设备现有 interface-list 名称一致；
+- 确认电脑端 SHA-256 校验成功后，将 `imageSHA256Verified` 从 `no` 改为 `yes`。
+
+**不要照搬默认 LAN 地址和管理网段**；如果现场网络不是默认配置，必须修改后再运行。脚本会预检 RouterOS 7.x、CPU 架构、Container package、device-mode、LAN/WAN interface-list、管理 IP 和网段冲突。
+
+### C. 在 RouterOS 执行一次导入
+
+```routeros
+/import file-name=disk1/s5m-agent/s5m-agent-routeros-install.rsc
+```
+
+脚本将创建独立 VETH 网络（默认容器 `172.31.255.2/30`）、出站 NAT、受限管理端口转发、独立 `/data` 持久化挂载，并导入和启动匹配架构的镜像。管理页面默认地址：
+
+```text
+http://192.168.88.1:18080/
+```
+
+请将上面的 IP 替换为你实际配置的 `routerLanIP`。
+
+### 安全边界与重复执行
+
+- 脚本不会自动开启 Container device-mode，也不会尝试绕过 MikroTik 的实体确认流程。
+- 脚本要求你先在电脑端完成 SHA-256 校验；RouterOS 脚本自身不验证 SHA-256。
+- 脚本发现同名容器、VETH、冲突 IP 或已有但指向不同目录的持久化 mount 时会停止，不会删除旧资源。
+- 管理入口只允许指定管理网段访问 RouterOS LAN IP 的 TCP/18080；不会创建 WAN 入口，也不会转发 8088 / 7890。
+- 不启用 TUN，不修改现有 bridge，不清空防火墙，不删除容器。
+- 脚本使用 MikroTik 官方 VETH 网关地址直接配置在 VETH 接口上的 NAT 拓扑，不要求创建额外 bridge。
+- 若中途失败，先检查 `/container/print detail`、`/interface/veth/print detail`、`/ip/firewall/nat/print` 和 `/log/print where topics~"container"`，不要直接反复运行或手工删除未知资源。
+
+**限制：** CI 静态安全检查与 AMD64/ARM64 容器测试不等于 RouterOS 真实设备语法和网络验收。首次部署前应备份 RouterOS 配置，并确保可通过本地控制台/WinBox 回退。
+
 ## 1. 镜像和支持范围
 
 | RouterOS \`architecture-name\` | 项目镜像 | 支持 |
