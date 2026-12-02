@@ -75,3 +75,13 @@ assert 'proxy-import-security-note' in html, "import flow must warn that source 
 assert re.search(r"\.proxy-editor-dialog \.el-dialog__body,\s*\.proxy-import-dialog \.el-dialog__body\s*\{[^}]*max-height:", css), "proxy dialogs need bounded scrollable bodies"
 assert re.search(r"@media\s*\(max-width:\s*600px\)[^{]*\{[^}]*\.proxy-editor-form \.el-form-item\s*\{[^}]*display:\s*block", css), "proxy editor labels must stack on narrow screens"
 assert re.search(r"\.proxy-json-input textarea[^}]*font-family:\s*ui-monospace", css), "advanced JSON editor needs a monospace font"
+
+
+# Instance management cards expose meaningful semantic groups without changing actions.
+assert 'role="list" aria-label="已注册节点实例"' in html, "instance list needs an accessible list label"
+assert 'role="listitem" :aria-label="\'节点实例 \' + item.code' in html, "each instance card needs an accessible name"
+assert 'role="group" aria-label="实例授权与连接状态"' in html, "instance authorization and connectivity statuses need a group label"
+assert 'role="group" :aria-label="\'实例操作 \' + item.code' in html, "instance actions need a per-instance group label"
+assert 'role="group" aria-label="代理模式管理"' in html and 'role="group" aria-label="SmartDNS 管理"' in html, "per-instance service controls need semantic groups"
+assert re.search(r"@media\s*\(max-width:\s*600px\)[^{]*\{[^}]*\.machine-proxy-mode\s*\{[^}]*display:\s*grid", css), "instance proxy mode controls must stack on mobile"
+assert re.search(r"\.instance-actions \.el-button\s*\{[^}]*white-space:\s*normal", css), "instance action labels must wrap rather than overflow"
