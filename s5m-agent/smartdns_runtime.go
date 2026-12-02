@@ -920,7 +920,10 @@ func rewriteSmartDNSCandidateBindEndpoints(data []byte) string {
 	nextPort := 16053
 	for i, line := range lines {
 		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) != 2 || (fields[0] != "bind" && fields[0] != "bind-tcp") {
+		// Group-scoped listeners include options such as "-group china-dot".
+		// They must be isolated too: leaving 6054 unchanged makes the parser
+		// preflight collide with the live SmartDNS domestic listener.
+		if len(fields) < 2 || (fields[0] != "bind" && fields[0] != "bind-tcp") {
 			continue
 		}
 		original := fields[1]
@@ -930,7 +933,8 @@ func rewriteSmartDNSCandidateBindEndpoints(data []byte) string {
 			nextPort++
 			portsByEndpoint[original] = port
 		}
-		lines[i] = fields[0] + " 127.0.0.1:" + strconv.Itoa(port)
+		fields[1] = "127.0.0.1:" + strconv.Itoa(port)
+		lines[i] = strings.Join(fields, " ")
 	}
 	return strings.Join(lines, "\n")
 }
