@@ -920,9 +920,13 @@ func rewriteSmartDNSCandidateBindEndpoints(data []byte) string {
 	nextPort := 16053
 	for i, line := range lines {
 		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) != 2 || (fields[0] != "bind" && fields[0] != "bind-tcp") {
+		if len(fields) < 2 || (fields[0] != "bind" && fields[0] != "bind-tcp") {
 			continue
 		}
+		// Rewrite every listener, including directives with options such as
+		// "-group china-dot". Keeping those options is essential: leaving an
+		// option-bearing bind on its live port makes the parser preflight collide
+		// with the running SmartDNS daemon.
 		original := fields[1]
 		port, exists := portsByEndpoint[original]
 		if !exists {
@@ -930,7 +934,9 @@ func rewriteSmartDNSCandidateBindEndpoints(data []byte) string {
 			nextPort++
 			portsByEndpoint[original] = port
 		}
-		lines[i] = fields[0] + " 127.0.0.1:" + strconv.Itoa(port)
+		rewritten := []string{fields[0], "127.0.0.1:" + strconv.Itoa(port)}
+		rewritten = append(rewritten, fields[2:]...)
+		lines[i] = strings.Join(rewritten, " ")
 	}
 	return strings.Join(lines, "\n")
 }
