@@ -59,11 +59,6 @@ rules:
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - MATCH,REJECT
+# RouterOS must never request TUN, route installation, or DNS hijacking.
 tun:
   enable: false
-  stack: system
-  auto-route: true
-  auto-detect-interface: true
-  dns-hijack:
-    - "any:53"
-    - "tcp://any:53"
