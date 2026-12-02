@@ -396,6 +396,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -415,6 +416,7 @@ jobs:
       - name: Build downloadable deployment assets
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -440,7 +442,26 @@ jobs:
           EOF
           tar -C dist -czf "dist/${package}.tar.gz" "${package}"
           (cd dist && zip -qr "${package}.zip" "${package}")
-          (cd dist && sha256sum "${package}.tar.gz" "${package}.zip" > SHA256SUMS)
+
+          # Export each published architecture as a Docker-loadable archive.
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          for variant in smartdns no-smartdns; do
+            if [[ "$variant" == smartdns ]]; then
+              image="ghcr.io/tony855/s5m-agent-smartdns"
+            else
+              image="ghcr.io/tony855/s5m-agent-no-smartdns"
+            fi
+            for arch in amd64 arm64; do
+              archive="s5m-agent-${VERSION}-${variant}-linux-${arch}.docker.tar"
+              skopeo copy --override-os linux --override-arch "$arch" \
+                --src-creds "${GITHUB_ACTOR}:${GHCR_TOKEN}" \
+                "docker://${image}:${VERSION}" \
+                "docker-archive:dist/${archive}:${image}:${VERSION}"
+              gzip -9 "dist/${archive}"
+            done
+          done
+          (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
           ls -lh dist
 
       - name: Publish GitHub Release
@@ -453,6 +474,10 @@ jobs:
           files: |
             dist/s5m-agent-${{ needs.prepare.outputs.version }}-deployment.tar.gz
             dist/s5m-agent-${{ needs.prepare.outputs.version }}-deployment.zip
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-smartdns-linux-amd64.docker.tar.gz
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-smartdns-linux-arm64.docker.tar.gz
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-no-smartdns-linux-amd64.docker.tar.gz
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-no-smartdns-linux-arm64.docker.tar.gz
             dist/SHA256SUMS
           append_body: true
           body: |
