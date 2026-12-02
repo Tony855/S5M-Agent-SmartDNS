@@ -528,12 +528,12 @@ latest_stable_release_version() {
     -H 'Accept: application/vnd.github+json' \
     -H 'X-GitHub-Api-Version: 2022-11-28' \
     'https://api.github.com/repos/Tony855/S5M-Agent-SmartDNS/releases/latest' | \
-    python3 -c 'import json,re,sys; r=json.load(sys.stdin); t=r.get("tag_name",""); ok=bool(re.fullmatch(r"v(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)",t)) and not r.get("draft") and not r.get("prerelease"); print(t if ok else "", end="")')")" || {
+    python3 -c 'import json,re,sys; r=json.load(sys.stdin); t=r.get("tag_name",""); ok=bool(re.fullmatch(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)",t)) and not r.get("draft") and not r.get("prerelease"); print(t if ok else "", end="")')")" || {
       err "查询 GitHub 最新正式 Release 失败"
       return 1
     }
   [[ -n "${release_tag}" ]] || { err "GitHub latest 未返回有效的稳定正式版本标签"; return 1; }
-  printf '%s\\n' "${release_tag#v}"
+  printf '%s\n' "${release_tag#v}"
 }
 
 # Pull and verify both images from the exact same latest stable release.
