@@ -304,8 +304,8 @@ jobs:
           grep -Fq 'needs: [prepare, test-amd64, test-arm64, test-no-smartdns, publish, publish-no-smartdns]' .github/workflows/release.yml
           grep -Fq 'docker pull ghcr.io/tony855/s5m-agent-smartdns:' .github/workflows/release.yml
           grep -Fq 'docker pull ghcr.io/tony855/s5m-agent-no-smartdns:' .github/workflows/release.yml
-          grep -Fq '/pkgs/container/s5m-agent-smartdns' .github/workflows/release.yml
-          grep -Fq '/pkgs/container/s5m-agent-no-smartdns' .github/workflows/release.yml
+          grep -Fq '/users/Tony855/packages/container/package/s5m-agent-smartdns' .github/workflows/release.yml
+          grep -Fq '/users/Tony855/packages/container/package/s5m-agent-no-smartdns' .github/workflows/release.yml
           grep -q 'packages: write' .github/workflows/release.yml
 
 
