@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -64,6 +65,80 @@ func TestNormalizeRouterOSRuntimeYAMLAddsDisabledTUNWhenMissing(t *testing.T) {
 	tun, ok := config["tun"].(map[string]any)
 	if !ok || tun["enable"] != false {
 		t.Fatalf("missing tun must become disabled mapping, got %#v", config["tun"])
+	}
+}
+
+func TestNormalizeRouterOSRuntimeYAMLForcesAgentControlPlaneDNS(t *testing.T) {
+	input := []byte(`dns:
+  enable: false
+  listen: 0.0.0.0:53
+  nameserver-policy:
+    +.v2net.cc:
+      - tls://1.1.1.1
+  fake-ip-filter-mode: whitelist
+  fake-ip-filter: []
+rules:
+  - MATCH,PROXY
+tun:
+  enable: true
+`)
+	got, err := normalizeRouterOSRuntimeYAML(input)
+	if err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	var config map[string]any
+	if err := yaml.Unmarshal(got, &config); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	dns, ok := config["dns"].(map[string]any)
+	if !ok {
+		t.Fatalf("dns is not a mapping: %#v", config["dns"])
+	}
+	if dns["enable"] != true {
+		t.Fatalf("dns.enable = %#v, want true", dns["enable"])
+	}
+	if dns["listen"] != "127.0.0.1:5353" {
+		t.Fatalf("dns.listen = %#v, want 127.0.0.1:5353", dns["listen"])
+	}
+	if dns["fake-ip-filter-mode"] != "blacklist" {
+		t.Fatalf("dns.fake-ip-filter-mode = %#v, want blacklist", dns["fake-ip-filter-mode"])
+	}
+	policy, ok := dns["nameserver-policy"].(map[string]any)
+	if !ok {
+		t.Fatalf("dns.nameserver-policy is not a mapping: %#v", dns["nameserver-policy"])
+	}
+	if got := fmt.Sprint(policy["+.v2net.cc"]); got != "[tls://223.5.5.5 tls://223.6.6.6]" {
+		t.Fatalf("v2net.cc DNS policy = %s", got)
+	}
+
+	rules, ok := config["rules"].([]any)
+	if !ok {
+		t.Fatalf("rules is not an array: %#v", config["rules"])
+	}
+	rulePositions := map[string]int{}
+	for i, raw := range rules {
+		if rule, ok := raw.(string); ok {
+			rulePositions[rule] = i
+		}
+	}
+	for _, rule := range []string{
+		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+	} {
+		if _, exists := rulePositions[rule]; !exists {
+			t.Errorf("required bootstrap rule %q missing: %s", rule, got)
+		}
+	}
+	if rulePositions["DOMAIN-SUFFIX,v2net.cc,DIRECT"] >= rulePositions["MATCH,PROXY"] {
+		t.Fatalf("controller direct rule must precede MATCH: %s", got)
+	}
+}
+
+func TestNormalizeRouterOSRuntimeYAMLRejectsMalformedDNS(t *testing.T) {
+	if _, err := normalizeRouterOSRuntimeYAML([]byte("dns: true\ntun:\n  enable: false\n")); err == nil {
+		t.Fatal("expected non-mapping DNS config to be rejected")
 	}
 }
 
