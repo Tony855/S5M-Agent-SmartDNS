@@ -14,6 +14,7 @@ func TestRewriteSmartDNSCandidateBindEndpointsKeepsDualStackListenersDistinct(t 
 		"bind [2001:db8::10]:6055",
 		"bind-tcp [2001:db8::10]:6055",
 		"bind 127.0.0.1:16056 -group china-dot",
+		"bind-tcp 127.0.0.1:16056 -group china-dot",
 		"",
 	}, "\n"))
 
