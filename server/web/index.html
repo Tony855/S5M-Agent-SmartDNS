@@ -79,16 +79,24 @@
         </template>
       </el-dialog>
       <div v-if="page === 'dashboard'">
-        <div class="grid-cards">
-          <div class="stat-card"><div class="stat-title">Agent 在线节点</div><div class="stat-value">{{ overview.remote_online || 0 }} <span class="stat-total">/ {{ overview.remote_node_total || 0 }}</span></div><div class="section-hint">已连接的远程实例</div></div>
-          <div class="stat-card"><div class="stat-title">Mihomo 健康节点</div><div class="stat-value">{{ overview.remote_mihomo_healthy || 0 }}</div><div class="section-hint">控制 API 可达且内核正常</div></div>
-          <div class="stat-card"><div class="stat-title stat-title-download">实时下载速率</div><div class="stat-value">{{ fmtSpeed(traffic.down) }}</div></div>
-          <div class="stat-card"><div class="stat-title stat-title-upload">实时上传速率</div><div class="stat-value">{{ fmtSpeed(traffic.up) }}</div></div>
-          <div class="stat-card"><div class="stat-title">活跃连接数</div><div class="stat-value">{{ traffic.conns || 0 }}</div><div class="section-hint">汇总 {{ traffic.contributingNodes || 0 }} 个有效上报节点</div></div>
-          <div class="stat-card"><div class="stat-title">累计下载流量</div><div class="stat-value">{{ fmtBytes(traffic.downloadTotal) }}</div></div>
-          <div class="stat-card"><div class="stat-title">累计上传流量</div><div class="stat-value">{{ fmtBytes(traffic.uploadTotal) }}</div></div>
-          <div class="stat-card"><div class="stat-title">已启用代理</div><div class="stat-value">{{ overview.proxy_enabled || 0 }} / {{ overview.proxy_total || 0 }}</div></div>
-        </div>
+        <section class="dashboard-metric-section" aria-labelledby="dashboard-node-metrics-title">
+          <h2 id="dashboard-node-metrics-title" class="dashboard-metric-heading">节点与代理</h2>
+          <div class="grid-cards dashboard-metric-grid dashboard-node-metrics">
+            <div class="stat-card"><div class="stat-title">Agent 在线节点</div><div class="stat-value">{{ overview.remote_online || 0 }} <span class="stat-total">/ {{ overview.remote_node_total || 0 }}</span></div><div class="section-hint">已连接的远程实例</div></div>
+            <div class="stat-card"><div class="stat-title">Mihomo 健康节点</div><div class="stat-value">{{ overview.remote_mihomo_healthy || 0 }}</div><div class="section-hint">控制 API 可达且内核正常</div></div>
+            <div class="stat-card"><div class="stat-title">已启用代理</div><div class="stat-value">{{ overview.proxy_enabled || 0 }} / {{ overview.proxy_total || 0 }}</div></div>
+          </div>
+        </section>
+        <section class="dashboard-metric-section" aria-labelledby="dashboard-traffic-metrics-title">
+          <h2 id="dashboard-traffic-metrics-title" class="dashboard-metric-heading">流量与连接</h2>
+          <div class="grid-cards dashboard-metric-grid dashboard-traffic-metrics">
+            <div class="stat-card"><div class="stat-title stat-title-download">实时下载速率</div><div class="stat-value">{{ fmtSpeed(traffic.down) }}</div></div>
+            <div class="stat-card"><div class="stat-title stat-title-upload">实时上传速率</div><div class="stat-value">{{ fmtSpeed(traffic.up) }}</div></div>
+            <div class="stat-card"><div class="stat-title">活跃连接数</div><div class="stat-value">{{ traffic.conns || 0 }}</div><div class="section-hint">汇总 {{ traffic.contributingNodes || 0 }} 个有效上报节点</div></div>
+            <div class="stat-card"><div class="stat-title">累计下载流量</div><div class="stat-value">{{ fmtBytes(traffic.downloadTotal) }}</div></div>
+            <div class="stat-card"><div class="stat-title">累计上传流量</div><div class="stat-value">{{ fmtBytes(traffic.uploadTotal) }}</div></div>
+          </div>
+        </section>
         <div class="card-panel">
           <div class="card-title dashboard-section-title"><span><strong>远程节点运行状态</strong><small>Agent 连通性、Mihomo 健康、连接与流量</small></span><el-button size="small" @click="loadOverview">刷新数据</el-button></div>
           <div v-if="!overview.remote_nodes || !overview.remote_nodes.length" class="empty-state">暂无远程节点数据。请先部署并绑定 S5M Agent，且确保 Agent 能访问对应的 Mihomo Controller。</div>
