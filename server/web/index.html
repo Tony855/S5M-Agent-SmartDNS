@@ -19,9 +19,9 @@
   </div>
 
   <el-container v-else class="layout">
-    <el-aside class="aside">
+    <el-aside class="aside" aria-label="后台侧边栏">
       <div class="logo">S5M Proxy</div>
-      <el-menu :default-active="page" @select="switchPage">
+      <el-menu :default-active="page" aria-label="后台主导航" @select="switchPage">
         <el-menu-item index="dashboard">系统概览</el-menu-item>
         <el-menu-item index="proxies">代理管理</el-menu-item>
         <el-menu-item index="instances">节点实例管理</el-menu-item>
@@ -30,9 +30,9 @@
       </el-menu>
     </el-aside>
 
-    <el-main class="main">
+    <el-main class="main" aria-label="后台内容区域">
       <div class="top-bar">
-        <div class="topbar-status"><span class="topbar-dot" :class="{ 'realtime-online': realtimeStatus === 'connected', 'realtime-pending': realtimeStatus === 'connecting' || realtimeStatus === 'reconnecting' }"></span><span>{{ realtimeStatus === 'connected' ? '实时通道已连接' : (realtimeStatus === 'connecting' ? '实时通道连接中' : (realtimeStatus === 'reconnecting' ? '实时通道重连中' : '实时通道未连接')) }}</span></div>
+        <div class="topbar-status" role="status" aria-live="polite" aria-atomic="true"><span class="topbar-dot" :class="{ 'realtime-online': realtimeStatus === 'connected', 'realtime-pending': realtimeStatus === 'connecting' || realtimeStatus === 'reconnecting' }"></span><span>{{ realtimeStatus === 'connected' ? '实时通道已连接' : (realtimeStatus === 'connecting' ? '实时通道连接中' : (realtimeStatus === 'reconnecting' ? '实时通道重连中' : '实时通道未连接')) }}</span></div>
         <el-dropdown trigger="click" @command="handleUserMenu">
           <button type="button" class="admin-menu-trigger" aria-label="管理员菜单">
             <span class="admin-avatar" :title="(currentUser || 'admin') + ' · 账户菜单'">{{ (currentUser || 'A').slice(0,1).toUpperCase() }}</span>
