@@ -16,7 +16,7 @@
 1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Agent-SmartDNS/releases)，选择目标正式版本。
 2. 下载 `s5m-agent-VERSION-routeros-arm64.tar.gz`（RB5009 应以设备报告的 `arm64` 为准）或 `s5m-agent-VERSION-routeros-amd64.tar.gz`，并同时下载 `SHA256SUMS`。
 3. 如需使用未正式发布的 CI 构建产物，才从 [Actions](https://github.com/Tony855/S5M-Agent-SmartDNS/actions) 下载对应 workflow run 的 RouterOS artifact。
-3. 在电脑上校验镜像：
+4. 在电脑上校验镜像：
 
 ```bash
 sha256sum -c SHA256SUMS
