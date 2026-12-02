@@ -148,7 +148,7 @@
             </div>
           </div>
           
-          <div class="docker-controls" style="margin:10px 0 14px;flex-wrap:wrap" v-if="selectedProxyIds.length">
+          <div class="docker-controls proxy-bulk-controls" role="region" aria-label="已选代理批量操作" style="margin:10px 0 14px;flex-wrap:wrap" v-if="selectedProxyIds.length">
             <span class="section-hint">已选择 {{ selectedProxyIds.length }} 个代理</span>
             <el-select v-model="bulkMachineCode" filterable clearable placeholder="选择要关联的实例" style="min-width:220px">
               <el-option v-for="code in availableMachineCodes" :key="code" :label="machineCodeOptionLabel(code)" :value="code"></el-option>
@@ -159,17 +159,17 @@
           </div>
 
           <!-- 机器码分组选项卡 -->
-          <div class="group-tabs">
-            <div class="group-tab" :class="{ active: activeGroup === 'ALL' }" @click="activeGroup = 'ALL'">全部节点</div>
-            <div class="group-tab danger" :class="{ active: activeGroup === 'UNBOUND' }" @click="activeGroup = 'UNBOUND'">未绑定 ({{ getUnboundCount() }})</div>
-            <div v-for="code in proxyGroupCodes" :key="code" class="group-tab success" 
-                 :class="{ active: activeGroup === code }" @click="activeGroup = code">
+          <div class="group-tabs" role="group" aria-label="代理节点分组筛选">
+            <button type="button" class="group-tab" :class="{ active: activeGroup === 'ALL' }" :aria-pressed="activeGroup === 'ALL'" @click="activeGroup = 'ALL'">全部节点</button>
+            <button type="button" class="group-tab danger" :class="{ active: activeGroup === 'UNBOUND' }" :aria-pressed="activeGroup === 'UNBOUND'" @click="activeGroup = 'UNBOUND'">未绑定 ({{ getUnboundCount() }})</button>
+            <button v-for="code in proxyGroupCodes" :key="code" type="button" class="group-tab success"
+                    :class="{ active: activeGroup === code }" :aria-pressed="activeGroup === code" @click="activeGroup = code">
               {{ code === '__GLOBAL__' ? '全局节点' : '机器: ' + code }} ({{ getMachineProxyCount(code) }})
-            </div>
+            </button>
           </div>
 
           <!-- 桌面端表格 -->
-          <el-table ref="proxyTableRef" class="desktop-table" :data="filteredProxies" style="width: 100%" stripe v-loading="loadingProxies" @selection-change="onProxySelectionChange">
+          <el-table ref="proxyTableRef" class="desktop-table" aria-label="代理节点列表" :data="filteredProxies" style="width: 100%" stripe v-loading="loadingProxies" @selection-change="onProxySelectionChange">
             <el-table-column type="selection" width="48"></el-table-column>
             <el-table-column prop="id" label="ID" width="70"></el-table-column>
             <el-table-column prop="name" label="名称" min-width="140"></el-table-column>
@@ -206,7 +206,7 @@
 
           <!-- 手机端卡片 -->
           <div v-loading="loadingProxies">
-            <div v-for="item in filteredProxies" :key="item.id" class="proxy-mobile-card">
+            <div v-for="item in filteredProxies" :key="item.id" class="proxy-mobile-card" :aria-label="'代理 ' + item.name">
               <div class="proxy-mobile-row"><div class="proxy-mobile-label">选择</div><div class="proxy-mobile-value"><el-checkbox :model-value="selectedProxyIds.includes(Number(item.id))" @change="checked => toggleMobileProxySelection(item.id, checked)">选择此代理</el-checkbox></div></div>
               <div class="proxy-mobile-row"><div class="proxy-mobile-label">名称</div><div class="proxy-mobile-value"><strong>{{ item.name }}</strong></div></div>
               <div class="proxy-mobile-row"><div class="proxy-mobile-label">类型</div><div class="proxy-mobile-value">{{ item.type }}</div></div>
