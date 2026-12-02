@@ -208,6 +208,7 @@ jobs:
             grep -Eq "^[[:space:]]+enable:[[:space:]]+false" /app/default-config.yaml
             test -s /etc/s6-overlay/s6-rc.d/agent/run
             test -f /etc/s6-overlay/s6-rc.d/agent/dependencies.d/mihomo
+            test -f /etc/s6-overlay/s6-rc.d/mihomo/dependencies.d/base
             test -s /etc/s6-overlay/s6-rc.d/mihomo/run
           '
           # Exercise the RouterOS image entrypoint and its dedicated healthcheck without privileged TUN.
@@ -333,6 +334,7 @@ jobs:
           check "RouterOS healthcheck shell syntax" sh -n s5m-agent/healthcheck-routeros.sh
           check "RouterOS image uses dedicated healthcheck" grep -Fq "COPY s5m-agent/healthcheck-routeros.sh /healthcheck.sh" s5m-agent/Dockerfile.routeros
           check "RouterOS Agent waits for Mihomo service" test -f s5m-agent/routeros/services/agent/dependencies.d/mihomo
+          check "RouterOS Mihomo waits for base services" test -f s5m-agent/routeros/services/mihomo/dependencies.d/base
           check "default SmartDNS config enables TUN" grep -q 'enable: true' s5m-agent/smartdns/default-config-smartdns.yaml
           check "s5m-deploy shell syntax" bash -n scripts/s5m-deploy.sh
           check "s5m-deploy defaults TUN on" grep -q 'ENABLE_TUN=.*:-1' scripts/s5m-deploy.sh
