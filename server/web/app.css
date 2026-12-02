@@ -977,10 +977,7 @@ html, body, #app {
   .instance-row .instance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .instance-row .instance-actions .el-button { width: 100%; margin: 0; padding-left: 7px; padding-right: 7px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .instance-row { transition: none; }
-  .instance-row:hover { transform: none; }
-}
+
 
 
 /* Compact instance cards: reduce vertical noise and use restrained controls. */
@@ -1162,6 +1159,8 @@ html, body, #app {
   -webkit-tap-highlight-color: transparent;
 }
 @media (prefers-reduced-motion: reduce) {
+  .instance-row { transition: none; }
+  .instance-row:hover { transform: none; }
   *, *::before, *::after {
     scroll-behavior: auto !important;
     animation-duration: .01ms !important;
