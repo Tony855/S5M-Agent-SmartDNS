@@ -485,6 +485,11 @@ jobs:
           # traffic fail-closed. Production configs still require a selected proxy.
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" "$data_dir/config.yaml"
 
+          # This runtime smoke test models an Agent that has completed Master binding.
+          # The separate empty-volume acceptance test above intentionally does not seed this file.
+          printf '%s\\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
+          chmod 0600 "$data_dir/agent.json"
+
           # The combined image defaults to TUN enabled; provide the same
           # device and capability that the production Compose deployment grants.
           sudo modprobe tun || true
@@ -779,6 +784,11 @@ jobs:
 
           # Use the same isolated, test-only SmartDNS egress fixture as AMD64.
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" "$data_dir/config.yaml"
+
+          # This runtime smoke test models an Agent that has completed Master binding.
+          # The separate empty-volume acceptance test above intentionally does not seed this file.
+          printf '%s\\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
+          chmod 0600 "$data_dir/agent.json"
 
           # Match production TUN permissions for the default TUN-enabled image.
           sudo modprobe tun || true
