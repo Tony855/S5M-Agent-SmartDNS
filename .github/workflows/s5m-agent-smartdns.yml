@@ -297,10 +297,15 @@ jobs:
           ! grep -q "tun_enable', 'true'" server/internal/app/store.go
           grep -A1 '^tun:' server/internal/app/configgen.go | grep -q 'enable: true'
           ! grep -q '回国模式（大陆直连' server/web/index.html
-          # Release image publishing must be an explicit manual opt-in.
+          # Every official Release must publish both multi-arch GHCR images before creation.
+          ! grep -q 'inputs.publish' .github/workflows/release.yml
           ! grep -Eq '^  push:' .github/workflows/release.yml
-          grep -q 'default: false' .github/workflows/release.yml
-          grep -Fq "if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'" .github/workflows/release.yml
+          [[ "$(grep -Fc "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" .github/workflows/release.yml)" == "2" ]]
+          grep -Fq 'needs: [prepare, test-amd64, test-arm64, test-no-smartdns, publish, publish-no-smartdns]' .github/workflows/release.yml
+          grep -Fq 'docker pull ghcr.io/tony855/s5m-agent-smartdns:' .github/workflows/release.yml
+          grep -Fq 'docker pull ghcr.io/tony855/s5m-agent-no-smartdns:' .github/workflows/release.yml
+          grep -Fq '/pkgs/container/s5m-agent-smartdns' .github/workflows/release.yml
+          grep -Fq '/pkgs/container/s5m-agent-no-smartdns' .github/workflows/release.yml
           grep -q 'packages: write' .github/workflows/release.yml
 
 
