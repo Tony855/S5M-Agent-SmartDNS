@@ -481,6 +481,15 @@ jobs:
             dist/SHA256SUMS
           append_body: true
           body: |
+            ## Downloads
+
+            Release assets include:
+            - Deployment bundle (.tar.gz and .zip) with the interactive deployment script and Compose examples.
+            - Docker-loadable image archives for SmartDNS and no-SmartDNS, each for linux/amd64 and linux/arm64.
+            - SHA256SUMS for integrity verification. Verify with: sha256sum -c SHA256SUMS.
+
+            To import a downloaded image archive, decompress it and run docker load -i <image-archive.tar>.
+
             ## Container images
 
             Multi-architecture images are published to GitHub Container Registry for `linux/amd64` and `linux/arm64`.
