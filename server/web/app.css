@@ -1202,3 +1202,40 @@ html, body, #app {
   .proxy-mobile-label{width:74px}
   .proxy-mobile-actions .el-button{flex:1;min-height:40px}
 }
+
+
+/* Proxy editor/import dialogs: predictable scrolling and readable form hierarchy. */
+.proxy-editor-dialog,.proxy-import-dialog{max-width:calc(100vw - 24px)}
+.proxy-editor-dialog .el-dialog__body,
+.proxy-import-dialog .el-dialog__body{max-height:min(72vh,720px);overflow-y:auto;overscroll-behavior:contain}
+.proxy-editor-form .el-form-item{margin-bottom:18px}
+.proxy-editor-form .el-form-item__label{color:#475467;font-weight:650}
+.proxy-editor-form .el-form-item__content{min-width:0;flex-wrap:wrap}
+.proxy-field-help{width:100%;margin-top:6px;line-height:1.65;color:var(--sub);font-size:12px}
+.proxy-json-form-item .el-form-item__content{display:block}
+.proxy-json-input,.proxy-import-textarea{width:100%;min-width:0}
+.proxy-json-input textarea,.proxy-import-textarea textarea{min-height:140px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.proxy-import-security-note{margin:0 0 14px;padding:10px 12px;border:1px solid #f1dfb7;border-radius:9px;background:#fffbeb;color:#854d0e;font-size:12px;line-height:1.6}
+.proxy-import-tabs{min-width:0}
+.proxy-import-file{display:block;box-sizing:border-box;width:100%;max-width:100%;padding:10px;border:1px dashed var(--border);border-radius:9px;background:var(--surface-muted);color:var(--text)}
+.proxy-import-success{margin-top:14px;padding:11px 12px;border:1px solid #bbf7d0;border-radius:9px;background:#f0fdf4;color:#166534;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.proxy-editor-dialog .el-dialog__footer,
+.proxy-import-dialog .el-dialog__footer{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.proxy-editor-dialog .el-dialog__footer .el-button+.el-button,
+.proxy-import-dialog .el-dialog__footer .el-button+.el-button{margin-left:0}
+@media(max-width:600px){
+  .proxy-editor-dialog .el-dialog__body,
+  .proxy-import-dialog .el-dialog__body{max-height:calc(100dvh - 190px);padding:14px 16px}
+  .proxy-editor-form .el-form-item{display:block;margin-bottom:16px}
+  .proxy-editor-form .el-form-item__label{display:block;float:none;width:100%!important;height:auto;line-height:1.5;text-align:left;padding:0 0 6px}
+  .proxy-editor-form .el-form-item__content{margin-left:0!important;display:block}
+  .proxy-editor-form .el-form-item__content>.el-select,
+  .proxy-editor-form .el-form-item__content>.el-input,
+  .proxy-editor-form .el-form-item__content>.el-input-number{width:100%;max-width:100%}
+  .proxy-editor-dialog .el-dialog__footer,
+  .proxy-import-dialog .el-dialog__footer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 16px 16px}
+  .proxy-editor-dialog .el-dialog__footer .el-button,
+  .proxy-import-dialog .el-dialog__footer .el-button{width:100%;min-height:40px}
+  .proxy-import-tabs .el-tabs__nav-wrap{max-width:100%}
+  .proxy-import-file{font-size:12px}
+}
