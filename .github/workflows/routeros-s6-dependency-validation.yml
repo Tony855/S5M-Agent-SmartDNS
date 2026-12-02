@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "s5m-agent/Dockerfile.routeros"
+      - "s5m-agent/default-config-routeros.yaml"
       - "s5m-agent/routeros/**"
       - ".github/workflows/routeros-s6-dependency-validation.yml"
   push:
@@ -83,6 +84,9 @@ jobs:
 
           # Inspect the exact database compiled by s6-overlay at container startup.
           docker exec "$container" /command/s6-rc-db -c /run/s6/db check
+          # The first-boot RouterOS config must not retain dormant TUN routing knobs.
+          docker exec "$container" sh -ec '! grep -Eq "^[[:space:]]+(auto-route|auto-redirect|auto-detect-interface|dns-hijack|route-exclude-address|route-exclude-address6):" /app/default-config.yaml'
+          docker exec "$container" grep -Eq "^[[:space:]]+enable:[[:space:]]+false$" /app/default-config.yaml
           docker exec "$container" /command/s6-rc-db -c /run/s6/db type agent | grep -Fx longrun
           docker exec "$container" /command/s6-rc-db -c /run/s6/db type mihomo | grep -Fx longrun
           docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx agent
