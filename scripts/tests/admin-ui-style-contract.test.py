@@ -48,3 +48,10 @@ assert re.search(r"\.topbar-dot\s*\{[^}]*background:\s*#98a2b3", css), "disconne
 assert re.search(r"\.topbar-dot\.realtime-online\s*\{[^}]*background:\s*#16a34a", css), "connected state must be explicitly green"
 assert re.search(r"\.aside\s*\{[^}]*border-right:\s*0", css), "mobile sidebar must remove the desktop divider"
 assert ".aside .el-menu" in css and "overflow-x:auto" in css, "mobile navigation must remain horizontally scrollable"
+
+# Dashboard metric sections keep node health separate from traffic telemetry.
+assert 'aria-labelledby="dashboard-node-metrics-title"' in html, "node metric section is missing"
+assert 'aria-labelledby="dashboard-traffic-metrics-title"' in html, "traffic metric section is missing"
+assert 'dashboard-node-metrics' in html and 'dashboard-traffic-metrics' in html, "dashboard metric groups are missing"
+assert ".dashboard-metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}" in css, "dashboard desktop metric grid is missing"
+assert "@media(max-width:380px){.dashboard-metric-grid{grid-template-columns:minmax(0,1fr)}}" in css, "dashboard narrow mobile layout is missing"
