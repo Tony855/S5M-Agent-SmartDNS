@@ -62,10 +62,10 @@ docker exec "$container" sh -exc '
   set -eu
   response="$(wget -q -T 3 -O - http://127.0.0.1:80/api/config)"
   printf "%s\\n" "$response"
-  printf "%s\\n" "$response" | grep -Eq \\"config_exists\\"[[:space:]]*:[[:space:]]*false
-  printf "%s\\n" "$response" | grep -Eq \\"config_readable\\"[[:space:]]*:[[:space:]]*true
-  printf "%s\\n" "$response" | grep -Eq \\"config_valid\\"[[:space:]]*:[[:space:]]*true
-  printf "%s\\n" "$response" | grep -Eq \\"has_token\\"[[:space:]]*:[[:space:]]*false
+  printf "%s\\n" "$response" | grep -Eq \"config_exists\"[[:space:]]*:[[:space:]]*false
+  printf "%s\\n" "$response" | grep -Eq \"config_readable\"[[:space:]]*:[[:space:]]*true
+  printf "%s\\n" "$response" | grep -Eq \"config_valid\"[[:space:]]*:[[:space:]]*true
+  printf "%s\\n" "$response" | grep -Eq \"has_token\"[[:space:]]*:[[:space:]]*false
   test ! -e /data/agent.json
   /healthcheck.sh
   if pidof smartdns >/dev/null 2>&1; then
