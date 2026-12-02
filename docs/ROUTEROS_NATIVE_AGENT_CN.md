@@ -1,6 +1,6 @@
 # S5M Agent for MikroTik RouterOS Container 部署手册
 
-> 本手册部署的是 \`ghcr.io/tony855/s5m-agent-routeros\` 对应的独立 Agent + Mihomo 容器，不包含 SmartDNS。当前支持镜像架构为 Linux AMD64 与 ARM64。RouterOS 本身不是 Linux 主机，不能直接运行普通 Linux 安装脚本。
+> 本手册部署的是 S5M Agent + Mihomo 独立容器镜像，不包含 SmartDNS。RouterOS 镜像只作为 GitHub 正式 Release 附件提供，不发布到 GHCR；支持 Linux AMD64 与 ARM64。RouterOS 本身不是 Linux 主机，不能直接运行普通 Linux 安装脚本。
 
 - 适用对象：熟悉 RouterOS、容器、VETH 与防火墙配置的管理员
 - RouterOS：以设备实际安装版本和 MikroTik 当前 Container 手册为准；项目 CI 不等于真实硬件认证
@@ -13,19 +13,18 @@
 
 ### A. 在电脑上准备镜像
 
-1. 打开本仓库 [Actions](https://github.com/Tony855/S5M-Agent-SmartDNS/actions)，选择成功的 `S5M Agent + SmartDNS image` workflow run。
-2. 下载 `s5m-agent-routeros-arm64`（RB5009 通常应以设备报告的 `arm64` 为准）或 `s5m-agent-routeros-amd64` Artifact，并解压。
-3. 在电脑上校验镜像：
+1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Agent-SmartDNS/releases)，选择目标正式版本。
+2. 下载 `s5m-agent-VERSION-routeros-arm64.tar.gz`（RB5009 应以设备报告的 `arm64` 为准）或 `s5m-agent-VERSION-routeros-amd64.tar.gz`，并同时下载 `SHA256SUMS`。
+3. 如需使用未正式发布的 CI 构建产物，才从 [Actions](https://github.com/Tony855/S5M-Agent-SmartDNS/actions) 下载对应 workflow run 的 RouterOS artifact。
+4. 在电脑上校验镜像：
 
 ```bash
-# RB5009 / ARM64
-sha256sum -c s5m-agent-routeros-arm64.tar.sha256
-
-# x86_64
-sha256sum -c s5m-agent-routeros-amd64.tar.sha256
+sha256sum -c SHA256SUMS
 ```
 
-必须显示 `OK`。将解压后的 `.tar`（不是 Artifact 外层 zip）上传到 RouterOS 外接磁盘的 `disk1/s5m-agent/` 目录。该目录需先在 WinBox Files 中建立。
+如果只下载单个 RouterOS 归档，可用 `sha256sum s5m-agent-VERSION-routeros-arm64.tar.gz` 与 Release 页面提供的 SHA256SUMS 对应行人工核对。
+
+必须显示 `OK`。先在电脑上执行 `gzip -dk s5m-agent-VERSION-routeros-arm64.tar.gz`（AMD64 则替换文件名），再将解压后的 `.tar` 上传到 RouterOS 外接磁盘的 `disk1/s5m-agent/` 目录。该目录需先在 WinBox Files 中建立。
 
 ### B. 上传并编辑安装脚本
 
@@ -102,33 +101,18 @@ Container 是高权限攻击面。只运行可信镜像，限制管理入口，�
 
 ## 2. 获取并校验镜像
 
-### 方式 A：从 GitHub Actions 下载构建产物（适用于尚未发布 GHCR 镜像）
+### 从 GitHub 正式 Release 下载（唯一正式分发渠道）
 
-1. 打开本仓库的 [Actions](https://github.com/Tony855/S5M-Agent-SmartDNS/actions)，选择成功完成的 \`S5M Agent + SmartDNS image\` workflow run。
-2. 在该次运行的 Artifacts 中选择与设备架构匹配的 \`s5m-agent-routeros-amd64\` 或 \`s5m-agent-routeros-arm64\`。
-3. 下载并解压 artifact，确认包含 \`.tar\` 和对应的 \`.tar.sha256\` 文件。
-4. 在 Linux/macOS/WSL 终端进入解压目录，执行：
+1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Agent-SmartDNS/releases)。
+2. 下载与设备架构匹配的 `s5m-agent-VERSION-routeros-amd64.tar.gz` 或 `s5m-agent-VERSION-routeros-arm64.tar.gz`，以及同一 Release 的 `SHA256SUMS`。
+3. 在电脑上执行 `sha256sum -c SHA256SUMS`，确认全部归档校验通过。
+4. 使用 `gzip -dk <routeros-archive>.tar.gz` 解压，上传生成的 Docker image `.tar` 到 RouterOS 外接磁盘。
 
-\`\`\`bash
-sha256sum -c s5m-agent-routeros-amd64.tar.sha256
-# ARM64 设备则执行：
-sha256sum -c s5m-agent-routeros-arm64.tar.sha256
-\`\`\`
+RouterOS 镜像仅作为 GitHub 正式 Release 附件发布；**不提供 GHCR 镜像地址、pull 命令或 GHCR package**。不要使用旧文档、旧脚本或历史 workflow 中遗留的 `ghcr.io/tony855/s5m-agent-routeros` 地址。
 
-必须看到 \`OK\` 才继续。文件名按实际 artifact 内容为准；不要把 amd64 镜像导入 arm64 设备，反之亦然。
+### CI 临时构建产物
 
-通过 WinBox Files 或 SCP 将对应 tar 上传到 RouterOS 的外接磁盘目录，例如 \`disk1/s5m-agent/\`。不要把 artifact 的压缩包本身误当作 RouterOS 可导入的镜像 tar；应上传解压后的 \`s5m-agent-routeros-<arch>.tar\`。
-
-### 方式 B：从 GHCR 拉取（仅在镜像已正式发布且可公开拉取后使用）
-
-本项目的合并不会自动发布 GHCR 镜像。只有维护者手动触发正式发布工作流，并确认包 \`ghcr.io/tony855/s5m-agent-routeros\` 已公开后，才可使用：
-
-\`\`\`routeros
-/container/config/set registry-url=https://ghcr.io tmpdir=disk1/tmp
-/container/add remote-image=tony855/s5m-agent-routeros:dev interface=veth-s5m-agent root-dir=disk1/s5m-agent/root mountlists=MOUNT_S5M_DATA name=s5m-agent start-on-boot=yes logging=yes
-\`\`\`
-
-如果包未公开、标签不存在或 RouterOS 无法访问 GHCR，请使用方式 A，不要反复尝试猜测镜像标签。生产环境应固定已验证的版本标签或 digest，不建议长期依赖可变的 \`dev\` 标签。
+开发和验收阶段可从 [GitHub Actions](https://github.com/Tony855/S5M-Agent-SmartDNS/actions) 的成功运行下载 RouterOS artifact。CI artifact 只用于测试，不等同于正式版本；生产部署应优先使用带版本号的 GitHub Release 附件和对应的 `SHA256SUMS`。
 
 ## 3. 准备持久化目录
 
