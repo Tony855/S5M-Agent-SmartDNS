@@ -7,6 +7,13 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/bin"
+cat > "$TMP/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' '{"tag_name":"v1.4.7","draft":false,"prerelease":false}'
+CURL
+chmod +x "$TMP/bin/curl"
+
 cat > "$TMP/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -92,8 +99,9 @@ IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
 CONF
 : > "$TMP/docker.log"
 run_menu "$TMP/success.conf"
-grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:latest' "$TMP/success.conf"
-grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:latest' "$TMP/docker.log"
+grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/success.conf"
+grep -Fq 'pull ghcr.io/tony855/s5m-agent-smartdns:1.4.7' "$TMP/docker.log"
+grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/docker.log"
 if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
   echo "Image selection unexpectedly changed container lifecycle" >&2
   cat "$TMP/docker.log" >&2
