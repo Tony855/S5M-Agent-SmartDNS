@@ -452,6 +452,17 @@ jobs:
             else
               image="ghcr.io/tony855/s5m-agent-no-smartdns"
             fi
+
+            # Fail the Release if the published tag is not a real two-architecture OCI index.
+            manifest="$(skopeo inspect --raw --creds "${GITHUB_ACTOR}:${GHCR_TOKEN}" "docker://${image}:${VERSION}")"
+            printf '%s' "$manifest" | jq -e '
+              [.manifests[]? | select(.platform.os == "linux") | .platform.architecture] |
+              unique | sort == ["amd64", "arm64"]
+            ' >/dev/null || {
+              echo "Published image ${image}:${VERSION} is missing linux/amd64 or linux/arm64." >&2
+              exit 1
+            }
+
             for arch in amd64 arm64; do
               archive="s5m-agent-${VERSION}-${variant}-linux-${arch}.docker.tar"
               skopeo copy --override-os linux --override-arch "$arch" \
@@ -462,6 +473,17 @@ jobs:
             done
           done
           (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
+          for required in \
+            "dist/${package}.tar.gz" \
+            "dist/${package}.zip" \
+            "dist/s5m-agent-${VERSION}-smartdns-linux-amd64.docker.tar.gz" \
+            "dist/s5m-agent-${VERSION}-smartdns-linux-arm64.docker.tar.gz" \
+            "dist/s5m-agent-${VERSION}-no-smartdns-linux-amd64.docker.tar.gz" \
+            "dist/s5m-agent-${VERSION}-no-smartdns-linux-arm64.docker.tar.gz" \
+            "dist/SHA256SUMS"; do
+            test -s "$required" || { echo "Missing release asset: $required" >&2; exit 1; }
+          done
+          (cd dist && sha256sum -c SHA256SUMS)
           ls -lh dist
 
       - name: Publish GitHub Release
@@ -506,4 +528,4 @@ jobs:
             ```
             [Open no-SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-no-smartdns)
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
