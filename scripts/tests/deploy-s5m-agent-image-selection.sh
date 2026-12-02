@@ -10,7 +10,7 @@ mkdir -p "$TMP/bin"
 cat > "$TMP/bin/curl" <<'CURL'
 #!/usr/bin/env bash
 set -euo pipefail
-printf '%s\\n' '{"tag_name":"v1.4.7","draft":false,"prerelease":false}'
+printf '%s\n' '{"tag_name":"v1.4.7","draft":false,"prerelease":false}'
 CURL
 chmod +x "$TMP/bin/curl"
 
