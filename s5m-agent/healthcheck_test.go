@@ -20,7 +20,14 @@ func TestHealthcheckRequiresSmartDNSWhenEnabled(t *testing.T) {
 	runHealthcheckFixture(t, false, true)
 }
 
-func TestHealthcheckAllowsUnboundBootstrapWithoutClaimingDNSReady(t *testing.T) {
+func TestHealthcheckAllowsUnboundBootstrapWithoutSmartDNSListener(t *testing.T) {
+	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
+	// SmartDNS waits for the host ingress attestation and is intentionally stopped
+	// until registration/configuration establishes the required source-CIDR proof.
+	runHealthcheckFixtureWithAgentConfig(t, false, false, true, config, true)
+}
+
+func TestHealthcheckAllowsUnboundBootstrapWithSmartDNSListener(t *testing.T) {
 	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
 	runHealthcheckFixtureWithAgentConfig(t, false, true, true, config, true)
 }
