@@ -68,7 +68,7 @@ assert re.search(r"\.group-tab\s*\{[^}]*min-height:\s*40px", css), "proxy filter
 # Proxy editor and import dialogs retain their bindings while exposing responsive structure.
 assert 'class="proxy-editor-dialog"' in html, "proxy editor dialog needs a scoped layout hook"
 assert 'class="proxy-editor-form"' in html, "proxy editor form needs a scoped responsive layout hook"
-assert 'class="proxy-json-input"' in html and 'class="proxy-field-help"' in html, "advanced JSON field and help text need dedicated styling hooks"
+assert 'class="proxy-json-input"' in html and 'proxy-field-help' in html, "advanced JSON field and help text need dedicated styling hooks"
 assert 'class="proxy-import-dialog"' in html and 'class="proxy-import-tabs"' in html, "proxy import dialog needs scoped layout hooks"
 assert 'class="proxy-import-file"' in html and 'aria-label="选择代理导入文件"' in html, "file upload control needs an accessible label"
 assert 'proxy-import-security-note' in html, "import flow must warn that source data can contain credentials"
