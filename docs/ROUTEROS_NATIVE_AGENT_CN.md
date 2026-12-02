@@ -45,7 +45,7 @@ sha256sum -c s5m-agent-routeros-amd64.tar.sha256
 /import file-name=disk1/s5m-agent/s5m-agent-routeros-install.rsc
 ```
 
-脚本将创建独立 VETH 网络（默认容器 `172.31.255.2/30`）、出站 NAT、受限管理端口转发、独立 `/data` 持久化挂载，并导入和启动匹配架构的镜像。管理页面默认地址：
+脚本会先把当前 RouterOS 配置导出到外接磁盘的 `disk1/s5m-agent/pre-s5m-agent-1.rsc`（若文件已存在会自动递增编号），然后创建独立 VETH 网络（默认容器 `172.31.255.2/30`）、出站 NAT、受限管理端口转发、独立 `/data` 持久化挂载，并导入和启动匹配架构的镜像。建议把该配置导出文件下载到电脑另行保存。管理页面默认地址：
 
 ```text
 http://192.168.88.1:18080/
