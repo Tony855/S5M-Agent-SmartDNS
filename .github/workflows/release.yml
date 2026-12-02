@@ -87,12 +87,10 @@ jobs:
           }
           version="${tag#v}"
           major_minor="$(printf '%s' "$version" | sed -E 's/^([0-9]+\.[0-9]+)\..*/\1/')"
+          # Publish immutable version tags first. Floating stable tags are
+          # promoted only after both image variants have been published.
           image_tags="$IMAGE_NAME:$version"
           no_smartdns_image_tags="$NO_SMARTDNS_IMAGE_NAME:$version"
-          if [[ "$prerelease" != "true" ]]; then
-            image_tags="${image_tags}"$'\n'"$IMAGE_NAME:$major_minor"$'\n'"$IMAGE_NAME:latest"
-            no_smartdns_image_tags="${no_smartdns_image_tags}"$'\n'"$NO_SMARTDNS_IMAGE_NAME:$major_minor"$'\n'"$NO_SMARTDNS_IMAGE_NAME:latest"
-          fi
 
           git fetch origin main --force
           git merge-base --is-ancestor "$COMMIT_SHA" origin/main || {
@@ -482,9 +480,47 @@ jobs:
           provenance: true
           sbom: true
 
+  promote-stable-tags:
+    name: Promote stable GHCR tags after both images publish
+    needs: [prepare, publish, publish-no-smartdns]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - name: Skip floating tags for prereleases
+        if: needs.prepare.outputs.prerelease == 'true'
+        run: echo "Prerelease images keep immutable version tags only."
+      - name: Log in to GHCR
+        if: needs.prepare.outputs.prerelease != 'true'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Promote both image variants together
+        if: needs.prepare.outputs.prerelease != 'true'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          major_minor="${VERSION%.*}"
+          for image in \
+            ghcr.io/tony855/s5m-agent-smartdns \
+            ghcr.io/tony855/s5m-agent-no-smartdns; do
+            docker buildx imagetools inspect "${image}:${VERSION}" >/dev/null
+          done
+          # Do not move latest/major.minor until both immutable images exist.
+          for image in \
+            ghcr.io/tony855/s5m-agent-smartdns \
+            ghcr.io/tony855/s5m-agent-no-smartdns; do
+            docker buildx imagetools create --tag "${image}:${major_minor}" "${image}:${VERSION}"
+            docker buildx imagetools create --tag "${image}:latest" "${image}:${VERSION}"
+          done
+
   github-release:
     name: Create GitHub Release
-    needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns]
+    needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns, promote-stable-tags]
     runs-on: ubuntu-latest
     permissions:
       contents: write
