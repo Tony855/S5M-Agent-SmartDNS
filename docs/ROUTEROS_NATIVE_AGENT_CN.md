@@ -1,62 +1,249 @@
-# S5M RouterOS 原生 Container Agent（RouterOS 7.21.5）
+# S5M Agent for MikroTik RouterOS Container 部署手册
 
-构建目标与通用 Linux 版的区别、镜像标签及发布流程见：[S5M Agent 构建与发布矩阵](S5M_AGENT_BUILD_MATRIX_CN.md)。
+> 本手册部署的是 \`ghcr.io/tony855/s5m-agent-routeros\` 对应的独立 Agent + Mihomo 容器，不包含 SmartDNS。当前支持镜像架构为 Linux AMD64 与 ARM64。RouterOS 本身不是 Linux 主机，不能直接运行普通 Linux 安装脚本。
 
-本方案让 S5M Agent 与 Mihomo 作为一个 Linux 容器运行在 RouterOS 的原生 `/container` 子系统中。主控仍只负责 Agent 注册、心跳、节点 Mihomo YAML 同步及受支持架构的 Mihomo 内核更新；**不提供、也不恢复主控远程管理 RouterOS 容器的页面或 API**。
+- 适用对象：熟悉 RouterOS、容器、VETH 与防火墙配置的管理员
+- RouterOS：以设备实际安装版本和 MikroTik 当前 Container 手册为准；项目 CI 不等于真实硬件认证
+- 推荐方式：使用外接 SSD / USB 存储保存镜像 root-dir 与持久化数据
+- 默认安全策略：TUN 关闭；只通过受限管理网访问 Agent TCP/80；不发布 Mihomo API 8088
 
-## 支持范围
+## 1. 镜像和支持范围
 
-- RouterOS 目标版本：7.21.5（必须在实际设备验证）。
-- CPU：AMD64/x86_64 或 ARM64/aarch64。
-- 存储：内部存储；容器 root-dir 和持久化 `/data` 挂载都必须位于可写的内部存储路径。
-- Linux 用户态：Alpine Linux 3.24 amd64/arm64；使用 s6-overlay v3（当前固定版本 3.2.3.2）作为 PID 1 和进程监督器。这不是 RouterOS 原生二进制，而是 RouterOS 容器中的 Linux 用户态。
-- Mihomo 更新：amd64 和 arm64 使用官方 Linux 发布资产，主控下发的版本和 SHA-256 校验仍有效；更新后的内核写入持久化 `/data/bin/mihomo`，重建容器后仍保留。只有保持同一 `/data` 挂载且目标内核可在设备上运行时才保证持久化。
-- TUN：默认关闭。RouterOS 容器环境对 TUN、NET_ADMIN、设备访问和策略路由的支持受设备/版本限制；不要默认认为 Linux TUN 能在 RouterOS 容器中可用。基础代理和节点注册/心跳应先在不启用 TUN 的配置下验证。
+| RouterOS \`architecture-name\` | 项目镜像 | 支持 |
+|---|---|---|
+| \`x86_64\` | \`s5m-agent-routeros-amd64\` | 是 |
+| \`arm64\` | \`s5m-agent-routeros-arm64\` | 是 |
+| \`arm\` / \`arm32\` | 无 | 否 |
+| 其他架构 | 无 | 否 |
 
-## 构建与 CI
+先在 RouterOS 执行：
 
-工作流使用 `s5m-agent/Dockerfile.routeros` 分别构建 amd64、arm64 镜像，并导出 Docker image tar 和 SHA256 文件。RouterOS 镜像和通用 Linux Agent 镜像统一使用 s6-overlay v3：由 `/init` 作为 PID 1，Mihomo 与 Agent 作为独立的 longrun 服务监督；初始化脚本只负责初始化持久化内核与配置，不承担后台进程循环。CI smoke test 检查镜像架构、`/init`、服务定义、Agent 与 Mihomo 二进制和默认配置；GitHub-hosted runner 不等于真实 RouterOS，因此 CI 成功不代表设备导入、启动、硬件性能或 TUN 已通过验证。
+\`\`\`routeros
+/system/resource/print
+/system/package/print
+/system/device-mode/print
+/container/print
+\`\`\`
 
-## RouterOS 设备准备
+确认设备架构、RouterOS 版本、已安装 \`container\` package、存储挂载情况。不要根据 CPU 品牌或型号名称猜架构。MikroTik 部分采用 EN7562CT 的设备只支持 arm32v5 容器，不能运行本项目的 arm64 镜像。
 
-1. 先备份 RouterOS 配置；确认该型号支持容器功能、内部存储有足够空间，并确认容器功能/安全设置符合 MikroTik 官方文档。
-2. 执行 `/system/resource/print`，确认 `architecture-name` 是 `x86_64` 或 `arm64` 对应的设备架构。不要按 CPU 厂商猜测；RouterOS 字段通常显示 `x86_64` 或 `arm64`。
-3. 在 GitHub Actions 下载与架构匹配的 `s5m-agent-routeros-amd64` 或 `s5m-agent-routeros-arm64` artifact，解压并在 Linux/macOS/WSL 上执行对应 `sha256sum -c`。
-4. 上传 `.tar` 到 RouterOS 内部存储。不要把 tar 直接放到外接盘路径，也不要把 AMD64 镜像导入 ARM64 设备。
-5. 创建位于内部存储的 root-dir 与独立数据目录。通过 `/container/import-image ?`、`/container/add ?` 查看 RouterOS 7.21.5 当前设备实际参数，再按设备支持的语法导入镜像、设置 root-dir、VETH、mounts 和 start-on-boot。不同设备的目录前缀和导入参数可能不同，不能盲目复制另一台设备的绝对路径。
+容器功能有物理安全确认步骤。启用前备份配置并确保有设备现场访问能力：
 
-## 数据挂载与端口
+\`\`\`routeros
+/system/device-mode/update container=yes
+\`\`\`
 
-将 RouterOS 内部存储中的持久化目录挂载到容器 `/data`。至少需要持久化：
-- `/data/agent.json`：主控地址和专属注册 Token；
-- `/data/machine-id`：在容器无可用系统 machine-id 时生成的稳定机器码；
-- `/data/config.yaml`：Mihomo 配置；
-- `/data/bin/mihomo`：Agent 更新后的内核。
+按设备提示在规定时间内按 Reset/Mode 按钮或执行断电重启确认；普通软件 reboot 可能不会完成确认。完成后重新检查：
 
-将容器网络接入一个受控的 LAN/管理网段。只允许管理终端访问 Agent 注册页 TCP/80。Agent 不提供 7890 HTTP/SOCKS 显式代理入口；Mihomo 控制 API 8088 仅监听容器回环地址，不要转发到 RouterOS 或公网。RouterOS 上的透明代理必须另行验证设备对 TUN、`/dev/net/tun`、`NET_ADMIN` 和策略路由的支持；当前文档不宣称这些能力已在真实 RouterOS 设备通过验收。
+\`\`\`routeros
+/system/device-mode/print
+/container/print
+\`\`\`
 
-## 注册、心跳与配置同步
+Container 是高权限攻击面。只运行可信镜像，限制管理入口，避免把容器端口直接暴露到互联网。MikroTik 强烈建议使用外接磁盘；不建议把镜像层和持续写入的数据放在容量有限的内部闪存。
 
-1. 从可信管理终端打开 `http://<Agent-VETH-IP>/`，输入主控 URL 和该机器码的专属授权 Token。
-2. 主控节点列表出现该节点后，等待一个心跳周期（约 30 秒），确认 online、CPU 架构、Mihomo 版本、连接数和流量统计等状态持续更新。
-3. 在主控配置该节点独立 Mihomo YAML；配置必须包含非空 `secret`、`tun` 和 `dns` 块。建议先使用 `tun.enable: false`。
-4. Agent 下次拉取时校验 YAML、保留本地 Mihomo API secret、先备份旧配置，再校验并应用新配置。查看主控状态中的 `config_sha256` 和 `last_error` 判断同步是否成功。
-5. 主控 Mihomo 更新流程只对 Agent 报告的 Linux amd64/arm64 运行时提供官方 Linux 内核资产。若主控未识别到正确的容器运行时架构或节点未报告健康的 Mihomo 版本，应先排查心跳，不要强制更新。
+## 2. 获取并校验镜像
 
-## 升级、回滚和内部存储
+### 方式 A：从 GitHub Actions 下载构建产物（适用于尚未发布 GHCR 镜像）
 
-- 正常重建容器时，必须复用同一内部存储 `/data` 目录；否则授权、机器码、配置和持久化内核都会丢失。
-- Mihomo 更新命令会先下载、校验 SHA-256、执行 `-v` 与当前配置校验，再将旧内核改名备份；健康检查失败时恢复旧内核。
-- 不要删除 `/data/bin/mihomo.previous` 来手工处理异常更新；先查看 Agent 命令结果与容器日志。s6-overlay 的初始化脚本会在服务启动前检查并恢复残留的旧内核备份。
-- RouterOS 内部闪存写入寿命和空间都有限。持续更新规则集、写日志或频繁更换内核会产生额外写入；确保内部存储剩余空间充足，并先在非生产设备验证重启与回滚。
+1. 打开本仓库的 [Actions](https://github.com/Tony855/S5M-Agent-SmartDNS/actions)，选择成功完成的 \`S5M Agent + SmartDNS image\` workflow run。
+2. 在该次运行的 Artifacts 中选择与设备架构匹配的 \`s5m-agent-routeros-amd64\` 或 \`s5m-agent-routeros-arm64\`。
+3. 下载并解压 artifact，确认包含 \`.tar\` 和对应的 \`.tar.sha256\` 文件。
+4. 在 Linux/macOS/WSL 终端进入解压目录，执行：
 
-## 验收清单
+\`\`\`bash
+sha256sum -c s5m-agent-routeros-amd64.tar.sha256
+# ARM64 设备则执行：
+sha256sum -c s5m-agent-routeros-arm64.tar.sha256
+\`\`\`
 
-- [ ] 镜像架构与 `/system/resource/print` 输出一致。
-- [ ] 镜像导入成功，容器可持续运行且开机自启。
-- [ ] `/data` 指向内部存储，重启/重建后机器码、Token、配置保持不变。
-- [ ] Agent 注册成功，主控心跳连续更新。
-- [ ] 主控发布节点 YAML 后，Agent 成功同步并显示对应配置 SHA-256。
-- [ ] amd64/arm64 Mihomo 内核更新与回滚在目标设备实测成功。
-- [ ] 8088 未暴露；80 仅管理网可访问；7890 未发布。
-- [ ] TUN 未验证前保持关闭。
+必须看到 \`OK\` 才继续。文件名按实际 artifact 内容为准；不要把 amd64 镜像导入 arm64 设备，反之亦然。
+
+通过 WinBox Files 或 SCP 将对应 tar 上传到 RouterOS 的外接磁盘目录，例如 \`disk1/s5m-agent/\`。不要把 artifact 的压缩包本身误当作 RouterOS 可导入的镜像 tar；应上传解压后的 \`s5m-agent-routeros-<arch>.tar\`。
+
+### 方式 B：从 GHCR 拉取（仅在镜像已正式发布且可公开拉取后使用）
+
+本项目的合并不会自动发布 GHCR 镜像。只有维护者手动触发正式发布工作流，并确认包 \`ghcr.io/tony855/s5m-agent-routeros\` 已公开后，才可使用：
+
+\`\`\`routeros
+/container/config/set registry-url=https://ghcr.io tmpdir=disk1/tmp
+/container/add remote-image=tony855/s5m-agent-routeros:dev interface=veth-s5m-agent root-dir=disk1/s5m-agent/root mountlists=MOUNT_S5M_DATA name=s5m-agent start-on-boot=yes logging=yes
+\`\`\`
+
+如果包未公开、标签不存在或 RouterOS 无法访问 GHCR，请使用方式 A，不要反复尝试猜测镜像标签。生产环境应固定已验证的版本标签或 digest，不建议长期依赖可变的 \`dev\` 标签。
+
+## 3. 准备持久化目录
+
+以下示例假设 RouterOS 已挂载外接磁盘 \`disk1\`。如果设备上的磁盘名称不同，先用 \`/file/print\` 确认并替换所有路径。
+
+在 RouterOS Files 中创建目录，或通过终端执行：
+
+\`\`\`routeros
+/file/make-directory disk1/s5m-agent
+/file/make-directory disk1/s5m-agent/root
+/file/make-directory disk1/s5m-agent/data
+/file/make-directory disk1/tmp
+\`\`\`
+
+创建专属持久化挂载：
+
+\`\`\`routeros
+/container/mounts/add list=MOUNT_S5M_DATA src=disk1/s5m-agent/data dst=/data
+\`\`\`
+
+\`/data\` 必须长期指向同一个 RouterOS 目录。它保存 Agent 主控地址和注册凭据、稳定机器码、节点 Mihomo YAML、Mihomo 内核及更新回滚文件。重建容器时必须复用该挂载；不要清空或换用新目录，否则节点身份和配置可能丢失。
+
+容器的 \`root-dir\` 是镜像根文件系统，不等于持久化 \`/data\`。两者应使用不同目录。 请为镜像层和持久化数据预留充足空间：建议外接存储至少预留 1 GB 可用空间，并在升级及 GeoIP、GeoSite 数据首次下载期间监控剩余空间。Mihomo 首次加载可能下载 GeoIP MMDB 和规则数据库；空间不足会导致内核反复启动失败并出现 `no space left on device`。
+
+## 4. 创建隔离网络和管理入口
+
+以下示例使用独立的容器网段，避免把容器直接桥接到 LAN 后暴露所有容器端口：
+
+- RouterOS 容器网关：\`172.31.255.1/30\`
+- Agent 容器地址：\`172.31.255.2/30\`
+- 管理入口：RouterOS LAN 地址的 TCP/18080，转发到容器 TCP/80
+- 仅允许指定管理网段访问；请把示例中的 LAN 网段、RouterOS LAN 地址替换成现场实际值
+
+先确认 \`172.31.255.0/30\` 未被现有网络使用，再执行：
+
+\`\`\`routeros
+/interface/bridge/add name=br-s5m-agent
+/interface/veth/add name=veth-s5m-agent address=172.31.255.2/30 gateway=172.31.255.1
+/ip/address/add address=172.31.255.1/30 interface=br-s5m-agent
+/interface/bridge/port/add bridge=br-s5m-agent interface=veth-s5m-agent
+\`\`\`
+
+确保容器出站流量可访问主控 HTTPS、DNS 和 Mihomo 所需上游。若现有 WAN masquerade 规则未覆盖该容器网段，可添加：
+
+\`\`\`routeros
+/ip/firewall/nat/add chain=srcnat action=masquerade src-address=172.31.255.0/30 out-interface-list=WAN comment="S5M Agent container outbound"
+\`\`\`
+
+创建管理端口转发。下面的 \`192.168.88.1\` 是示例 RouterOS LAN 地址，\`192.168.88.0/24\` 是示例管理网段，必须替换：
+
+\`\`\`routeros
+/ip/firewall/nat/add chain=dstnat in-interface-list=LAN src-address=192.168.88.0/24 dst-address=192.168.88.1 protocol=tcp dst-port=18080 action=dst-nat to-addresses=172.31.255.2 to-ports=80 comment="S5M Agent management only"
+/ip/firewall/filter/add chain=forward in-interface-list=LAN src-address=192.168.88.0/24 dst-address=172.31.255.2 protocol=tcp dst-port=80 connection-nat-state=dstnat action=accept comment="Allow S5M Agent from management LAN"
+\`\`\`
+
+检查现有防火墙规则顺序，确保上述受限允许规则位于会丢弃该转发流量的规则之前。不要添加面向 WAN 的 18080 转发；不要转发容器的 8088、7890 或其他端口。若你的 LAN interface-list 或默认防火墙结构不同，应按现有策略调整，而不是直接粘贴示例。
+
+## 5. 导入并启动容器
+
+先把已校验的镜像 tar 上传到 \`disk1/s5m-agent/\`。以下以 AMD64 为例；ARM64 请替换 tar 文件名：
+
+\`\`\`routeros
+/container/add file=disk1/s5m-agent/s5m-agent-routeros-amd64.tar interface=veth-s5m-agent root-dir=disk1/s5m-agent/root mountlists=MOUNT_S5M_DATA name=s5m-agent start-on-boot=yes logging=yes
+\`\`\`
+
+等待镜像导入完成。首次导入时容器通常先显示为 stopped；确认导入结束后启动：
+
+\`\`\`routeros
+/container/print detail
+/container/start [find where name="s5m-agent"]
+\`\`\`
+
+查看运行状态和日志：
+
+\`\`\`routeros
+/container/print detail
+/log/print where topics~"container"
+\`\`\`
+
+容器应保持 running。不要通过把容器设置为 \`user=0:0\` 或随意映射设备节点来“解决”启动问题；本镜像按其入口和服务定义运行，不需要为了普通注册/心跳而开启 TUN 权限。
+
+## 6. 注册 Agent 并验证主控通信
+
+从允许访问的管理终端打开：
+
+\`\`\`text
+http://<RouterOS-LAN-IP>:18080/
+\`\`\`
+
+输入主控 HTTPS 地址和该节点专属注册 Token。完成注册后，在主控节点列表确认：
+
+- 节点成功出现，状态持续在线；
+- CPU 架构与设备一致（Linux 容器报告 amd64 或 arm64）；
+- Agent 心跳、Mihomo 版本和状态字段持续更新；
+- 主控能够向该节点下发节点独立 Mihomo YAML；
+- 配置同步后 \`config_sha256\` 更新，\`last_error\` 无持续错误。
+
+容器内可通过 RouterOS shell 辅助检查：
+
+\`\`\`routeros
+/container/shell s5m-agent
+\`\`\`
+
+在容器 shell 中检查 API 和进程：
+
+\`\`\`sh
+wget -q -T 3 -O /dev/null http://127.0.0.1:80/api/config
+pidof mihomo
+test -s /data/config.yaml
+\`\`\`
+
+退出容器 shell 后回到 RouterOS 终端。若 Agent 无法注册，优先检查容器 DNS、默认路由、出站 NAT、主控 HTTPS 证书与时间同步；不要先开启 TUN。
+
+## 7. 节点 YAML、DNS 与 TUN 设置
+
+RouterOS 镜像不包含 SmartDNS。节点独立配置使用主控下发的 Mihomo YAML；按节点分别配置，不会因为修改一个节点就自动复制到其他节点。
+
+首次上线建议：
+- \`tun.enable: false\`；
+- 不将 \`external-controller: 127.0.0.1:8088\` 改成公网或 LAN 监听；
+- 保留非空 Mihomo API \`secret\`；
+- 先验证 DNS bootstrap、主控域名解析、Agent 心跳和 Mihomo 配置加载；
+- 不把容器 TCP/80 误认为 HTTP/SOCKS 代理端口。
+
+**TUN/透明代理不属于本手册已验证功能。** RouterOS 的容器设备节点、capability、策略路由和防火墙行为与普通 Docker Linux 主机不同。只有在具体型号和 RouterOS 版本上完成 \`/dev/net/tun\`、权限、路由回程、DNS 接管和重启验收后，才可考虑单独启用；不要在生产路由器上直接打开开关试验。
+
+## 8. 升级和回滚
+
+### 升级前
+
+1. 记录当前镜像标签、镜像架构、容器配置和 root-dir 路径。
+2. 备份 \`disk1/s5m-agent/data/\`，尤其是 \`agent.json\`、\`machine-id\`、\`config.yaml\`、\`bin/mihomo\`。
+3. 下载新镜像 tar 并在 PC 上验证 SHA-256。
+4. 确认旧镜像 tar 或可重新获取的旧版本仍在手边。
+
+### 升级
+
+远程仓库镜像可在确认新标签已发布后按 RouterOS 当前版本支持的 \`/container/update\` 或 \`repull\` 流程升级。使用离线 tar 时，按镜像导入流程重新创建容器。无论采用哪种方式，都必须保持同一个 \`MOUNT_S5M_DATA\` 持久化目录，并先确认 RouterOS 对 root-dir 的保留/删除行为；不要在没有备份时删除旧容器目录。
+
+### 回滚
+
+如果新镜像不能启动，停止新容器，使用之前保存的旧镜像 tar 或旧标签重新创建容器，复用原来的 \`/data\` 挂载。不要删除 \`/data/bin/mihomo.previous\`，也不要手工覆盖内核文件；Agent 初始化逻辑会在启动前检查并恢复中断的内核更新备份。
+
+## 9. 故障排查
+
+| 现象 | 优先检查 |
+|---|---|
+| 找不到 Container 菜单 | container package 是否安装、device-mode 是否启用并完成物理确认 |
+| 镜像架构不匹配 | \`/system/resource/print\` 的 \`architecture-name\` 与 artifact 是否一致 |
+| 导入卡住或空间不足 | 外接盘挂载、剩余空间、\`tmpdir\` 与 \`root-dir\` 是否位于可写磁盘 |
+| 容器启动后退出 | \`/container/print detail\`、\`/log/print where topics~"container"\`；确认持久化目录可写 |
+| Agent 注册失败 | 容器 DNS、默认路由、WAN masquerade、主控 HTTPS 与注册 Token |
+| 主控显示离线 | Agent API/进程、出站连通性、时间同步和主控 URL |
+| Mihomo 未运行 | \`/data/config.yaml\` 是否有效、\`/data/bin/mihomo\` 是否可执行、容器架构是否匹配 |
+| 重建后机器码变化 | 是否误用了新的 \`/data\` 源目录或丢失原始持久化挂载 |
+| 启用 TUN 后断网 | 立即恢复 \`tun.enable: false\`，先排查 RouterOS TUN 与策略路由支持，不要扩大端口暴露 |
+
+## 10. 上线验收清单
+
+- [ ] 设备架构为 x86_64 或 arm64，且与镜像一致。
+- [ ] container package、device-mode 和物理确认完成。
+- [ ] 镜像 SHA-256 校验通过，导入无错误。
+- [ ] 镜像 root-dir 与持久化 /data 位于合适的可写磁盘。
+- [ ] 容器开机自启，重启后 Agent 身份和配置不变。
+- [ ] 只有管理网可访问 TCP/80；8088、7890 未对 LAN/WAN 发布。
+- [ ] Agent 注册成功，主控心跳持续在线。
+- [ ] 节点 YAML 同步成功，配置 SHA-256 更新。
+- [ ] Mihomo 内核升级和回滚在目标设备完成实测。
+- [ ] TUN 保持关闭，除非该型号和 RouterOS 版本已单独完成验收。
+
+## 参考资料
+
+- [MikroTik RouterOS Container 官方手册](https://manual.mikrotik.com/docs/containers/)
+- [MikroTik RouterOS VETH 官方手册](https://manual.mikrotik.com/docs/containers/veth/)
+- [S5M Agent + SmartDNS GitHub Actions](https://github.com/Tony855/S5M-Agent-SmartDNS/actions)
+- [S5M Agent RouterOS Dockerfile](../s5m-agent/Dockerfile.routeros)
