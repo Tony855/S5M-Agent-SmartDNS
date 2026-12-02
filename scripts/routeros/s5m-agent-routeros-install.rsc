@@ -68,6 +68,18 @@
     :error ("找不到 WAN interface-list: " . $wanInterfaceList . "；请修改脚本现场参数");
 };
 
+# 管理 IP 必须确实配置在 RouterOS 上，避免生成不可达的管理 DNAT。
+:local routerLanIPFound false;
+:foreach addressId in=[/ip/address find] do={
+    :local configuredAddress [/ip/address get $addressId address];
+    :if ([:pick $configuredAddress 0 [:len $routerLanIP]] = $routerLanIP) do={
+        :set routerLanIPFound true;
+    };
+};
+:if ($routerLanIPFound = false) do={
+    :error ("routerLanIP 不属于本机已配置地址: " . $routerLanIP . "；请修改现场参数");
+};
+
 :if ($imageSHA256Verified != "yes") do={
     :error "尚未确认镜像 SHA-256。请在电脑执行 sha256sum -c 并把 imageSHA256Verified 改为 yes";
 };
@@ -95,6 +107,9 @@
 
 :if ([:len [/ip/address find where address=($routerContainerIP . "/" . $containerPrefix)]] > 0) do={
     :error "容器网关地址已被使用。请检查网段冲突并修改现场参数";
+};
+:if ([:len [/ip/route find where dst-address=$containerCIDR]] > 0) do={
+    :error "容器网段已存在同前缀路由。请检查网段冲突并修改现场参数";
 };
 
 # ------------------------- 持久化目录 -------------------------
