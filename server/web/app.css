@@ -1169,3 +1169,18 @@ html, body, #app {
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Dashboard metrics: separate infrastructure health from traffic telemetry. */
+.dashboard-metric-section{min-width:0;margin:0 0 20px}
+.dashboard-metric-heading{margin:0 0 10px;color:#475467;font-size:12px;font-weight:750;letter-spacing:.04em}
+.dashboard-metric-grid{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0}
+.dashboard-metric-grid .stat-card{min-width:0}
+.dashboard-metric-grid .stat-value{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@media(max-width:1100px){.dashboard-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+  .dashboard-metric-section{margin-bottom:15px}
+  .dashboard-metric-heading{margin-bottom:8px}
+  .dashboard-metric-grid{gap:10px}
+}
+@media(max-width:380px){.dashboard-metric-grid{grid-template-columns:minmax(0,1fr)}}
