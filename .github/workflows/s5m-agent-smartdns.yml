@@ -150,6 +150,61 @@ jobs:
         working-directory: server
         run: go vet ./...
 
+  build-routeros:
+    name: Build RouterOS Container image (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+          - platform: linux/arm64
+            arch: arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build RouterOS image archive
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p dist
+          docker buildx build \
+            --platform "$PLATFORM" \
+            --file s5m-agent/Dockerfile.routeros \
+            --tag "s5m-agent-routeros:${ARCH}" \
+            --output "type=docker,dest=dist/s5m-agent-routeros-${ARCH}.tar" \
+            .
+          docker load --input "dist/s5m-agent-routeros-${ARCH}.tar"
+          actual_arch="$(docker image inspect "s5m-agent-routeros:${ARCH}" --format '{{.Architecture}}')"
+          test "$actual_arch" = "$ARCH"
+          docker run --rm --platform "$PLATFORM" --entrypoint /bin/sh "s5m-agent-routeros:${ARCH}" -ec '
+            test -x /init
+            test -x /app/s5m-agent
+            test -x /usr/local/bin/mihomo.initial
+            test -s /app/default-config.yaml
+            ! test -e /usr/sbin/smartdns
+            ! grep -Eq "127\\.0\\.0\\.1:605[34]" /app/default-config.yaml
+            grep -Eq "^[[:space:]]+enable:[[:space:]]+false" /app/default-config.yaml
+            test -s /etc/s6-overlay/s6-rc.d/agent/run
+            test -s /etc/s6-overlay/s6-rc.d/mihomo/run
+          '
+          sha256sum "dist/s5m-agent-routeros-${ARCH}.tar" > "dist/s5m-agent-routeros-${ARCH}.tar.sha256"
+      - name: Upload RouterOS image artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: s5m-agent-routeros-${{ matrix.arch }}
+          path: dist/s5m-agent-routeros-${{ matrix.arch }}.tar*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
   test-amd64:
     name: Build and runtime smoke test (linux/amd64)
     runs-on: ubuntu-latest
@@ -797,7 +852,7 @@ jobs:
   publish:
     name: Publish multi-arch image to GHCR
     if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
-    needs: [test-server, test-amd64, build-arm64]
+    needs: [test-server, test-amd64, build-arm64, build-routeros]
     concurrency:
       group: s5m-agent-smartdns-publish-${{ github.ref }}
       queue: max
@@ -837,5 +892,27 @@ jobs:
             SMARTDNS_COMMIT=${{ env.SMARTDNS_COMMIT }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          provenance: true
+          sbom: true
+      - name: Prepare RouterOS image tags
+        id: routeros-meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ghcr.io/tony855/s5m-agent-routeros
+          tags: |
+            type=raw,value=dev
+            type=sha,prefix=sha-
+      - name: Build and push RouterOS AMD64 + ARM64
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: s5m-agent/Dockerfile.routeros
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.routeros-meta.outputs.tags }}
+          labels: |
+            ${{ steps.routeros-meta.outputs.labels }}
+            org.opencontainers.image.title=S5M Agent for RouterOS Container
+            org.opencontainers.image.source=https://github.com/Tony855/S5M-Agent-SmartDNS
           provenance: true
           sbom: true
