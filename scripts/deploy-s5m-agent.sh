@@ -517,34 +517,92 @@ verify_container() {
 }
 
 # ---------- 拉取镜像 ----------
-do_pull() {
-  log "拉取镜像 ${IMAGE}"
-  docker pull "${IMAGE}"
-  s5m_validate_image_identity "${IMAGE}" || return 1
-  docker image inspect "${IMAGE}" \
-    --format '  当前镜像: {{.Id}}  {{index .RepoDigests 0}}' 2>/dev/null || true
+# GHCR's latest tag is updated only for stable releases by release.yml.
+# Pull the registry tag directly, then derive and pin the immutable version
+# from the OCI metadata carried by the image itself.
+s5m_image_version() {
+  local image_ref="$1" version
+  version="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$image_ref" 2>/dev/null)" || {
+    err "无法读取镜像 OCI version 标签：$image_ref"
+    return 1
+  }
+  if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    err "镜像不是有效的稳定正式版本（OCI version=$version）：$image_ref"
+    return 1
+  fi
+  printf '%s\n' "$version"
 }
 
-# 拉取并切换到独立无 SmartDNS 镜像；不触碰现有容器和数据卷
+LATEST_RELEASE_VERSION=""
+pull_latest_release_image_pair() {
+  local smartdns_latest no_smartdns_latest smartdns_version no_smartdns_version
+  smartdns_latest="ghcr.io/tony855/s5m-agent-smartdns:latest"
+  no_smartdns_latest="ghcr.io/tony855/s5m-agent-no-smartdns:latest"
+
+  log "直接从 GHCR 拉取 SmartDNS 稳定版：$smartdns_latest"
+  docker pull "$smartdns_latest" || { err "GHCR SmartDNS latest 镜像拉取失败"; return 1; }
+  s5m_validate_image_identity "$smartdns_latest" smartdns || { err "SmartDNS 镜像 OCI 身份校验失败"; return 1; }
+  smartdns_version="$(s5m_image_version "$smartdns_latest")" || return 1
+
+  log "直接从 GHCR 拉取无 SmartDNS 稳定版：$no_smartdns_latest"
+  docker pull "$no_smartdns_latest" || { err "GHCR 无 SmartDNS latest 镜像拉取失败"; return 1; }
+  s5m_validate_image_identity "$no_smartdns_latest" no-smartdns || { err "无 SmartDNS 镜像 OCI 身份校验失败"; return 1; }
+  no_smartdns_version="$(s5m_image_version "$no_smartdns_latest")" || return 1
+
+  if [[ "$smartdns_version" != "$no_smartdns_version" ]]; then
+    err "GHCR 两个 latest 镜像版本不一致：SmartDNS=$smartdns_version，无 SmartDNS=$no_smartdns_version"
+    return 1
+  fi
+
+  # Create local immutable version aliases only after both images passed checks.
+  docker tag "$smartdns_latest" "ghcr.io/tony855/s5m-agent-smartdns:$smartdns_version" || {
+    err "无法为 SmartDNS 镜像创建固定版本标签"
+    return 1
+  }
+  docker tag "$no_smartdns_latest" "ghcr.io/tony855/s5m-agent-no-smartdns:$no_smartdns_version" || {
+    err "无法为无 SmartDNS 镜像创建固定版本标签"
+    return 1
+  }
+  LATEST_RELEASE_VERSION="$smartdns_version"
+  log "GHCR 两个镜像均已验证为稳定正式版 v$LATEST_RELEASE_VERSION"
+}
+
+do_pull() {
+  local version variant
+  pull_latest_release_image_pair || {
+    err "GHCR 最新稳定正式版双镜像拉取/验证失败；当前配置保持不变"
+    return 1
+  }
+  version="$LATEST_RELEASE_VERSION"
+  case "$IMAGE" in
+    ghcr.io/tony855/s5m-agent-smartdns:*) variant="smartdns" ;;
+    ghcr.io/tony855/s5m-agent-no-smartdns:*) variant="no-smartdns" ;;
+    *) err "当前镜像不是受支持的官方 Agent 类型：$IMAGE"; return 1 ;;
+  esac
+  if [[ "$variant" == "smartdns" ]]; then
+    IMAGE="ghcr.io/tony855/s5m-agent-smartdns:$version"
+  else
+    IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
+  fi
+  save_config
+  log "两个 GHCR 官方镜像均已更新到 v$version；当前选择保持为 $variant：$IMAGE"
+  warn "仅拉取镜像不会重启容器；如需应用更新，请执行“1) 重新部署”"
+}
+
 do_pull_no_smartdns() {
-  log "拉取无 SmartDNS 镜像 ${NO_SMARTDNS_IMAGE}"
-  if ! docker pull "${NO_SMARTDNS_IMAGE}"; then
-    err "无 SmartDNS 镜像拉取失败，当前镜像选择保持不变"
+  local version
+  pull_latest_release_image_pair || {
+    err "GHCR 最新稳定正式版双镜像拉取/验证失败，当前配置保持不变"
     return 1
-  fi
-
-  if ! s5m_validate_image_identity "${NO_SMARTDNS_IMAGE}" no-smartdns; then
-    err "无 SmartDNS 镜像身份校验失败，当前镜像选择保持不变"
-    return 1
-  fi
-
-  IMAGE="${NO_SMARTDNS_IMAGE}"
+  }
+  version="$LATEST_RELEASE_VERSION"
+  IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
   ENABLE_PER_CLIENT_INGRESS="0"
   ENABLE_PER_CLIENT_INGRESS_IPV6="0"
-  log "已切换当前部署镜像为：${IMAGE}；无 SmartDNS 镜像自动关闭 per-client DNS ingress"
   save_config
-  warn "当前运行中的容器不会被更改；如需使用无 SmartDNS 镜像，请执行“1) 重新部署”"
-  warn "重新部署会保留 ${DATA_DIR} 中的数据"
+  log "已切换当前部署镜像为 GHCR 最新无 SmartDNS 稳定正式版：$IMAGE"
+  warn "当前运行中的容器不会被更改；如需生效，请执行“1) 重新部署”"
+  warn "重新部署会保留 $DATA_DIR 中的数据"
 }
 
 # A failed docker stop must never be treated as success. Verify the
@@ -761,6 +819,35 @@ do_recreate() {
     err "端口预检失败，已中止"
     return 1
   fi
+  # Resolve the moving "latest" alias to an immutable version before deployment.
+  # Resolve moving GHCR latest directly from the image's OCI metadata.
+  # Explicit version pins remain untouched.
+  if [[ "${IMAGE}" == ghcr.io/tony855/s5m-agent-smartdns:latest ||
+        "${IMAGE}" == ghcr.io/tony855/s5m-agent-no-smartdns:latest ]]; then
+    local latest_ref latest_version latest_variant
+    latest_ref="${IMAGE}"
+    case "${IMAGE}" in
+      ghcr.io/tony855/s5m-agent-smartdns:latest) latest_variant="smartdns" ;;
+      ghcr.io/tony855/s5m-agent-no-smartdns:latest) latest_variant="no-smartdns" ;;
+    esac
+    log "直接从 GHCR 拉取最新稳定镜像：${latest_ref}"
+    docker pull "${latest_ref}" || { err "GHCR latest 镜像拉取失败；现有容器和数据保持不变"; return 1; }
+    s5m_validate_image_identity "${latest_ref}" "${latest_variant}" || {
+      err "GHCR latest 镜像身份校验失败；现有容器和数据保持不变"
+      return 1
+    }
+    latest_version="$(s5m_image_version "${latest_ref}")" || {
+      err "GHCR latest 不是稳定正式版；现有容器和数据保持不变"
+      return 1
+    }
+    IMAGE="${latest_ref%:latest}:${latest_version}"
+    docker tag "${latest_ref}" "${IMAGE}" || {
+      err "无法固定 GHCR 镜像版本标签；现有容器和数据保持不变"
+      return 1
+    }
+    log "已从 GHCR OCI 标签固定正式版本 v${latest_version}"
+  fi
+
   log "拉取镜像 ${IMAGE}"
   if ! docker pull "${IMAGE}"; then
     err "拉取镜像失败，现有容器保持不变"
@@ -1196,7 +1283,7 @@ show_menu() {
   echo "────────────────────────────────────────────────────"
   echo "  ── 常用操作 ──"
   echo "  1)  重新部署（更新镜像 + 重建容器，保留数据）"
-  echo "  2)  拉取最新镜像（不重启容器）"
+  echo "  2)  拉取最新正式版双镜像（SmartDNS + 无 SmartDNS，不重启）"
   echo "  3)  启动容器"
   echo "  4)  重启容器"
   echo "  5)  停止容器"
@@ -1216,7 +1303,7 @@ show_menu() {
   echo "  17) 修改重启策略"
   echo "  18) 切换 TUN 映射（--device /dev/net/tun + NET_ADMIN/NET_RAW）"
   echo "  19) 切换 Per-client routed DNS ingress（默认关闭）"
-  echo "  20) 拉取并选择无 SmartDNS 镜像（ghcr.io/tony855/s5m-agent-no-smartdns:latest）"
+  echo "  20) 拉取最新正式版双镜像并切换为无 SmartDNS"
   echo "  21) 保存配置到文件（${CONFIG_FILE}）"
   echo "  ── 高风险操作 ──"
   echo "  22) 完整重建（删除容器、镜像和数据后重新部署；需要二次确认）"
