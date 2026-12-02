@@ -124,3 +124,26 @@ assert ".instance-panel .docker-controls" in css and '.instance-row .instance-ma
 assert css.count('@media (max-width: 760px) {') >= 1, "760px responsive breakpoint must remain defined"
 assert 'grid-template-areas: "identity" "statuses" "host";' in css, "instance identity, status, and host regions must stack on mobile"
 assert '.instance-row .instance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }' in css, "instance actions must remain a two-column mobile grid"
+
+
+# Responsive breakpoint contracts: keep tablet, compact-phone, and narrow-phone layouts distinct.
+assert '@media(max-width:1100px){.dashboard-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}' in css, "dashboard metrics must use two columns at tablet widths"
+assert '@media(max-width:380px){.dashboard-metric-grid{grid-template-columns:minmax(0,1fr)}}' in css, "dashboard metrics must collapse to one column on narrow phones"
+assert '@media(max-width:900px){.smartdns-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}' in css, "SmartDNS status cards must reduce columns on compact screens"
+assert '@media(max-width:560px){.smartdns-status-grid{grid-template-columns:1fr 1fr}' in css, "SmartDNS status cards must retain the intended two-column phone layout"
+assert '.proxy-editor-dialog .el-dialog__body,' in css and 'max-height:calc(100dvh - 190px)' in css, "proxy dialogs must fit within mobile viewport height"
+
+
+# UI-only template changes must preserve critical Vue bindings and business event handlers.
+for binding in (
+    'v-model="proxyForm.extra_json"',
+    '@click="saveProxy"',
+    '@click="importProxies"',
+    '@change="handleFileUpload"',
+    '@click="safeCopy(item.code)"',
+    '@click="loadSystemLogs"',
+    '@change="restoreBackup"',
+    '@input="syncConfigQuickSettingsFromYaml"',
+    'v-model="selectedConfigNode"',
+):
+    assert binding in html, f"Critical Vue binding must remain unchanged: {binding}"
