@@ -58,7 +58,7 @@ fi
 
 # The clean bootstrap is intentionally not a bound/ready DNS service.
 # The API must report the exact empty-config state accepted by healthcheck.
-docker exec "$container" sh -ec '
+docker exec "$container" sh -exc '
   set -eu
   response="$(wget -q -T 3 -O - http://127.0.0.1:80/api/config)"
   printf "%s\\n" "$response"
