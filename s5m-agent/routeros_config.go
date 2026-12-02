@@ -73,32 +73,23 @@ func normalizeRouterOSRuntimeYAML(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("配置包含歧义: %w", err)
 	}
 
-	root := doc.Content[0]
-	var tun *yaml.Node
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		key := root.Content[i]
-		if key.Kind != yaml.ScalarNode {
-			return nil, fmt.Errorf("配置包含非标量 mapping key")
-		}
-		if key.Value == "tun" {
-			tun = root.Content[i+1]
-			break
-		}
+	var config map[string]interface{}
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		return nil, fmt.Errorf("读取 RouterOS 运行配置失败: %w", err)
 	}
-	if tun == nil {
-		tun = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		root.Content = append(root.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tun"},
-			tun,
-		)
-	}
-	if tun.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("tun 配置必须是 mapping")
+	if config == nil {
+		return nil, fmt.Errorf("RouterOS 运行配置为空")
 	}
 
-	// Remove host-routing and DNS-interception controls in addition to forcing
-	// enable=false. This keeps the RouterOS policy safe across Mihomo upgrades.
-	blocked := map[string]bool{
+	rawTUN, tunExists := config["tun"]
+	tun, ok := rawTUN.(map[string]interface{})
+	if !ok {
+		if tunExists {
+			return nil, fmt.Errorf("tun 配置必须是 mapping")
+		}
+		tun = map[string]interface{}{}
+	}
+	blockedTUNKeys := map[string]bool{
 		"auto-route": true,
 		"auto-redirect": true,
 		"auto-detect-interface": true,
@@ -106,23 +97,32 @@ func normalizeRouterOSRuntimeYAML(data []byte) ([]byte, error) {
 		"route-exclude-address": true,
 		"route-exclude-address6": true,
 	}
-	filtered := make([]*yaml.Node, 0, len(tun.Content))
-	for i := 0; i+1 < len(tun.Content); i += 2 {
-		key := tun.Content[i]
-		if key.Kind != yaml.ScalarNode {
-			return nil, fmt.Errorf("tun 配置包含非标量 mapping key")
-		}
-		if key.Value == "enable" || blocked[key.Value] {
-			continue
-		}
-		filtered = append(filtered, key, tun.Content[i+1])
+	for key := range blockedTUNKeys {
+		delete(tun, key)
 	}
-	tun.Content = append(filtered,
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "enable"},
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"},
-	)
+	tun["enable"] = false
+	config["tun"] = tun
 
-	out, err := yaml.Marshal(&doc)
+	rawDNS, dnsExists := config["dns"]
+	dns, ok := rawDNS.(map[string]interface{})
+	if !ok {
+		if dnsExists {
+			return nil, fmt.Errorf("Mihomo dns 配置必须是 mapping")
+		}
+		dns = map[string]interface{}{}
+	}
+	// The Agent's Go resolver is pinned to this loopback listener. Keep it
+	// enabled and stable even when the controller sends a different DNS bind.
+	dns["enable"] = true
+	dns["listen"] = "127.0.0.1:5353"
+	config["dns"] = dns
+
+	if _, err := ensureV2NetDNSBootstrap(config); err != nil {
+		return nil, fmt.Errorf("强制启用 RouterOS v2net.cc DNS 引导失败: %w", err)
+	}
+	ensureV2NetDirectRule(config)
+
+	out, err := yaml.Marshal(config)
 	if err != nil {
 		return nil, fmt.Errorf("序列化 RouterOS 安全配置失败: %w", err)
 	}
