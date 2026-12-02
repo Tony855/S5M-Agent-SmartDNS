@@ -1,0 +1,99 @@
+name: RouterOS s6 dependency validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "s5m-agent/Dockerfile.routeros"
+      - "s5m-agent/routeros/**"
+      - ".github/workflows/routeros-s6-dependency-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "s5m-agent/Dockerfile.routeros"
+      - "s5m-agent/routeros/**"
+      - ".github/workflows/routeros-s6-dependency-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-s6-database:
+    name: Validate compiled s6 graph (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+          - platform: linux/arm64
+            arch: arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build RouterOS image
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -Eeuo pipefail
+          docker buildx build \
+            --platform "$PLATFORM" \
+            --file s5m-agent/Dockerfile.routeros \
+            --tag "s5m-agent-routeros-s6:$ARCH" \
+            --load .
+      - name: Verify compiled dependency graph and live services
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          container="routeros-s6-validation-$ARCH"
+          cleanup() { docker rm -f "$container" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+
+          docker run -d --platform "$PLATFORM" --name "$container" --restart no \
+            --tmpfs /data:rw,exec,nosuid,size=512m \
+            "s5m-agent-routeros-s6:$ARCH" >/dev/null
+
+          healthy=0
+          for attempt in $(seq 1 60); do
+            state="$(docker inspect --format '{{.State.Status}}' "$container")"
+            health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$container")"
+            if [[ "$state" != "running" ]]; then
+              docker logs "$container" >&2
+              exit 1
+            fi
+            if [[ "$health" == "healthy" ]]; then healthy=1; break; fi
+            sleep 2
+          done
+          if [[ "$healthy" != "1" ]]; then
+            docker inspect --format '{{json .State.Health}}' "$container" >&2
+            docker logs "$container" >&2
+            exit 1
+          fi
+
+          # Inspect the exact database compiled by s6-overlay at container startup.
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db check
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db type agent | grep -Fx longrun
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db type mihomo | grep -Fx longrun
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx agent
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx mihomo
+
+          # Agent must depend on Mihomo; Mihomo must depend on the s6 base stage.
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies agent | grep -Fx mihomo
+          docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies mihomo | grep -Fx base
+
+          # Verify both supervised processes are actually alive after ordered startup.
+          docker exec "$container" pidof mihomo >/dev/null
+          docker exec "$container" pidof s5m-agent >/dev/null
+          docker exec "$container" test -s /data/config.yaml
+          docker exec "$container" /healthcheck.sh
