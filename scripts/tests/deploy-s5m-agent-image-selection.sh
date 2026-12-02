@@ -18,10 +18,10 @@ case "${1:-} ${2:-}" in
     exit 0
     ;;
   "image inspect")
-    [[ "\${MOCK_INSPECT_FAIL:-0}" != 1 ]] || exit 1
-    if [[ "\${3:-}" == "--format" && "\${4:-}" == *"org.opencontainers.image.version"* ]]; then
+    [[ "${MOCK_INSPECT_FAIL:-0}" != 1 ]] || exit 1
+    if [[ "${3:-}" == "--format" && "${4:-}" == *"org.opencontainers.image.version"* ]]; then
       printf '%s\n' '1.4.7'
-    elif [[ "\${3:-}" == "--format" ]]; then
+    elif [[ "${3:-}" == "--format" ]]; then
       printf '%s|%s\n' 'https://github.com/Tony855/S5M-Agent-SmartDNS' '0123456789abcdef0123456789abcdef01234567'
     fi
     exit 0
