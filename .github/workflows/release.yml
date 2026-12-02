@@ -319,7 +319,7 @@ jobs:
           docker exec "$name" sh -ec 'test ! -e /usr/sbin/smartdns; ! pidof smartdns; grep -q "127.0.0.1:5353" /app/default-config.yaml'
 
   publish:
-    name: Publish versioned multi-arch image (manual opt-in)
+    name: Publish versioned multi-arch SmartDNS image
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [prepare, test-amd64, test-arm64]
     runs-on: ubuntu-latest
@@ -357,7 +357,7 @@ jobs:
 
 
   publish-no-smartdns:
-    name: Publish versioned no-SmartDNS multi-arch image (manual opt-in)
+    name: Publish versioned no-SmartDNS multi-arch image
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [prepare, test-no-smartdns]
     runs-on: ubuntu-latest
