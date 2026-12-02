@@ -1432,7 +1432,7 @@ createApp({
             smartdnsCapabilityReported: typeof status.smartdns_available === 'boolean',
             smartdnsControlSupportedReported: typeof status.smartdns_control_supported === 'boolean',
             smartdnsControlSupported: status.smartdns_control_supported === true,
-            smartdnsRunningReported: typeof status.smartdns_running === 'boolean',
+            smartdnsRunningReported: online && typeof status.smartdns_running === 'boolean',
             smartdnsBinaryAvailable: status.smartdns_available === true,
             smartdnsAvailable: status.smartdns_available === true && status.smartdns_control_supported === true,
             smartdnsEnabledReported: typeof item.smartdns_enabled === 'boolean' || typeof status.smartdns_enabled === 'boolean',
