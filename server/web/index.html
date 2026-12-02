@@ -383,28 +383,22 @@
                 <el-button size="small" type="primary" :loading="savingMachineProxyMode[item.code]" @click="saveMachineProxyMode(item.code)">保存模式</el-button>
                 <span class="section-hint">仅影响此机器；代理节点的增删、禁用或重新绑定不会改变此设置</span>
               </div>
-              <div class="machine-smartdns" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border-top:1px solid var(--border,#e5e7eb);">
-                <strong>SmartDNS 服务管理</strong>
+              <div class="machine-smartdns">
+                <div class="machine-smartdns-title">
+                  <strong>SmartDNS</strong>
+                  <span class="section-hint">{{ !item.online ? 'Agent 离线' : (!item.runtimeReported ? '等待状态上报' : (!item.smartdnsImageIncludedReported ? '镜像能力未上报' : (!item.smartdnsImageIncluded ? '此镜像不包含 SmartDNS' : (!item.smartdnsCapabilityReported ? '能力未上报' : (!item.smartdnsBinaryAvailable ? '程序不可用' : (item.smartdnsEnabled ? (item.smartdnsRunning ? (item.smartdnsDNSHealthy ? '运行正常 · DNS 健康' : '进程运行中 · DNS 待检查') : '已启用 · 服务未运行') : '已禁用'))))) }}</span>
+                </div>
                 <template v-if="item.smartdnsAvailable">
-                  <el-switch
-                    :model-value="item.smartdnsEnabled"
-                    active-text="启用"
-                    inactive-text="禁用"
-                    :disabled="!item.online || !!(item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled') || savingMachineSmartDNS[item.code] === true"
-                    @change="enabled => setMachineSmartDNS(item.code, enabled)"
-                  ></el-switch>
-                  <span class="instance-summary-mihomo" :class="item.smartdnsRunning && item.smartdnsDNSHealthy ? 'is-running' : (item.smartdnsEnabled ? 'is-unknown' : 'is-stopped')">
-                    {{ !item.online ? 'Agent 离线' : (item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled' ? '启停命令执行中' : (!item.smartdnsEnabled ? (item.smartdnsRunning ? '已禁用 · 检测到残留进程' : '已禁用 · 进程已停止') : (item.smartdnsRunning ? (item.smartdnsDNSHealthy ? '运行中 · DNS 健康' : (item.smartdnsDomesticReported && !item.smartdnsDomesticListener ? '进程运行中 · 缺少国内 DNS 监听' : '进程运行中 · DNS 异常')) : '已启用 · 等待健康上报'))) }}
-                  </span>
-                  <span v-if="item.smartdnsLastError" class="instance-summary-error">{{ item.smartdnsLastError }}</span>
-                  <span v-if="item.commandResult && item.commandResult.type === 'set_smartdns_enabled'" class="section-hint">
-                    最近操作：{{ item.commandResult.status === 'success' ? '成功' : '失败' }} · {{ item.commandResult.message || '' }}
-                  </span>
+                  <el-switch :model-value="item.smartdnsEnabled" active-text="启用" inactive-text="禁用"
+                    :disabled="!item.online || !item.smartdnsEnabledReported || !!(item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled') || savingMachineSmartDNS[item.code] === true"
+                    @change="enabled => setMachineSmartDNS(item.code, enabled)"></el-switch>
+                  <span v-if="item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled'" class="section-hint">启停命令执行中</span>
                 </template>
-                <span v-else class="section-hint">
-                  {{ item.smartdnsBinaryAvailable ? 'SmartDNS 已安装，但 Agent 版本过旧，不支持远程启停，请先升级 Agent' : (item.online && item.runtimeReported ? '此节点未安装 SmartDNS（普通 Agent 镜像），不支持启停' : '尚未收到 SmartDNS 能力上报，暂不可操作') }}
-                </span>
-                <span class="section-hint">仅影响当前节点；禁用前先切换并验证 Mihomo 备用 DNS，再停止 SmartDNS。Agent 重启后仍保持此状态。</span>
+                <span v-else-if="item.smartdnsImageIncludedReported && !item.smartdnsImageIncluded" class="section-hint">无需配置 · 当前为无 SmartDNS 镜像</span>
+                <span v-else-if="item.smartdnsBinaryAvailable && !item.smartdnsAvailable" class="section-hint">程序存在，但当前 Agent 不支持远程管理，请升级 Agent</span>
+                <span v-else class="section-hint">当前不可操作</span>
+                <span v-if="item.smartdnsLastError" class="instance-summary-error">{{ item.smartdnsLastError }}</span>
+                <span v-if="item.commandResult && item.commandResult.type === 'set_smartdns_enabled'" class="section-hint">最近操作：{{ item.commandResult.status === 'success' ? '成功' : '失败' }} · {{ item.commandResult.message || '' }}</span>
               </div>
             </div>
           </div>
@@ -447,71 +441,102 @@
           </div>
           <p style="color:var(--sub);font-size:12px;margin-top:10px;">每个机器码独立保存。保存后只有对应节点会获取这份 YAML；未保存配置的节点不会回退到全局 YAML。</p>
         </div>
-        <div class="card-panel">
-          <div class="card-title">Agent SmartDNS 配置与运行状态</div>
-          <p class="import-note">SmartDNS 配置通过主控 WebSocket 下发到所选 Agent。选择节点后加载主控保存的节点配置；提交后排队执行，最终结果以 Agent 命令回执及状态上报为准。</p>
-          <div class="smartdns-egress-settings" style="padding:14px;margin:12px 0;border:1px solid var(--border,#e5e7eb);border-radius:10px;">
-            <div style="font-weight:600;margin-bottom:6px;">SmartDNS 上游代理出口</div>
-            <p class="import-note">仅控制上方当前选中的 Agent 节点的 SmartDNS 加密上游出口。自动优选每 30 秒检测可用代理，并在延迟差超过 50 毫秒时切换到更快的健康节点以避免频繁抖动；手动选择会跟随该节点 Mihomo 的 PROXY 分组当前选中出口；顺序故障切换则按代理列表顺序选择可用节点。所有模式都不允许回落到 DIRECT。</p>
-            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">
-              <el-select v-model="smartdnsRoutingStrategy" :disabled="!selectedConfigNode || savingSmartDNSRouting" style="min-width:280px;max-width:100%;" aria-label="SmartDNS 上游代理出口策略">
-                <el-option label="默认：顺序故障切换（按节点名称排序）" value="fallback"></el-option>
-                <el-option label="自动优选（动态选择最低延迟节点）" value="url-test"></el-option>
-                <el-option label="跟随已选代理（使用 PROXY 手动选择）" value="select"></el-option>
-                <el-option label="保持旧节点行为（不接管 SmartDNS 出口）" value="legacy"></el-option>
-              </el-select>
-              <el-button type="primary" :loading="savingSmartDNSRouting" @click="saveSmartDNSRoutingStrategy" :disabled="!selectedConfigNode">保存当前节点出口策略</el-button>
+        <div class="card-panel smartdns-console">
+          <div class="smartdns-console-header">
+            <div>
+              <div class="card-title">SmartDNS 管理</div>
+              <p class="import-note">配置与状态均属于当前选中的节点；切换节点后自动加载对应设置。</p>
             </div>
-            <p class="section-hint">策略按机器码独立保存；切换上方节点会自动加载对应策略。未选择节点时不可编辑。旧行为模式不接管 SmartDNS 出口；所有代理模式均禁止回落到 DIRECT。</p>
+            <el-tag :type="smartdnsRuntimeView.type" effect="light">{{ smartdnsRuntimeView.label }}</el-tag>
           </div>
-          <div class="smartdns-runtime-summary" style="padding:14px;margin:12px 0;border:1px solid var(--border,#e5e7eb);border-radius:10px;">
-            <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px;">
-              <strong>所选节点实时状态</strong>
-              <el-tag :type="smartdnsRuntimeView.type" effect="light">{{ smartdnsRuntimeView.label }}</el-tag>
+
+          <div class="smartdns-status-head">
+            <div>
+              <span class="setting-label">当前节点</span>
+              <strong>{{ selectedSmartDNSNode ? machineCodeOptionLabel(selectedSmartDNSNode.code) : '尚未选择' }}</strong>
             </div>
-            <p class="section-hint" style="margin:0 0 12px;">{{ smartdnsRuntimeView.detail }}</p>
-            <div class="settings-grid">
-              <div class="setting-item">
-                <span class="setting-label">SmartDNS 程序</span>
-                <strong>{{ smartdnsRuntimeView.version || (selectedSmartDNSNode && selectedSmartDNSNode.online && selectedSmartDNSNode.runtimeReported && selectedSmartDNSNode.smartdnsCapabilityReported ? (selectedSmartDNSNode.smartdnsBinaryAvailable ? '已安装 · 版本未上报' : '未安装') : '状态未知') }}</strong>
-              </div>
-              <div class="setting-item">
-                <span class="setting-label">Agent 镜像类型</span>
-                <strong>{{ smartdnsRuntimeView.imageLabel }}</strong>
-              </div>
-              <div class="setting-item">
-                <span class="setting-label">节点启用配置</span>
-                <strong>{{ smartdnsRuntimeView.enabledLabel }}</strong>
-              </div>
-              <div class="setting-item">
-                <span class="setting-label">服务进程</span>
-                <strong>{{ selectedSmartDNSNode && selectedSmartDNSNode.online && selectedSmartDNSNode.runtimeReported && selectedSmartDNSNode.smartdnsCapabilityReported ? (selectedSmartDNSNode.smartdnsRunning ? '运行中' : '未运行') : '状态未知' }}</strong>
-              </div>
-              <div class="setting-item">
-                <span class="setting-label">国内 DNS 监听</span>
-                <strong>{{ !selectedSmartDNSNode || !selectedSmartDNSNode.online || !selectedSmartDNSNode.runtimeReported || !selectedSmartDNSNode.smartdnsCapabilityReported || !selectedSmartDNSNode.smartdnsDomesticReported ? '未确认' : (selectedSmartDNSNode.smartdnsDomesticListener ? '正常' : '缺失') }}</strong>
-              </div>
-              <div class="setting-item">
-                <span class="setting-label">DNS 健康检查</span>
-                <strong>{{ !selectedSmartDNSNode || !selectedSmartDNSNode.online || !selectedSmartDNSNode.runtimeReported || !selectedSmartDNSNode.smartdnsCapabilityReported || !selectedSmartDNSNode.smartdnsDNSHealthReported ? '未上报' : (selectedSmartDNSNode.smartdnsDNSHealthy ? '通过' : '未通过') }}</strong>
-              </div>
-              <div class="setting-item">
-                <span class="setting-label">配置 SHA-256</span>
-                <strong style="overflow-wrap:anywhere;">{{ smartdnsRuntimeView.configHash || '未上报' }}</strong>
+            <p class="smartdns-status-description">{{ smartdnsRuntimeView.detail }}</p>
+          </div>
+
+          <div class="smartdns-status-grid">
+            <div class="smartdns-status-item">
+              <span>镜像能力</span>
+              <strong>{{ smartdnsRuntimeView.imageLabel }}</strong>
+            </div>
+            <div class="smartdns-status-item">
+              <span>程序状态</span>
+              <strong>{{ smartdnsRuntimeView.programLabel }}</strong>
+            </div>
+            <div class="smartdns-status-item">
+              <span>远程管理</span>
+              <strong>{{ smartdnsRuntimeView.controlLabel }}</strong>
+            </div>
+            <div class="smartdns-status-item">
+              <span>节点开关</span>
+              <strong>{{ smartdnsRuntimeView.enabledLabel }}</strong>
+            </div>
+            <div class="smartdns-status-item">
+              <span>服务进程</span>
+              <strong>{{ smartdnsRuntimeView.processLabel }}</strong>
+            </div>
+            <div class="smartdns-status-item">
+              <span>国内 DNS 监听</span>
+              <strong>{{ smartdnsRuntimeView.listenerLabel }}</strong>
+            </div>
+            <div class="smartdns-status-item">
+              <span>DNS 健康</span>
+              <strong>{{ smartdnsRuntimeView.healthLabel }}</strong>
+            </div>
+            <div class="smartdns-status-item">
+              <span>程序版本</span>
+              <strong>{{ smartdnsRuntimeView.version || '未提供版本号' }}</strong>
+            </div>
+          </div>
+
+          <el-alert v-if="smartdnsRuntimeView.lastError" type="error" :closable="false" show-icon title="最近一次 SmartDNS 错误" class="smartdns-error">
+            {{ smartdnsRuntimeView.lastError }}
+          </el-alert>
+
+          <div class="smartdns-actions">
+            <el-button @click="loadSmartDNSConfig" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable" :loading="loadingSmartDNS">读取节点配置</el-button>
+            <el-button type="primary" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || !smartdnsYaml.trim()" :loading="applyingSmartDNS" @click="applySmartDNSConfig">校验并应用配置</el-button>
+            <span v-if="selectedSmartDNSNode && selectedSmartDNSNode.pendingCommand" class="section-hint">命令执行中：{{ selectedSmartDNSNode.pendingCommand.type }}</span>
+            <span v-if="smartdnsResult" class="section-hint">{{ smartdnsResult }}</span>
+          </div>
+
+          <details class="smartdns-section" open>
+            <summary>
+              <span>上游代理出口</span>
+              <small>按节点独立设置 · 不允许回落 DIRECT</small>
+            </summary>
+            <div class="smartdns-section-body">
+              <p class="import-note">控制当前节点 SmartDNS 加密上游的代理出口。自动优选会定期检测延迟；跟随已选代理使用该节点 Mihomo 的 PROXY 分组；顺序故障切换按可用代理顺序选择。</p>
+              <div class="smartdns-inline-controls">
+                <el-select v-model="smartdnsRoutingStrategy" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="SmartDNS 上游代理出口策略">
+                  <el-option label="顺序故障切换" value="fallback"></el-option>
+                  <el-option label="自动优选（最低延迟）" value="url-test"></el-option>
+                  <el-option label="跟随 Mihomo PROXY 已选出口" value="select"></el-option>
+                  <el-option label="旧行为（不接管出口）" value="legacy"></el-option>
+                </el-select>
+                <el-button type="primary" :loading="savingSmartDNSRouting" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable" @click="saveSmartDNSRoutingStrategy">保存此节点策略</el-button>
               </div>
             </div>
-            <el-alert v-if="smartdnsRuntimeView.lastError" type="error" :closable="false" show-icon title="Agent SmartDNS 最近错误" style="margin-top:12px;">
-              {{ smartdnsRuntimeView.lastError }}
-            </el-alert>
-          </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
-            <el-button @click="loadSmartDNSConfig" :disabled="!selectedConfigNode" :loading="loadingSmartDNS">重新读取 SmartDNS 配置</el-button>
-          </div>
-          <el-input v-model="smartdnsYaml" type="textarea" :rows="14" placeholder="选择节点后加载 SmartDNS 配置；仅允许受控的 SmartDNS 配置命令。"></el-input>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
-            <el-button type="primary" :loading="applyingSmartDNS" :disabled="!selectedConfigNode || !smartdnsYaml.trim()" @click="applySmartDNSConfig">校验并保存/应用配置</el-button>
-          </div>
-          <p class="import-note" style="margin-top:10px;">每个机器码独立保存。应用只调用 Agent SmartDNS 配置命令，不会重启 Mihomo。配置哈希：{{ smartdnsStatus.configHash || '未知' }}；最近错误：{{ smartdnsStatus.lastError || '无' }}；操作结果：{{ smartdnsResult || '尚未提交' }}</p>
+          </details>
+
+          <details class="smartdns-section">
+            <summary>
+              <span>SmartDNS 配置文件</span>
+              <small>高级设置 · YAML</small>
+            </summary>
+            <div class="smartdns-section-body">
+              <div class="smartdns-config-meta">
+                <span>配置 SHA-256</span>
+                <code>{{ smartdnsRuntimeView.configHash || '尚未上报' }}</code>
+              </div>
+              <el-input v-model="smartdnsYaml" type="textarea" :rows="12" placeholder="选择支持 SmartDNS 远程管理的节点后读取配置。"></el-input>
+              <p class="section-hint">配置按机器码独立保存。应用操作只调用 Agent SmartDNS 配置命令，不会重启 Mihomo。无 SmartDNS 镜像或不支持远程管理的节点不能编辑。</p>
+            </div>
+          </details>
         </div>
         <div class="card-panel">
           <div class="card-title">客户端订阅链接</div>
