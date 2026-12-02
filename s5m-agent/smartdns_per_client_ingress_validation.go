@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/netip"
@@ -466,9 +467,30 @@ func validateSmartDNSIngressBeforeServiceStartWithState(data []byte, attestation
 // validateSmartDNSIngressBeforeServiceStart is called by the supervised
 // SmartDNS run script on start and periodically while the daemon is running.
 // Shared-mode configs remain independent of the per-client host attestation.
+func validateSmartDNSAgentBindingConfig(data []byte) error {
+	if len(data) == 0 || len(data) > 64<<10 {
+		return fmt.Errorf("Agent binding configuration is missing or exceeds 64 KiB")
+	}
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return fmt.Errorf("Agent binding configuration is invalid: %w", err)
+	}
+	if strings.TrimSpace(cfg.CentralURL) == "" || strings.TrimSpace(cfg.Token) == "" {
+		return fmt.Errorf("Agent is not bound to Master; SmartDNS must remain stopped")
+	}
+	return nil
+}
+
 func validateSmartDNSIngressBeforeServiceStart() error {
 	if !smartDNSFeatureSupported() {
 		return fmt.Errorf("SmartDNS runtime is not included in this Agent image")
+	}
+	bindingData, err := readSmartDNSFileNoFollow(filepath.Join(mihomoHome(), "agent.json"), 64<<10)
+	if err != nil {
+		return fmt.Errorf("read Agent binding before SmartDNS service start: %w", err)
+	}
+	if err := validateSmartDNSAgentBindingConfig(bindingData); err != nil {
+		return err
 	}
 	data, err := readSmartDNSConfig()
 	if err != nil {

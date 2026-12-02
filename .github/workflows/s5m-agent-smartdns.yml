@@ -463,6 +463,9 @@ jobs:
         timeout-minutes: 3
         run: python3 scripts/tests/mihomo-fallback-runtime.py s5m-agent-smartdns:test
 
+      - name: Verify clean empty-volume unbound bootstrap
+        run: bash scripts/tests/smartdns-empty-volume-bootstrap.sh s5m-agent-smartdns:test
+
       - name: Test Agent, Mihomo and SmartDNS startup plus UDP/TCP DNS
         shell: bash
         run: |
@@ -481,6 +484,11 @@ jobs:
           # CI-only fixture routes SmartDNS directly while keeping all other
           # traffic fail-closed. Production configs still require a selected proxy.
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" "$data_dir/config.yaml"
+
+          # This runtime smoke test models an Agent that has completed Master binding.
+          # The separate empty-volume acceptance test above intentionally does not seed this file.
+          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
+          chmod 0600 "$data_dir/agent.json"
 
           # The combined image defaults to TUN enabled; provide the same
           # device and capability that the production Compose deployment grants.
@@ -751,6 +759,9 @@ jobs:
           build-args: |
             SMARTDNS_COMMIT=${{ env.SMARTDNS_COMMIT }}
 
+      - name: Verify clean empty-volume unbound bootstrap (linux/arm64)
+        run: bash scripts/tests/smartdns-empty-volume-bootstrap.sh s5m-agent-smartdns:arm64-test
+
       - name: Test Mihomo fallback runtime failover (linux/arm64)
         timeout-minutes: 3
         run: python3 scripts/tests/mihomo-fallback-runtime.py s5m-agent-smartdns:arm64-test
@@ -773,6 +784,11 @@ jobs:
 
           # Use the same isolated, test-only SmartDNS egress fixture as AMD64.
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" "$data_dir/config.yaml"
+
+          # This runtime smoke test models an Agent that has completed Master binding.
+          # The separate empty-volume acceptance test above intentionally does not seed this file.
+          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
+          chmod 0600 "$data_dir/agent.json"
 
           # Match production TUN permissions for the default TUN-enabled image.
           sudo modprobe tun || true
