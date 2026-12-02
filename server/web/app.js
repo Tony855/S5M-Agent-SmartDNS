@@ -94,7 +94,7 @@ createApp({
     const filteredAgentEntries = computed(() => {
       const query = String(agentSearch.value || '').trim().toLowerCase();
       return agentEntries.value.filter(item => {
-        const matchesQuery = !query || [item.code, item.hostname, item.os, item.arch].some(value => String(value || '').toLowerCase().includes(query));
+        const matchesQuery = !query || [item.code, item.hostname, item.os, item.arch, item.runtimePlatform].some(value => String(value || '').toLowerCase().includes(query));
         const matchesStatus = agentStatusFilter.value === 'all'
           || (agentStatusFilter.value === 'online' && item.online)
           || (agentStatusFilter.value === 'offline' && !item.online);
@@ -524,6 +524,10 @@ createApp({
                 hostname: String(status.hostname || previous.hostname || ''),
                 os: String(status.os || previous.os || ''),
                 arch: String(status.arch || previous.arch || ''),
+                runtimePlatformReported: typeof status.runtime_platform === 'string' && status.runtime_platform.trim() !== '',
+                runtimePlatform: String(status.runtime_platform || previous.runtimePlatform || ''),
+                tunSupportedReported: typeof status.tun_supported === 'boolean',
+                tunSupported: typeof status.tun_supported === 'boolean' ? status.tun_supported : previous.tunSupported,
                 mihomoRunning: status.mihomo_process_running === true || (status.mihomo_process_running === undefined && status.mihomo_healthy === true),
                 mihomoApiHealthy: status.mihomo_api_healthy === true || status.mihomo_healthy === true,
                 mihomoVersion: normalizeMihomoVersion(status.mihomo_version || previous.mihomoVersion),
@@ -1424,6 +1428,10 @@ createApp({
             hostname,
             os,
             arch,
+            runtimePlatformReported: typeof status.runtime_platform === 'string' && status.runtime_platform.trim() !== '',
+            runtimePlatform: String(status.runtime_platform || ''),
+            tunSupportedReported: typeof status.tun_supported === 'boolean',
+            tunSupported: typeof status.tun_supported === 'boolean' ? status.tun_supported : null,
             mihomoRunning: online && (status.mihomo_process_running === true || (status.mihomo_process_running === undefined && status.mihomo_healthy === true)),
             mihomoApiHealthy: online && (status.mihomo_api_healthy === true || status.mihomo_healthy === true),
             mihomoVersion,
