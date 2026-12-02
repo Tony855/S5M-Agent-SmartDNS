@@ -200,10 +200,11 @@ jobs:
           '
           # Exercise the RouterOS image entrypoint and its dedicated healthcheck without privileged TUN.
           runtime_name="s5m-routeros-runtime-${ARCH}"
-          runtime_data="$(mktemp -d)"
-          cleanup() { docker rm -f "$runtime_name" >/dev/null 2>&1 || true; rm -rf "$runtime_data"; }
+          cleanup() { docker rm -f "$runtime_name" >/dev/null 2>&1 || true; }
           trap cleanup EXIT
-          docker run -d --name "$runtime_name" --restart no -p 127.0.0.1::80 -v "$runtime_data:/data" "s5m-agent-routeros:${ARCH}" >/dev/null
+          # Use an ephemeral tmpfs volume: the container intentionally chmods /data to 0700,
+          # which must not mutate runner-owned host directory permissions.
+          docker run -d --name "$runtime_name" --restart no -p 127.0.0.1::80 --tmpfs /data:rw,nosuid,size=64m "s5m-agent-routeros:${ARCH}" >/dev/null
           for attempt in $(seq 1 45); do
             state="$(docker inspect --format '{{.State.Status}}' "$runtime_name")"
             health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$runtime_name")"
