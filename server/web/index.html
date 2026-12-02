@@ -426,7 +426,7 @@
           </div>
           <p class="import-note">当前配置只属于上方选中的机器码。代理管理自动维护此节点 YAML 的 proxies / proxy-groups / rules；基础设置只修改本节点 TUN 与 DNS，不会改动其他节点。</p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0;">
-            <el-button @click="loadNodeConfig" :disabled="!selectedConfigNode" :loading="savingConfig">重新读取本节点配置</el-button>
+            <el-button @click="loadNodeConfig" :disabled="!selectedConfigNode">重新读取本节点配置</el-button>
             <el-button @click="loadAgentsData" :loading="agentLoading || agentRefreshing">刷新节点状态</el-button>
             <span class="section-hint" v-if="selectedConfigNode">机器码：{{ selectedConfigNode }}</span>
             <span class="section-hint" v-else>请先在上方选择节点</span>
