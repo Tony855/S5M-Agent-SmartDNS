@@ -422,10 +422,9 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 				} else if !transactionWaitSmartDNSHealthy(5 * time.Second) {
 					rollbackErrors = append(rollbackErrors, fmt.Errorf("回滚后的共享 SmartDNS 未通过 UDP/TCP DNS 健康检查"))
 				}
-			} else if !skipSmartDNSHealth {
-				// Preserve the existing shared-mode rollback behavior. A
-				// fallback-only transaction (updateSmartDNS=false) does not
-				// restart or probe the resolver it intentionally leaves running.
+			} else if !skipSmartDNSHealth && updateSmartDNS {
+				// Only restart SmartDNS when this transaction changed its config.
+				// A fallback-only transaction must leave the old resolver untouched.
 				if err := transactionRestartSmartDNS(); err != nil {
 					rollbackErrors = append(rollbackErrors, fmt.Errorf("重启回滚后的 SmartDNS 失败: %w", err))
 				} else if !transactionWaitSmartDNSHealthy(5 * time.Second) {
@@ -463,7 +462,7 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 			return rollback(fmt.Errorf("应用 SmartDNS 配置失败: %w", err))
 		}
 	}
-	if !skipSmartDNSHealth && smartDNSFeatureSupported() && (hadSmartDNS || updateSmartDNS) && smartDNSRuntimeEnabled() {
+	if !skipSmartDNSHealth && updateSmartDNS && smartDNSFeatureSupported() && smartDNSRuntimeEnabled() {
 		if !transactionWaitSmartDNSHealthy(5 * time.Second) {
 			return rollback(fmt.Errorf("SmartDNS 联合事务 UDP/TCP DNS 健康检查失败"))
 		}
