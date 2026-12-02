@@ -104,6 +104,8 @@ IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
 CONF
 : > "$TMP/docker.log"
 run_menu "$TMP/success.conf"
+echo '--- success output ---' >&2; cat "$TMP/output.log" >&2
+echo '--- docker calls ---' >&2; cat "$TMP/docker.log" >&2
 grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/success.conf"
 grep -Fq 'pull ghcr.io/tony855/s5m-agent-smartdns:1.4.7' "$TMP/docker.log"
 grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/docker.log"
