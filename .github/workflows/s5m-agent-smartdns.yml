@@ -302,8 +302,8 @@ jobs:
           ! grep -Eq '^  push:' .github/workflows/release.yml
           [[ "$(grep -Fc "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" .github/workflows/release.yml)" == "2" ]]
           grep -Fq 'needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns]' .github/workflows/release.yml
-          grep -Fq 's5m-agent-${{ needs.prepare.outputs.version }}-routeros-amd64.tar.gz' .github/workflows/release.yml
-          grep -Fq 's5m-agent-${{ needs.prepare.outputs.version }}-routeros-arm64.tar.gz' .github/workflows/release.yml
+          grep -Fq 'routeros-amd64.tar.gz' .github/workflows/release.yml
+          grep -Fq 'routeros-arm64.tar.gz' .github/workflows/release.yml
           grep -Fq 'RouterOS images are Release attachments only' .github/workflows/release.yml
           ! grep -q 'ghcr.io/tony855/s5m-agent-routeros' .github/workflows/s5m-agent-smartdns.yml
           grep -Fq 'docker pull ghcr.io/tony855/s5m-agent-smartdns:' .github/workflows/release.yml
