@@ -1353,3 +1353,21 @@ html, body, #app {
 /* Give the desktop proxy table a named, keyboard-scrollable region. */
 .proxy-table-region{max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain}
 .proxy-table-region:focus-visible{outline:3px solid rgba(53,109,243,.6);outline-offset:2px}
+
+/* SmartDNS instance control: compact, consistent switch with explicit state. */
+.machine-smartdns-control{display:inline-flex;align-items:center;gap:9px;min-height:34px;padding:4px 9px;border:1px solid var(--border,#e5eaf1);border-radius:999px;background:var(--surface,#fff)}
+.machine-smartdns-switch{--el-switch-on-color:#16a36a;--el-switch-off-color:#94a3b8;--el-switch-border-color:transparent;flex:0 0 auto}
+.machine-smartdns-switch .el-switch__core{min-width:46px;height:25px;border-radius:999px}
+.machine-smartdns-switch .el-switch__action{width:19px;height:19px}
+.machine-smartdns-switch.is-checked .el-switch__action{left:calc(100% - 22px)}
+.machine-smartdns-switch.is-disabled{opacity:.48}
+.machine-smartdns-state{min-width:42px;font-size:12px;font-weight:700;letter-spacing:.1px;white-space:nowrap}
+.machine-smartdns-state.is-enabled{color:#138653}
+.machine-smartdns-state.is-disabled{color:#64748b}
+.machine-smartdns-control:has(.machine-smartdns-switch.is-disabled){background:var(--surface-muted,#f7f8fa)}
+@media(max-width:600px){
+  .machine-smartdns-control{min-height:38px;padding:5px 10px}
+  .machine-smartdns-switch .el-switch__core{min-width:50px;height:27px}
+  .machine-smartdns-switch .el-switch__action{width:21px;height:21px}
+  .machine-smartdns-switch.is-checked .el-switch__action{left:calc(100% - 24px)}
+}

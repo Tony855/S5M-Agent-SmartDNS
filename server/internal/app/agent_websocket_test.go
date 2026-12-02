@@ -2494,3 +2494,57 @@ func TestAgentWebSocketProjectsRouterOSCapabilitiesWithoutMutatingSavedYAML(t *t
 		t.Fatalf("RouterOS capability projection is not stable across sync: %#v", unchanged)
 	}
 }
+
+func TestSmartDNSEnableCommandsAreIsolatedPerAgentInstance(t *testing.T) {
+	app, firstCode, _ := websocketTestApp(t)
+	const secondCode = "ws_node_02"
+	if err := app.store.UpdateSettings(map[string]string{
+		"agent_machine_" + secondCode: "ws-dedicated-secret-02",
+		"smartdns_config_" + firstCode: "first-node-config",
+		"smartdns_config_" + secondCode: "second-node-config",
+	}); err != nil {
+		t.Fatalf("seed second Agent instance: %v", err)
+	}
+
+	firstCommand, err := json.Marshal(map[string]any{
+		"id": "smartdns-first-node", "type": "set_smartdns_enabled",
+		"enabled": false, "config": "first-node-config",
+	})
+	if err != nil { t.Fatal(err) }
+	secondCommand, err := json.Marshal(map[string]any{
+		"id": "smartdns-second-node", "type": "set_smartdns_enabled",
+		"enabled": true, "config": "second-node-config",
+	})
+	if err != nil { t.Fatal(err) }
+
+	if err := app.store.QueueAuthorizedAgentCommand(firstCode, string(firstCommand)); err != nil {
+		t.Fatalf("queue first Agent SmartDNS command: %v", err)
+	}
+	if err := app.store.QueueAuthorizedAgentCommand(secondCode, string(secondCommand)); err != nil {
+		t.Fatalf("queue second Agent SmartDNS command: %v", err)
+	}
+
+	settings, err := app.store.GetSettings()
+	if err != nil { t.Fatal(err) }
+	if settings["agent_command_"+firstCode] == "" || settings["agent_command_"+secondCode] == "" {
+		t.Fatalf("each Agent must have its own pending command: %#v", settings)
+	}
+
+	if _, matched, err := app.store.AckAgentCommandWithConfig(firstCode, "smartdns-first-node", "success", "disabled", "", time.Now().Unix()); err != nil || !matched {
+		t.Fatalf("ack first Agent command: matched=%v err=%v", matched, err)
+	}
+	settings, err = app.store.GetSettings()
+	if err != nil { t.Fatal(err) }
+	if settings["smartdns_enabled_"+firstCode] != "false" {
+		t.Fatalf("first Agent desired state not updated independently: %q", settings["smartdns_enabled_"+firstCode])
+	}
+	if settings["smartdns_enabled_"+secondCode] != "" {
+		t.Fatalf("first Agent ACK leaked into second Agent state: %q", settings["smartdns_enabled_"+secondCode])
+	}
+	if settings["agent_command_"+secondCode] == "" {
+		t.Fatal("first Agent ACK unexpectedly cleared second Agent pending command")
+	}
+	if settings["smartdns_config_"+firstCode] != "first-node-config" || settings["smartdns_config_"+secondCode] != "second-node-config" {
+		t.Fatalf("per-Agent SmartDNS configs were mixed: first=%q second=%q", settings["smartdns_config_"+firstCode], settings["smartdns_config_"+secondCode])
+	}
+}
