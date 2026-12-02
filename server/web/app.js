@@ -646,7 +646,7 @@ createApp({
               const commandType = String(message.command_type || (pending && pending.type) || '');
               const commandStatus = queued ? 'queued' : String(message.status || 'unknown');
               const pendingCommand = queued
-                ? { ...(pending || {}), id: commandID || pendingID, type: commandType || (pending && pending.type) || '' }
+                ? { ...(pending || {}), id: commandID || pendingID, type: commandType || (pending && pending.type) || '', ...(typeof message.enabled === 'boolean' ? { enabled: message.enabled } : {}) }
                 : (matchesPending ? null : pending);
               const commandResult = queued ? previous.commandResult : (matchesPending ? {
                 type: commandType,
