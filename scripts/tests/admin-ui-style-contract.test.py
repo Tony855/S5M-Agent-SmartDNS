@@ -39,3 +39,12 @@ for offset, char in enumerate(without_comments):
 assert depth == 0, "unclosed CSS block"
 
 print("Admin UI stylesheet contract: PASS")
+
+# Application-shell accessibility and truthful connection-state presentation.
+assert 'aria-label="后台主导航"' in html, "primary navigation needs an accessible label"
+assert 'aria-label="后台内容区域"' in html, "main content needs an accessible label"
+assert 'aria-live="polite"' in html, "realtime connection state should be announced politely"
+assert re.search(r"\.topbar-dot\s*\{[^}]*background:\s*#98a2b3", css), "disconnected/unknown status must be neutral"
+assert re.search(r"\.topbar-dot\.realtime-online\s*\{[^}]*background:\s*#16a34a", css), "connected state must be explicitly green"
+assert re.search(r"\.aside\s*\{[^}]*border-right:\s*0", css), "mobile sidebar must remove the desktop divider"
+assert ".aside .el-menu" in css and "overflow-x:auto" in css, "mobile navigation must remain horizontally scrollable"
