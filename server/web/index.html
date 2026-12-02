@@ -426,8 +426,8 @@
       <div v-if="page === 'config'">
         <div class="card-panel">
           <div class="card-title">当前配置节点</div>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-            <el-select v-model="selectedConfigNode" filterable clearable placeholder="选择节点实例（两个配置区域共用）" style="flex:1;min-width:240px;">
+          <div class="config-node-selector" role="group" aria-label="选择配置目标节点" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <el-select v-model="selectedConfigNode" aria-label="当前配置节点" filterable clearable placeholder="选择节点实例（两个配置区域共用）" style="flex:1;min-width:240px;">
               <el-option v-for="node in agentEntries" :key="node.code" :label="machineCodeOptionLabel(node.code)" :value="node.code"></el-option>
             </el-select>
             <el-button @click="loadAgentsData" :loading="agentLoading || agentRefreshing">刷新节点列表</el-button>
@@ -442,14 +442,14 @@
             </el-tag>
           </div>
           <p class="import-note">当前配置只属于上方选中的机器码。代理管理自动维护此节点 YAML 的 proxies / proxy-groups / rules；基础设置只修改本节点 TUN 与 DNS，不会改动其他节点。</p>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0;">
+          <div class="node-config-toolbar" role="group" aria-label="节点配置读取与刷新操作" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0;">
             <el-button @click="loadNodeConfig" :disabled="!selectedConfigNode">重新读取本节点配置</el-button>
             <el-button @click="loadAgentsData" :loading="agentLoading || agentRefreshing">刷新节点状态</el-button>
             <span class="section-hint" v-if="selectedConfigNode">机器码：{{ selectedConfigNode }}</span>
             <span class="section-hint" v-else>请先在上方选择节点</span>
           </div>
           <div class="subsection-heading"><span>基础网络设置</span><span class="section-hint">先更新 YAML 草稿，再单独保存</span></div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0;">
+          <div class="config-network-grid" role="group" aria-label="基础网络设置" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0;">
             <div class="card-panel" style="margin:0;padding:14px;background:var(--panel,rgba(127,127,127,.06));">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
                 <strong>TUN 透明代理</strong>
@@ -467,7 +467,7 @@
           </div>
           <div style="margin:12px 0;">
             <div style="font-weight:600;margin-bottom:8px;">DNS 上游服务器</div>
-            <el-input v-model="configDnsNameservers" type="textarea" :rows="3" :disabled="!selectedConfigNode" placeholder="每行一个 DNS 地址，例如 https://dns.cloudflare.com/dns-query" />
+            <el-input class="config-dns-input" aria-label="DNS 上游服务器，每行一个地址" v-model="configDnsNameservers" type="textarea" :rows="3" :disabled="!selectedConfigNode" placeholder="每行一个 DNS 地址，例如 https://dns.cloudflare.com/dns-query" />
             <div style="display:flex;justify-content:flex-end;margin-top:8px;">
               <el-button size="small" @click="applyConfigQuickSettings" :disabled="!selectedConfigNode">应用基础设置到 YAML 草稿</el-button>
             </div>
@@ -476,10 +476,10 @@
             <summary><span>高级配置 · 完整 Mihomo YAML</span><small>代理规则、DNS 策略、路由、端口及自定义字段</small></summary>
             <div class="smartdns-section-body">
               <p class="section-hint">这里是当前节点完整配置的原文编辑区。手动修改不会自动保存；请检查 YAML 格式，再点击下方保存。自动同步代理规则时会尽量保留其他自定义设置。</p>
-              <el-input v-model="configYaml" @input="syncConfigQuickSettingsFromYaml" type="textarea" :rows="24" :disabled="!selectedConfigNode" placeholder="选择节点后自动加载其专属 Mihomo YAML..." />
+              <el-input class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置" v-model="configYaml" @input="syncConfigQuickSettingsFromYaml" type="textarea" :rows="24" :disabled="!selectedConfigNode" placeholder="选择节点后自动加载其专属 Mihomo YAML..." />
             </div>
           </details>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">
+          <div class="node-config-actions" role="group" aria-label="节点配置保存与同步操作" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">
             <el-button type="primary" style="flex:1;min-width:180px;" @click="saveNodeConfig" :loading="savingConfig" :disabled="!selectedConfigNode || !configYaml.trim()">保存当前节点配置</el-button>
             <el-button type="warning" :loading="retryingNodeConfigSync" @click="retryNodeConfigSync">重试同步所有节点代理规则</el-button>
           </div>
@@ -508,7 +508,7 @@
             <p class="smartdns-status-description">{{ smartdnsRuntimeView.detail }}</p>
           </div>
 
-          <div class="smartdns-status-grid">
+          <div class="smartdns-status-grid" role="group" aria-label="SmartDNS 运行状态详情">
             <div class="smartdns-status-item">
               <span>镜像能力</span>
               <strong>{{ smartdnsRuntimeView.imageLabel }}</strong>
@@ -547,7 +547,7 @@
             {{ smartdnsRuntimeView.lastError }}
           </el-alert>
 
-          <div class="smartdns-actions">
+          <div class="smartdns-actions" role="group" aria-label="SmartDNS 配置操作">
             <el-button @click="loadSmartDNSConfig" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable" :loading="loadingSmartDNS">读取节点配置</el-button>
             <el-button type="primary" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || !smartdnsYaml.trim()" :loading="applyingSmartDNS" @click="applySmartDNSConfig">校验并应用配置</el-button>
             <span v-if="selectedSmartDNSNode && selectedSmartDNSNode.pendingCommand" class="section-hint">命令执行中：{{ selectedSmartDNSNode.pendingCommand.type }}</span>
@@ -561,7 +561,7 @@
             </summary>
             <div class="smartdns-section-body">
               <p class="import-note">控制当前节点 SmartDNS 加密上游的代理出口。自动优选会定期检测延迟；跟随已选代理使用该节点 Mihomo 的 PROXY 分组；顺序故障切换按可用代理顺序选择。</p>
-              <div class="smartdns-inline-controls">
+              <div class="smartdns-inline-controls" role="group" aria-label="SmartDNS 上游代理出口设置">
                 <el-select v-model="smartdnsRoutingStrategy" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="SmartDNS 上游代理出口策略">
                   <el-option label="顺序故障切换" value="fallback"></el-option>
                   <el-option label="自动优选（最低延迟）" value="url-test"></el-option>
@@ -583,7 +583,7 @@
                 <span>配置 SHA-256</span>
                 <code>{{ smartdnsRuntimeView.configHash || '尚未上报' }}</code>
               </div>
-              <el-input v-model="smartdnsYaml" type="textarea" :rows="12" placeholder="选择支持 SmartDNS 远程管理的节点后读取配置。"></el-input>
+              <el-input class="smartdns-yaml-editor" aria-label="当前节点 SmartDNS YAML 配置" v-model="smartdnsYaml" type="textarea" :rows="12" placeholder="选择支持 SmartDNS 远程管理的节点后读取配置。"></el-input>
               <p class="section-hint">配置按机器码独立保存。应用操作只调用 Agent SmartDNS 配置命令，不会重启 Mihomo。无 SmartDNS 镜像或不支持远程管理的节点不能编辑。</p>
             </div>
           </details>
