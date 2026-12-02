@@ -386,7 +386,7 @@
               <div class="machine-smartdns">
                 <div class="machine-smartdns-title">
                   <strong>SmartDNS</strong>
-                  <span class="section-hint">{{ !item.online ? 'Agent 离线' : (!item.runtimeReported ? '等待状态上报' : (!item.smartdnsImageIncludedReported ? '镜像能力未上报' : (!item.smartdnsImageIncluded ? '此镜像不包含 SmartDNS' : (!item.smartdnsCapabilityReported ? '能力未上报' : (!item.smartdnsBinaryAvailable ? '程序不可用' : (item.smartdnsEnabled ? (item.smartdnsRunning ? (item.smartdnsDNSHealthy ? '运行正常 · DNS 健康' : '进程运行中 · DNS 待检查') : '已启用 · 服务未运行') : '已禁用'))))) }}</span>
+                  <span class="section-hint">{{ !item.online ? 'Agent 离线' : (!item.runtimeReported ? '等待状态上报' : (!item.smartdnsImageIncludedReported ? '镜像能力未上报' : (!item.smartdnsImageIncluded ? '此镜像不包含 SmartDNS' : (!item.smartdnsCapabilityReported ? '能力未上报' : (!item.smartdnsBinaryAvailable ? '程序不可用' : (item.smartdnsEnabled ? (item.smartdnsRunning ? (item.smartdnsDNSHealthy ? '运行正常 · DNS 健康' : '进程运行中 · DNS 待检查') : '已启用 · 服务未运行') : '已禁用')))))) }}</span>
                 </div>
                 <template v-if="item.smartdnsAvailable">
                   <el-switch :model-value="item.smartdnsEnabled" active-text="启用" inactive-text="禁用"
