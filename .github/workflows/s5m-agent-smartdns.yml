@@ -463,6 +463,9 @@ jobs:
         timeout-minutes: 3
         run: python3 scripts/tests/mihomo-fallback-runtime.py s5m-agent-smartdns:test
 
+      - name: Verify clean empty-volume unbound bootstrap
+        run: bash scripts/tests/smartdns-empty-volume-bootstrap.sh s5m-agent-smartdns:test
+
       - name: Test Agent, Mihomo and SmartDNS startup plus UDP/TCP DNS
         shell: bash
         run: |
