@@ -13,7 +13,7 @@ func TestRewriteSmartDNSCandidateBindEndpointsKeepsDualStackListenersDistinct(t 
 		"bind-tcp 172.31.0.10:6055",
 		"bind [2001:db8::10]:6055",
 		"bind-tcp [2001:db8::10]:6055",
-		"bind 127.0.0.1:16056 -group china-dot",
+		"bind 127.0.0.1:6054 -group china-dot",
 		"",
 	}, "\n"))
 
@@ -25,7 +25,8 @@ func TestRewriteSmartDNSCandidateBindEndpointsKeepsDualStackListenersDistinct(t 
 		"bind-tcp 127.0.0.1:16054",
 		"bind 127.0.0.1:16055",
 		"bind-tcp 127.0.0.1:16055",
-		"bind 127.0.0.1:6054 -group china-dot",
+		"bind 127.0.0.1:16056 -group china-dot",
+		"bind-tcp 127.0.0.1:16056 -group china-dot",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("candidate config missing %q:\n%s", want, got)
