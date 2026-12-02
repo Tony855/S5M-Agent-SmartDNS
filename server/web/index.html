@@ -335,6 +335,14 @@
                   <span class="instance-host-label">主机与系统</span>
                   <strong>{{ item.hostname || '主机未知' }} · {{ item.os || '系统未知' }}{{ item.arch ? '/' + item.arch : '' }}</strong>
                 </div>
+                <div class="instance-host-system instance-runtime-capabilities">
+                  <span class="instance-host-label">运行环境与能力</span>
+                  <strong>
+                    {{ item.runtimePlatformReported ? (item.runtimePlatform === 'routeros_container' ? 'RouterOS Container' : (item.runtimePlatform === 'linux_container' ? 'Linux Container' : item.runtimePlatform)) : '运行环境未上报' }}
+                    · TUN：{{ item.tunSupportedReported ? (item.tunSupported ? '支持' : '不支持（配置强制关闭）') : '能力未上报' }}
+                  </strong>
+                  <span v-if="!item.online && (item.runtimePlatformReported || item.tunSupportedReported)" class="section-hint">显示最后一次心跳能力；节点离线时不代表当前实时状态</span>
+                </div>
               </div>
               <div class="instance-summary">
                 <div class="instance-summary-secondary">
