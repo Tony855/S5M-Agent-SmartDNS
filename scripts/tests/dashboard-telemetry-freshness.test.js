@@ -147,6 +147,12 @@ const commandBranch = source.match(/else if \(\(message\.type === 'agent\.comman
 assert.ok(commandBranch, 'command event handler must exist');
 assert.match(commandBranch[0], /agentStatusRevision\+\+/,
   'queued/completed command events must invalidate an in-flight Agent list snapshot');
+assert.match(commandBranch[0], /const matchesPending = Boolean\\(pending && \\(!commandID \\|\\| !pendingID \\|\\| pendingID === commandID\\)\\)/,
+  'a terminal command event must match the exact pending command before clearing it');
+assert.match(commandBranch[0], /pendingCommand,\\s*commandResult,/,
+  'command events must update both pending and terminal result state in the live instance');
+assert.match(commandBranch[0], /smartDNSCommandSucceeded[\\s\\S]*smartdnsEnabledReported:/,
+  'successful SmartDNS toggle ACK must update the desired switch state without fabricating process health');
 assert.equal(telemetryBranch[0].includes('online: true'), false, 'telemetry must never mark an Agent online');
 assert.equal(telemetryBranch[0].includes('last_seen:'), false, 'telemetry must never advance heartbeat last_seen');
 assert.equal(telemetryBranch[0].includes('updated_at: formatAgentTimestamp(Math.floor(receivedAt / 1000))'), true,
