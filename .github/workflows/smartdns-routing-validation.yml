@@ -7,6 +7,8 @@ on:
     paths:
       - "server/**"
       - "s5m-agent/**"
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/tests/deploy-s5m-agent-rollback.sh"
       - ".github/workflows/smartdns-dns-ingress-lab.yml"
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/smartdns-routing-validation.yml"
@@ -15,6 +17,8 @@ on:
     paths:
       - "server/**"
       - "s5m-agent/**"
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/tests/deploy-s5m-agent-rollback.sh"
       - ".github/workflows/smartdns-dns-ingress-lab.yml"
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/smartdns-routing-validation.yml"

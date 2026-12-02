@@ -42,10 +42,11 @@ case "$cmd" in
   stop)
     status="$(get_status "$1")" || exit 1
     [[ "${FAIL_STOP:-false}" != "true" ]] || exit 1
-    write_state "$1" stopped
+    write_state "$1" exited
     exit 0
     ;;
   rename)
+    [[ "${FAIL_RENAME:-false}" != "true" ]] || exit 1
     status="$(get_status "$1")" || exit 1
     delete_state "$1"
     write_state "$2" "$status"
@@ -99,6 +100,16 @@ esac
 MOCK
 chmod +x "$TMP/bin/docker"
 
+cat > "$TMP/bin/tar" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${FAIL_TAR_EXTRACT:-false}" == "true" && " $* " == *"-xzf"* ]]; then
+  exit 1
+fi
+exec /usr/bin/tar "$@"
+MOCK
+chmod +x "$TMP/bin/tar"
+
 cat > "$TMP/agent.conf" <<EOF
 DATA_DIR="$TMP/data"
 EOF
@@ -139,23 +150,92 @@ if grep -Eq '^(rename|run) ' "$TMP/docker.log"; then
   exit 1
 fi
 
-# A failed container removal during explicit wipe must never delete the data
-# directory, even though the old container has already stopped.
-mkdir -p "$TMP/rm-failure-data"
-printf 'preserve-me-too\n' > "$TMP/rm-failure-data/identity"
-cat > "$TMP/rm-failure.conf" <<EOF
-DATA_DIR="$TMP/rm-failure-data"
+# A failed replacement after a full reset must restore both the verified
+# data archive and the old container before allowing it to start.
+mkdir -p "$TMP/reset-rollback-data"
+printf 'restore-this-state\n' > "$TMP/reset-rollback-data/identity"
+cat > "$TMP/reset-rollback.conf" <<EOF
+DATA_DIR="$TMP/reset-rollback-data"
 EOF
 printf 's5m-agent|running\n' > "$TMP/state"
 : > "$TMP/docker.log"
-if run_deploy CONFIG_FILE="$TMP/rm-failure.conf" FAIL_RM=true FULL_RESET=true \
-  WIPE_DATA=true ALLOW_DATA_WIPE=true CONFIRM_DATA_WIPE="DELETE:$TMP/rm-failure-data"; then
-  echo "data wipe unexpectedly proceeded after docker rm failure" >&2
+if run_deploy CONFIG_FILE="$TMP/reset-rollback.conf" FAIL_RUN=true FULL_RESET=true \
+  WIPE_DATA=true ALLOW_DATA_WIPE=true CONFIRM_DATA_WIPE="DELETE:$TMP/reset-rollback-data"; then
+  echo "full reset unexpectedly succeeded after replacement container failure" >&2
   exit 1
 fi
-[[ -f "$TMP/rm-failure-data/identity" ]]
-[[ "$(cat "$TMP/rm-failure-data/identity")" == "preserve-me-too" ]]
-[[ "$(cat "$TMP/state")" == "s5m-agent|stopped" ]]
+[[ -f "$TMP/reset-rollback-data/identity" ]]
+[[ "$(cat "$TMP/reset-rollback-data/identity")" == "restore-this-state" ]]
+[[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
+grep -Eq '^rename s5m-agent s5m-agent-rollback-' "$TMP/docker.log"
+grep -Eq '^rename s5m-agent-rollback-[^ ]+ s5m-agent$' "$TMP/docker.log"
+compgen -G "$TMP/reset-rollback-data.backup.*.tar.gz" >/dev/null || {
+  echo "verified pre-reset archive should be retained for manual recovery" >&2
+  exit 1
+}
+backup_file="$(compgen -G "$TMP/reset-rollback-data.backup.*.tar.gz" | head -n1)"
+[[ "$(stat -c '%u' "$backup_file")" == "0" ]]
+[[ "$(stat -c '%a' "$backup_file")" == "600" ]]
+
+# A candidate that starts but fails health validation must follow the same
+# data-first rollback ordering.
+mkdir -p "$TMP/health-rollback-data"
+printf 'restore-after-health-failure\n' > "$TMP/health-rollback-data/identity"
+cat > "$TMP/health-rollback.conf" <<EOF
+DATA_DIR="$TMP/health-rollback-data"
+EOF
+printf 's5m-agent|running\n' > "$TMP/state"
+: > "$TMP/docker.log"
+if run_deploy CONFIG_FILE="$TMP/health-rollback.conf" VERIFY_HEALTH=unhealthy FULL_RESET=true \
+  WIPE_DATA=true ALLOW_DATA_WIPE=true CONFIRM_DATA_WIPE="DELETE:$TMP/health-rollback-data"; then
+  echo "full reset unexpectedly succeeded with an unhealthy candidate" >&2
+  exit 1
+fi
+[[ "$(cat "$TMP/health-rollback-data/identity")" == "restore-after-health-failure" ]]
+[[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
+grep -Eq '^rename s5m-agent-rollback-[^ ]+ s5m-agent$' "$TMP/docker.log"
+
+# If archive extraction fails, never start the old container against an empty
+# or partial data directory. Keep its stopped rollback copy and archive.
+mkdir -p "$TMP/restore-failure-data"
+printf 'must-not-start-with-empty-data\n' > "$TMP/restore-failure-data/identity"
+cat > "$TMP/restore-failure.conf" <<EOF
+DATA_DIR="$TMP/restore-failure-data"
+EOF
+printf 's5m-agent|running\n' > "$TMP/state"
+: > "$TMP/docker.log"
+if run_deploy CONFIG_FILE="$TMP/restore-failure.conf" FAIL_RUN=true FAIL_TAR_EXTRACT=true FULL_RESET=true \
+  WIPE_DATA=true ALLOW_DATA_WIPE=true CONFIRM_DATA_WIPE="DELETE:$TMP/restore-failure-data"; then
+  echo "deploy unexpectedly succeeded after rollback archive extraction failed" >&2
+  exit 1
+fi
+if grep -Eq '^s5m-agent\|running$' "$TMP/state"; then
+  echo "old container must remain stopped when its data restore fails" >&2
+  exit 1
+fi
+grep -Eq '^s5m-agent-rollback-[^|]+\|exited$' "$TMP/state"
+[[ ! -e "$TMP/restore-failure-data" ]]
+compgen -G "$TMP/restore-failure-data.backup.*.tar.gz" >/dev/null
+if grep -Fq 'start s5m-agent' "$TMP/docker.log"; then
+  echo "old container was started despite failed data restoration" >&2
+  exit 1
+fi
+
+# A failed rename must leave the original data and container untouched.
+mkdir -p "$TMP/rename-failure-data"
+printf 'preserve-before-rename\n' > "$TMP/rename-failure-data/identity"
+cat > "$TMP/rename-failure.conf" <<EOF
+DATA_DIR="$TMP/rename-failure-data"
+EOF
+printf 's5m-agent|running\n' > "$TMP/state"
+: > "$TMP/docker.log"
+if run_deploy CONFIG_FILE="$TMP/rename-failure.conf" FAIL_RENAME=true FULL_RESET=true \
+  WIPE_DATA=true ALLOW_DATA_WIPE=true CONFIRM_DATA_WIPE="DELETE:$TMP/rename-failure-data"; then
+  echo "full reset unexpectedly succeeded after old-container rename failure" >&2
+  exit 1
+fi
+[[ "$(cat "$TMP/rename-failure-data/identity")" == "preserve-before-rename" ]]
+[[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
 
 # Exercise the explicit ingress gate independently from Docker and prove the
 # old-container deletion is ordered after routed network provisioning.
@@ -198,4 +278,4 @@ rollback_reprovision_line="$(grep -n 'network-lifecycle.py provision' "$DEPLOY_S
   exit 1
 }
 
-echo "Legacy Agent deployment stop, data-wipe safety and rollback paths verified."
+echo "Agent full-reset data and container rollback paths verified."

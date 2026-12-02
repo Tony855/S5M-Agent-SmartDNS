@@ -8,6 +8,8 @@ on:
     paths:
       - "s5m-agent/**"
       - "scripts/host-ingress/**"
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/tests/deploy-s5m-agent-rollback.sh"
       - "server/internal/app/agent_websocket.go"
       - "server/internal/app/agent_websocket_test.go"
       - "server/internal/app/handlers.go"
@@ -19,6 +21,8 @@ on:
     paths:
       - "s5m-agent/**"
       - "scripts/host-ingress/**"
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/tests/deploy-s5m-agent-rollback.sh"
       - "server/internal/app/agent_websocket.go"
       - "server/internal/app/agent_websocket_test.go"
       - "server/internal/app/handlers.go"
