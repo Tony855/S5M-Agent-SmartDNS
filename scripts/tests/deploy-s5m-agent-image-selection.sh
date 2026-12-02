@@ -20,7 +20,11 @@ case "${1:-} ${2:-}" in
   "image inspect")
     [[ "${MOCK_INSPECT_FAIL:-0}" != 1 ]] || exit 1
     if [[ "${3:-}" == "--format" && "${4:-}" == *"org.opencontainers.image.version"* ]]; then
-      printf '%s\n' '1.4.7'
+      if [[ "${5:-}" == *"no-smartdns"* && -n "${MOCK_NO_SMARTDNS_VERSION:-}" ]]; then
+        printf '%s\\n' "${MOCK_NO_SMARTDNS_VERSION}"
+      else
+        printf '%s\\n' '1.4.7'
+      fi
     elif [[ "${3:-}" == "--format" ]]; then
       printf '%s|%s\n' 'https://github.com/Tony855/S5M-Agent-SmartDNS' '0123456789abcdef0123456789abcdef01234567'
     fi
@@ -134,6 +138,26 @@ cp "$TMP/inspect-failure.conf" "$TMP/inspect-failure.expected"
 : > "$TMP/docker.log"
 run_menu "$TMP/inspect-failure.conf" MOCK_INSPECT_FAIL=1
 cmp -s "$TMP/inspect-failure.expected" "$TMP/inspect-failure.conf"
+
+# Different stable versions must fail closed without changing config.
+cat > "$TMP/version-mismatch.conf" <<'CONF'
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+CONF
+cp "$TMP/version-mismatch.conf" "$TMP/version-mismatch.expected"
+: > "$TMP/docker.log"
+run_menu "$TMP/version-mismatch.conf" MOCK_NO_SMARTDNS_VERSION=1.4.8
+cmp -s "$TMP/version-mismatch.expected" "$TMP/version-mismatch.conf"
+grep -Fq 'GHCR latest image versions do not match' "$TMP/output.log"
+if grep -Eq '^tag ' "$TMP/docker.log"; then
+  echo "Mismatched image versions unexpectedly received immutable aliases" >&2
+  cat "$TMP/docker.log" >&2
+  exit 1
+fi
+if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
+  echo "Mismatched image versions unexpectedly changed container lifecycle" >&2
+  cat "$TMP/docker.log" >&2
+  exit 1
+fi
 
 echo "No-SmartDNS image pull selection and failure-path tests passed."
 
