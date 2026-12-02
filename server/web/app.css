@@ -105,7 +105,7 @@
   .el-table th.el-table__cell{background:#f7f9fd!important}
   .el-tag{font-weight:650;border-radius:7px}
   .el-dialog{box-shadow:0 24px 80px rgba(16,24,40,.18)}
-  @media(max-width:760px){.main{padding-top:14px}.top-bar{border-radius:11px;padding:10px 12px;margin-bottom:16px}.card-panel{padding:15px}.logo:before{width:29px;height:29px;border-radius:9px}}
+  @media(max-width:760px){.main{padding-top:14px}.aside{border-right:0;border-bottom:1px solid #263653;box-shadow:0 8px 24px rgba(16,24,40,.08)}.logo{padding:13px 16px 10px}.top-bar{border-radius:11px;padding:10px 12px;margin-bottom:16px}.card-panel{padding:15px}.logo:before{width:29px;height:29px;border-radius:9px}}
 
   /* Refined login and unified instance management; mobile-first layout. */
   .login-wrap{position:relative;isolation:isolate;overflow:hidden;padding:22px;background:radial-gradient(ellipse at 15% 10%,rgba(96,165,250,.30),transparent 38%),radial-gradient(ellipse at 90% 88%,rgba(129,140,248,.24),transparent 38%),linear-gradient(145deg,#101a2d,#172744 55%,#1c3154)}
@@ -229,7 +229,7 @@
   /* S5M 2026 refresh: administrator menu, clearer container operations, IME-friendly login */
   .top-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;padding:10px 14px;margin-bottom:22px;border:1px solid rgba(224,231,241,.95);border-radius:16px;background:rgba(255,255,255,.88);box-shadow:0 6px 22px rgba(16,24,40,.035);backdrop-filter:blur(12px)}
   .topbar-status{display:flex;align-items:center;gap:8px;color:#667085;font-size:12px;font-weight:650}
-  .topbar-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 4px #dcfce7}
+  .topbar-dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#98a2b3;box-shadow:0 0 0 3px rgba(152,162,179,.16)}
   .admin-menu-trigger{display:flex;align-items:center;justify-content:center;gap:5px;padding:4px 7px 4px 4px;border:1px solid #e4e9f2;border-radius:12px;background:#fff;color:#172033;cursor:pointer;text-align:left;transition:border-color .15s,box-shadow .15s}
   .admin-user-text{display:none!important}.admin-avatar{width:34px;height:34px;border-radius:10px}.admin-chevron{font-size:12px;margin-left:0}
   @media(max-width:760px){.admin-menu-trigger{padding:3px 5px 3px 3px;border-radius:10px}.admin-avatar{width:30px;height:30px;border-radius:8px}}
