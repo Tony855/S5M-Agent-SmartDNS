@@ -961,7 +961,7 @@ func TestHandleOverviewUsesDashboardRemoteAgentFieldNames(t *testing.T) {
 	if err := store.UpdateSettings(map[string]string{
 		"agent_token":                 "global-secret",
 		"agent_machine_" + code:       "dedicated-secret",
-		"agent_status_" + code:        `{"received_at":` + strconv.FormatInt(time.Now().Unix(), 10) + `,"mihomo_version":"v1.19.3","mihomo_healthy":true,"connections":4,"download_speed":100,"upload_speed":50,"download_total":1000,"upload_total":2000}`,
+		"agent_status_" + code:        `{"received_at":` + strconv.FormatInt(time.Now().Unix(), 10) + `,"mihomo_version":"v1.19.3","mihomo_healthy":true,"runtime_config_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","connections":4,"download_speed":100,"upload_speed":50,"download_total":1000,"upload_total":2000}`,
 		"agent_machine_blank_token":   "   ",
 		"agent_lastseen_blank_token":  strconv.FormatInt(time.Now().Unix(), 10),
 		"agent_status_blank_token":    `{"received_at":` + strconv.FormatInt(time.Now().Unix(), 10) + `,"mihomo_healthy":true}`,
@@ -1018,6 +1018,9 @@ func TestHandleOverviewUsesDashboardRemoteAgentFieldNames(t *testing.T) {
 	}
 	if node["mihomo_version"] != "v1.19.3" || node["updated_at"] == "" {
 		t.Fatalf("node telemetry missing version or update timestamp: %#v", node)
+	}
+	if node["runtime_config_sha256"] != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" {
+		t.Fatalf("runtime config file hash missing from node telemetry: %#v", node)
 	}
 	if node["online"] != true || node["mihomo_api_online"] != true || node["healthy"] != false {
 		t.Fatalf("legacy Agent must remain online/API-visible but not DNS-healthy without runtime rule proof: %#v", node)

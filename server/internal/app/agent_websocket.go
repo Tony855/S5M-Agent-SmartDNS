@@ -723,6 +723,18 @@ func validateAgentWSStatus(status map[string]any) error {
 			return fmt.Errorf("mihomo_runtime_rules_verified 必须是布尔值")
 		}
 	}
+	if value, exists := status["runtime_config_sha256"]; exists {
+		hash, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("runtime_config_sha256 必须是字符串")
+		}
+		if hash != "" {
+			decoded, err := hex.DecodeString(hash)
+			if err != nil || len(decoded) != 32 {
+				return fmt.Errorf("runtime_config_sha256 必须为空或 64 位十六进制 SHA-256")
+			}
+		}
+	}
 	return nil
 }
 
