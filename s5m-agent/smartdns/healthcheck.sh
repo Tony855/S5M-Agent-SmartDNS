@@ -18,6 +18,21 @@ run_dns_probe() {
   fi
 }
 
+# Validate Mihomo's DNS response path separately from SmartDNS's raw listeners.
+# Fake-IP AAAA may be synthesized or NODATA on IPv4-only upstreams, so protocol
+# status is the correct health signal for Mihomo; SmartDNS itself is tested for
+# real A/AAAA records on 6053/6054 above.
+run_dns_response_probe() {
+  label="$1"
+  shift
+  if ! output="$("$@" 2>&1)"; then
+    fail "$label command failed: $output"
+  fi
+  if ! printf '%s\\n' "$output" | grep -Eq 'status: (NOERROR|NXDOMAIN)'; then
+    fail "$label returned no valid DNS response: $output"
+  fi
+}
+
 agent_state="$(wget -q -T 3 -O - http://127.0.0.1:80/api/config)" || fail "Agent API is not ready"
 pidof mihomo >/dev/null 2>&1 || fail "Mihomo process is not running"
 
@@ -77,4 +92,30 @@ if grep -Fqx 'bind 127.0.0.1:6054 -group china-dot' /data/smartdns.conf; then
   run_dns_probe "domestic UDP AAAA" '^[0-9a-fA-F:]+$' dig +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.qq.com AAAA
   run_dns_probe "domestic TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.baidu.com A
   run_dns_probe "domestic TCP AAAA" '^[0-9a-fA-F:]+$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.qq.com AAAA
+fi
+
+# Verify the complete client DNS path through Mihomo. A healthy SmartDNS daemon
+# alone does not prove Mihomo's listener, nameserver-policy or DNS-hijack works.
+dns_listener="$(awk '
+  /^dns:[[:space:]]*$/ { in_dns=1; next }
+  in_dns && /^[^[:space:]]/ { in_dns=0 }
+  in_dns && /^[[:space:]]*listen:[[:space:]]*/ {
+    sub(/^[[:space:]]*listen:[[:space:]]*/, "")
+    gsub(/\"/, "")
+    print
+    exit
+  }
+' /data/config.yaml)"
+dns_port="${dns_listener##*:}"
+case "$dns_port" in
+  ""|*[!0-9]*) fail "Mihomo DNS listen port is missing or invalid" ;;
+esac
+
+run_dns_probe "Mihomo UDP A" '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
+run_dns_probe "Mihomo TCP A" '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
+run_dns_probe "Mihomo domestic UDP A" '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
+run_dns_probe "Mihomo domestic TCP A" '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
+if grep -Eq '^  ipv6:[[:space:]]*true$' /data/config.yaml; then
+  run_dns_response_probe "Mihomo UDP AAAA" dig +time=3 +tries=1 +noall +comments @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
+  run_dns_response_probe "Mihomo TCP AAAA" dig +tcp +time=3 +tries=1 +noall +comments @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
 fi
