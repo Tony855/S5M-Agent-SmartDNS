@@ -129,6 +129,9 @@ func TestValidateMihomoTemplateRejectsUnsafeDNSAndRoutes(t *testing.T) {
 		{name: "SmartDNS loopback dependency", yaml: strings.Replace(defaultMihomoTemplate, "https://dns.cloudflare.com/dns-query", "127.0.0.1:6053", 1)},
 		{name: "hostname bootstrap", yaml: strings.Replace(defaultMihomoTemplate, "tls://223.5.5.5", "tls://dns.alidns.com", 1)},
 		{name: "duplicate DNS key", yaml: strings.Replace(defaultMihomoTemplate, "  enable: true", "  enable: true\n  enable: false", 1)},
+		{name: "LAN exposure", yaml: strings.Replace(defaultMihomoTemplate, "allow-lan: false", "allow-lan: true", 1)},
+		{name: "public DNS listener", yaml: strings.Replace(defaultMihomoTemplate, "127.0.0.1:5353", "0.0.0.0:5353", 1)},
+		{name: "public controller listener", yaml: strings.Replace(defaultMihomoTemplate, "127.0.0.1:8088", "0.0.0.0:8088", 1)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
