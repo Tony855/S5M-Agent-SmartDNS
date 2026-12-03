@@ -188,7 +188,14 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 		}
 	}
 	dns, _ := root["dns"].(map[string]any)
-	for _, key := range []string{"default-nameserver", "proxy-server-nameserver", "nameserver", "fallback"} {
+	for _, key := range []string{"default-nameserver", "proxy-server-nameserver"} {
+		if value, exists := dns[key]; exists {
+			if err := collectBootstrapDNSEndpoints(&out, value, "dns."+key); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, key := range []string{"nameserver", "fallback"} {
 		if value, exists := dns[key]; exists {
 			if err := collectDNSEndpoints(&out, value, "dns."+key); err != nil {
 				return nil, err
@@ -217,6 +224,33 @@ func numericPort(value any) (int, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func collectBootstrapDNSEndpoints(out *[]MihomoEgressCandidate, value any, source string) error {
+	switch v := value.(type) {
+	case string:
+		host, port, transport, err := candidateHostPort(v, 853)
+		if err != nil {
+			return fmt.Errorf("%s: %w", source, err)
+		}
+		ip := net.ParseIP(host)
+		if transport != "tls" || ip == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
+			return fmt.Errorf("%s entries must be global literal-IP DoT endpoints", source)
+		}
+		*out = append(*out, MihomoEgressCandidate{Host: host, Port: port, Transport: transport,
+			Purpose: "dns-bootstrap-dot", Source: source, DirectAllowlist: true})
+	case []any:
+		for i, item := range v {
+			if err := collectBootstrapDNSEndpoints(out, item, fmt.Sprintf("%s[%d]", source, i)); err != nil {
+				return err
+			}
+		}
+	case nil:
+		return nil
+	default:
+		return fmt.Errorf("%s must be a string or sequence of strings", source)
+	}
+	return nil
 }
 
 func collectDNSEndpoints(out *[]MihomoEgressCandidate, value any, source string) error {
