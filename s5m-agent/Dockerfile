@@ -54,7 +54,8 @@ ARG S6_OVERLAY_VERSION
 ARG S6_OVERLAY_NOARCH_SHA256
 ARG S6_OVERLAY_AMD64_SHA256
 ARG S6_OVERLAY_ARM64_SHA256
-RUN apk add --no-cache ca-certificates curl xz
+RUN apk add --no-cache ca-certificates python3 xz
+COPY scripts/lib/https-allowlist-download.py /usr/local/bin/https-allowlist-download.py
 RUN set -eux; \
     case "${TARGETARCH}" in \
       amd64) s6_arch="x86_64"; expected_s6_sha256="${S6_OVERLAY_AMD64_SHA256}" ;; \
@@ -63,10 +64,18 @@ RUN set -eux; \
     esac; \
     mkdir -p /out; \
     base="https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}"; \
-    curl --fail --show-error --silent --location --retry 3 --retry-all-errors "${base}/s6-overlay-noarch.tar.xz" -o /tmp/s6-overlay-noarch.tar.xz; \
-    curl --fail --show-error --silent --location --retry 3 --retry-all-errors "${base}/s6-overlay-${s6_arch}.tar.xz" -o /tmp/s6-overlay-${s6_arch}.tar.xz; \
-    echo "${S6_OVERLAY_NOARCH_SHA256}  /tmp/s6-overlay-noarch.tar.xz" | sha256sum -c -; \
-    echo "${expected_s6_sha256}  /tmp/s6-overlay-${s6_arch}.tar.xz" | sha256sum -c -; \
+    python3 /usr/local/bin/https-allowlist-download.py \
+      --url "${base}/s6-overlay-noarch.tar.xz" \
+      --output /tmp/s6-overlay-noarch.tar.xz --sha256 "${S6_OVERLAY_NOARCH_SHA256}" \
+      --allowed-host github.com \
+      --allowed-host release-assets.githubusercontent.com \
+      --allowed-host objects.githubusercontent.com; \
+    python3 /usr/local/bin/https-allowlist-download.py \
+      --url "${base}/s6-overlay-${s6_arch}.tar.xz" \
+      --output /tmp/s6-overlay-${s6_arch}.tar.xz --sha256 "${expected_s6_sha256}" \
+      --allowed-host github.com \
+      --allowed-host release-assets.githubusercontent.com \
+      --allowed-host objects.githubusercontent.com; \
     tar -Jxpf /tmp/s6-overlay-noarch.tar.xz -C /out; \
     tar -Jxpf /tmp/s6-overlay-${s6_arch}.tar.xz -C /out
 
