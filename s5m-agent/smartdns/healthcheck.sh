@@ -28,7 +28,7 @@ run_dns_response_probe() {
   if ! output="$("$@" 2>&1)"; then
     fail "$label command failed: $output"
   fi
-  if ! printf '%s\\n' "$output" | grep -Eq 'status: (NOERROR|NXDOMAIN)'; then
+  if ! printf '%s\n' "$output" | grep -Eq 'status: (NOERROR|NXDOMAIN)'; then
     fail "$label returned no valid DNS response: $output"
   fi
 }
@@ -111,10 +111,10 @@ case "$dns_port" in
   ""|*[!0-9]*) fail "Mihomo DNS listen port is missing or invalid" ;;
 esac
 
-run_dns_probe "Mihomo UDP A" '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
-run_dns_probe "Mihomo TCP A" '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
-run_dns_probe "Mihomo domestic UDP A" '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
-run_dns_probe "Mihomo domestic TCP A" '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
+run_dns_probe "Mihomo UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
+run_dns_probe "Mihomo TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
+run_dns_probe "Mihomo domestic UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
+run_dns_probe "Mihomo domestic TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
 if grep -Eq '^  ipv6:[[:space:]]*true$' /data/config.yaml; then
   run_dns_response_probe "Mihomo UDP AAAA" dig +time=3 +tries=1 +noall +comments @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
   run_dns_response_probe "Mihomo TCP AAAA" dig +tcp +time=3 +tries=1 +noall +comments @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
