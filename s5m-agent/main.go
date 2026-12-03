@@ -912,7 +912,7 @@ func mergeConfigWithCentralURLLocked(agentYml []byte, centralURL string) (bool, 
 		var routeErr error
 		managedCentralCIDRs, _, routeErr = setCentralRouteExclusions(nextCfg, centralURL)
 		if routeErr != nil {
-			fmt.Printf("主控直连排除地址暂未更新: %s\n", safeMihomoValidationDiagnostic([]byte(routeErr.Error())))
+			return false, fmt.Errorf("更新主控直连路由排除地址失败，拒绝应用配置: %w", routeErr)
 		}
 	}
 

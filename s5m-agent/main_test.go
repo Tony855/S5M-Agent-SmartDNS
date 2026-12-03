@@ -3173,6 +3173,48 @@ func newMihomoDownloadTestRequest(t *testing.T) *http.Request {
 	return req
 }
 
+func TestMergeConfigWithCentralURLFailsClosedWhenRouteExclusionCannotBeResolved(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	t.Setenv("S5M_ROUTEROS", "1")
+
+	oldConfig := []byte(`secret: old-secret
+tun:
+  enable: true
+dns:
+  enable: true
+rules:
+  - MATCH,REJECT
+`)
+	newConfig := []byte(`secret: incoming-secret
+tun:
+  enable: true
+dns:
+  enable: true
+rules:
+  - MATCH,REJECT
+`)
+	mainPath := mihomoConfigPath()
+	if err := os.WriteFile(mainPath, oldConfig, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := mergeConfigWithCentralURL(newConfig, "not a valid controller URL")
+	if err == nil || changed {
+		t.Fatalf("unresolvable controller route exclusion must fail closed: changed=%v err=%v", changed, err)
+	}
+	got, readErr := os.ReadFile(mainPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(got) != string(oldConfig) {
+		t.Fatalf("route exclusion failure replaced the active config:\\n%s", got)
+	}
+	if _, statErr := os.Stat(mainPath + ".tmp"); !os.IsNotExist(statErr) {
+		t.Fatalf("route exclusion failure left a candidate file: stat err=%v", statErr)
+	}
+}
+
 func TestMergeConfigFailsClosedWhenGeoIPBootstrapValidationFails(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("MIHOMO_HOME", home)
