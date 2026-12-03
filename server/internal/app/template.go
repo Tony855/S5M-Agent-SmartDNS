@@ -171,6 +171,13 @@ func validateMihomoTemplate(yml string) error {
 // template may allow only the two documented encrypted DoT bootstrap IPs.
 // Runtime packet-level egress enforcement remains a separate requirement.
 func validateMihomoTemplateSecurity(cfg map[string]any) error {
+	if allowLAN, exists := cfg["allow-lan"]; !exists || allowLAN != false {
+		return fmt.Errorf("安全模板必须设置 allow-lan: false")
+	}
+	controller, ok := cfg["external-controller"].(string)
+	if !ok || !(strings.HasPrefix(controller, "127.0.0.1:") || strings.HasPrefix(controller, "[::1]:")) {
+		return fmt.Errorf("external-controller 必须只绑定 loopback")
+	}
 	dns, ok := cfg["dns"].(map[string]any)
 	if !ok {
 		return fmt.Errorf("安全模板必须包含 dns 配置块")
@@ -180,6 +187,14 @@ func validateMihomoTemplateSecurity(cfg map[string]any) error {
 	}
 	if respect, ok := dns["respect-rules"].(bool); !ok || !respect {
 		return fmt.Errorf("dns.respect-rules 必须为 true，防止 DNS 上游绕过代理规则")
+	}
+	listen, ok := dns["listen"].(string)
+	if !ok {
+		return fmt.Errorf("dns.listen 必须显式设置为 loopback 地址")
+	}
+	listenHost, _, err := net.SplitHostPort(listen)
+	if err != nil || net.ParseIP(strings.Trim(listenHost, "[]")) == nil || !net.ParseIP(strings.Trim(listenHost, "[]")).IsLoopback() {
+		return fmt.Errorf("dns.listen 必须只绑定 127.0.0.1 或 ::1")
 	}
 	for _, key := range []string{"nameserver", "fallback", "default-nameserver", "proxy-server-nameserver"} {
 		if raw, exists := dns[key]; exists {
