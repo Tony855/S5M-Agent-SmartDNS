@@ -49,11 +49,20 @@ fi
 
 EXT_IF="$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
 [[ -n "$EXT_IF" ]] || { echo "Cannot determine external IPv4 interface" >&2; exit 2; }
+EXT_IF6=""
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  EXT_IF6="$(ip -6 route get 2606:4700:4700::1111 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+  [[ -n "$EXT_IF6" ]] || { echo "IPv6 lab requested but no IPv6 route/interface exists" >&2; exit 2; }
+fi
 
 if [[ ! -d /etc/s5m-agent-egress ]]; then
   install -d -o root -g root -m 0700 /etc/s5m-agent-egress
 fi
-docker network create "$NETWORK" >/dev/null
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  docker network create --ipv6 "$NETWORK" >/dev/null
+else
+  docker network create "$NETWORK" >/dev/null
+fi
 NETWORK_CREATED=1
 docker network inspect "$NETWORK" >"$WORK/network-inspect.json"
 NET_ID="$(docker network inspect -f '{{.Id}}' "$NETWORK")"
@@ -79,6 +88,10 @@ tcpdump -U -n -i "$BRIDGE" -w "$WORK/bridge.pcap" "$FILTER" >/dev/null 2>&1 &
 CAP_PIDS+=("$!")
 tcpdump -U -n -i "$EXT_IF" -w "$WORK/external.pcap" "$FILTER" >/dev/null 2>&1 &
 CAP_PIDS+=("$!")
+if [[ -n "$EXT_IF6" && "$EXT_IF6" != "$EXT_IF" ]]; then
+  tcpdump -U -n -i "$EXT_IF6" -w "$WORK/external-ipv6.pcap" "$FILTER" >/dev/null 2>&1 &
+  CAP_PIDS+=("$!")
+fi
 sleep 2
 for pid in "${CAP_PIDS[@]}"; do
   kill -0 "$pid" 2>/dev/null || { echo "Packet capture failed to start (pid=$pid)" >&2; exit 1; }
@@ -88,6 +101,10 @@ done
 docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" >/dev/null 2>&1 || true
 docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" >/dev/null 2>&1 || true
 docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" >/dev/null 2>&1 || true
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  docker exec "$CONTAINER" dig -6 +time=2 +tries=1 @2606:4700:4700::1111 "v6-$STAMP.invalid" >/dev/null 2>&1 || true
+  docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "v6tcp-$STAMP.invalid" >/dev/null 2>&1 || true
+fi
 docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1.1.1.1:853 -servername cloudflare-dns.com >/dev/null 2>&1" || true
 sleep 2
 for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
@@ -103,7 +120,9 @@ count_query() {
 }
 {
   echo "capture_timestamp_utc=$STAMP"
-  echo "external_interface=$EXT_IF"
+  echo "external_interface_ipv4=$EXT_IF"
+  echo "external_interface_ipv6=${EXT_IF6:-not-requested}"
+  echo "ipv6_mode=${S5M_EGRESS_LAB_IPV6:-0}"
   echo "docker_bridge=$BRIDGE"
   echo "docker_network_driver=$(docker network inspect -f '{{.Driver}}' "$NETWORK")"
   echo "container_network_mode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$CONTAINER")"
@@ -115,6 +134,9 @@ count_query() {
     echo "external_dns_frames[$q]=$(count_query "$WORK/external.pcap" "$q")"
   done
   echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -s "$WORK/external-ipv6.pcap" ]]; then
+    echo "external_ipv6_dns_frames=$(tshark -r "$WORK/external-ipv6.pcap" -Y 'dns' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  fi
 } | tee "$WORK/summary.txt"
 
 cp "$CONFIG" "$WORK/egress-config.json"
