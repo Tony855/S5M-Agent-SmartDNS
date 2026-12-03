@@ -1,0 +1,36 @@
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+class LifecycleUnitContractTests(unittest.TestCase):
+    def test_service_is_opt_in_oneshot_and_uses_owned_controller(self):
+        service = (ROOT / "s5m-agent-egress.service").read_text()
+        self.assertIn("Type=oneshot", service)
+        self.assertIn("After=network-online.target docker.service", service)
+        self.assertIn("ConditionPathExists=/etc/s5m-agent-egress/config.json", service)
+        self.assertIn("/usr/local/libexec/s5m-agent-egress/controller.py apply", service)
+        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN", service)
+        self.assertIn("ProtectSystem=strict", service)
+        self.assertNotIn("ExecStartPre=-", service)
+
+    def test_timer_reconciles_after_boot_and_on_interval(self):
+        timer = (ROOT / "s5m-agent-egress.timer").read_text()
+        self.assertIn("OnBootSec=5s", timer)
+        self.assertIn("OnUnitActiveSec=15s", timer)
+        self.assertIn("Persistent=true", timer)
+        self.assertIn("Unit=s5m-agent-egress.service", timer)
+
+    def test_installer_validates_before_install_and_never_deploys_agent(self):
+        installer = (ROOT / "install-host-controller.sh").read_text()
+        self.assertLess(installer.index('controller.py" check'), installer.index('install -d'))
+        self.assertIn("systemctl enable --now s5m-agent-egress.timer", installer)
+        self.assertIn("systemctl start s5m-agent-egress.service", installer)
+        self.assertNotIn("docker compose", installer)
+        self.assertNotIn("docker restart", installer)
+        self.assertNotIn("nft flush", installer)
+
+
+if __name__ == "__main__":
+    unittest.main()

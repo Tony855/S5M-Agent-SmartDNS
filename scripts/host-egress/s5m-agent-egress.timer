@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodically reconcile S5M Agent host DNS egress rules
+
+[Timer]
+OnBootSec=5s
+OnUnitActiveSec=15s
+AccuracySec=2s
+Persistent=true
+Unit=s5m-agent-egress.service
+
+[Install]
+WantedBy=timers.target

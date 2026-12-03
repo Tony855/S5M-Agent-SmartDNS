@@ -20,6 +20,37 @@ host `inet` family with separate `input` and `forward` base chains:
 The rules are scoped to the Agent container's current bridge IP addresses.
 Re-run `apply` after container recreation or network-address changes.
 
+### Optional systemd reconciliation
+
+The opt-in host controller can be installed with `install-host-controller.sh`
+after creating and validating `/etc/s5m-agent-egress/config.json`. The
+installer checks the live Docker container before installing the units, then
+enables a oneshot service and a persistent timer. The service re-runs the
+existing atomic `apply` operation; the timer starts shortly after boot and
+reconciles every 15 seconds, so ordinary container recreation/IP drift is
+eventually corrected without replacing unrelated nftables tables.
+
+This first lifecycle stage is deliberately timer-based, not Docker-event
+driven. A container restart can therefore leave the previous IP rules in
+place until the next successful run. A failed reconciliation is visible in
+`systemctl status` and the journal, but this service does not yet publish a
+signed freshness attestation or integrate with Agent readiness. It does not
+close the startup gap before the first successful apply and must not be
+treated as zero-leak enforcement.
+
+Install only on a disposable/staging Docker host after reviewing the config:
+
+```sh
+sudo bash scripts/host-egress/install-host-controller.sh
+systemctl status s5m-agent-egress.timer
+journalctl -u s5m-agent-egress.service
+```
+
+The installer does not create/edit the config, deploy/restart the Agent,
+publish an image, or modify production automatically. Removing the service
+does not remove the firewall table; table removal remains an explicit,
+separate `controller.py remove` operation after verifying ownership.
+
 ### Docker embedded DNS is not yet proven covered
 
 Docker may expose its embedded resolver as `127.0.0.11` inside a container.
