@@ -148,6 +148,59 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenManagedRoutesResto
 	}
 }
 
+
+func TestRecoverInterruptedConfigTransactionRetainsJournalWhenControllerRestoreFails(t *testing.T) {
+	dir, _ := setupConfigTransactionFixture(t)
+	oldRestore := transactionRestoreFileSnapshot
+	t.Cleanup(func() { transactionRestoreFileSnapshot = oldRestore })
+	controllerPath := controllerConfigPath()
+	restoreErr := errors.New("injected controller hash restore failure")
+	transactionRestoreFileSnapshot = func(path string, data []byte, existed bool) error {
+		if path == controllerPath {
+			return restoreErr
+		}
+		return restoreFileSnapshot(path, data, existed)
+	}
+
+	record := configTransactionRecoveryRecord{
+		Version: 1, Phase: "prepared",
+		SmartDNS: transactionRecoveryFile{Data: []byte("previous-smartdns"), Existed: true},
+		Mihomo: transactionRecoveryFile{Data: []byte("previous-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{Data: []byte("previous-routes"), Existed: true},
+		Controller: transactionRecoveryFile{Data: []byte("previous-controller"), Existed: true},
+	}
+	for name, data := range map[string][]byte{
+		"smartdns.conf": []byte("candidate-smartdns"),
+		"config.yaml": []byte("candidate-mihomo"),
+		"controller-route-cidrs.json": []byte("candidate-routes"),
+		"controller-config.yaml": []byte("candidate-controller"),
+	} {
+		writeRecoveryFixtureFile(t, filepath.Join(dir, name), data)
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
+		t.Fatal(err)
+	}
+
+	err := recoverInterruptedConfigTransactionBeforeServices()
+	if !errors.Is(err, restoreErr) {
+		t.Fatalf("expected controller restore failure, got %v", err)
+	}
+	for name, want := range map[string]string{
+		"smartdns.conf": "previous-smartdns",
+		"config.yaml": "previous-mihomo",
+		"controller-route-cidrs.json": "previous-routes",
+		"controller-config.yaml": "candidate-controller",
+	} {
+		got, readErr := os.ReadFile(filepath.Join(dir, name))
+		if readErr != nil || string(got) != want {
+			t.Fatalf("%s = %q, err=%v; want %q", name, got, readErr, want)
+		}
+	}
+	if _, statErr := os.Stat(configTransactionRecoveryPath()); statErr != nil {
+		t.Fatalf("journal must remain so controller restore can retry: %v", statErr)
+	}
+}
+
 func TestReadConfigTransactionRecoveryRecordRejectsSymlink(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIHOMO_HOME", dir)
