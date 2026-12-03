@@ -36,7 +36,23 @@
 - 运行态 attestation 必须包含计划版本/哈希、容器 ID 与 IP、nftables read-back 哈希、最后成功 reconcile 时间；状态缺失或过期时 DNS readiness 必须 fail-closed。
 - Linux nftables 与 RouterOS firewall 分别实现，不能共享平台特定规则渲染逻辑。
 
-## 4. 下一批实施顺序
+## 4. Egress Plan v1 校验器已实现
+
+已新增 `scripts/host-egress/plan.py` 和 `scripts/host-egress/test_egress_plan.py`，并接入既有 `.github/workflows/dns-bootstrap-templates.yml`。
+
+当前 v1 数据契约要求：
+- 固定 `schema_version=1`、单调递增的正整数 generation、配置 SHA-256、UTC 生成/过期时间；有效期最长 24 小时。
+- 控制面必须是单一精确主机名或 IP 字面量，只允许 HTTPS/WSS 和明确端口 443/8443。
+- Bootstrap DoT 只能使用 canonical global IPv4/IPv6 字面地址；禁止主机名、重复项和地址族混用。
+- 代理端点必须逐条列出精确主机/IP、端口、传输类型、用途和来源字段；禁止 wildcard、后缀匹配、URL、CIDR 和重复 endpoint。
+- Mihomo Release / GeoIP MMDB / GeoSite 数据源必须逐条标记用途、来源及 SHA-256；未知数据源用途和未固定哈希拒绝。
+- 严格拒绝重复 JSON key、未知字段、超限列表和非预期类型。
+
+CI 结果：DNS Bootstrap 既有工作流中的 Egress Plan 专项 10 项单元测试全部通过（包含 Python 编译检查）。
+
+**重要限制：** 当前校验器只验证输入计划，不会从 Mihomo 活动配置自动提取 endpoint，不会做 DNS 解析，不会生成 nftables 规则，不会应用任何防火墙状态，也没有对计划签名。不能把“计划有效”当成“网络已隔离”。
+
+## 5. 下一批实施顺序
 
 1. 完成代理节点、provider、控制面、GeoIP/GeoSite 下载源的代码级 endpoint 清单，并为每类增加可测试的提取器。
 2. 定义 Egress Plan schema 和严格校验器；先做纯单元测试，不应用真实防火墙。
