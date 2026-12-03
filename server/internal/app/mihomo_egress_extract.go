@@ -247,7 +247,7 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			}
 			kind, _ := provider["type"].(string)
 			switch strings.ToLower(strings.TrimSpace(kind)) {
-			case "file":
+			case "file", "inline":
 				continue
 			case "http":
 			default:
