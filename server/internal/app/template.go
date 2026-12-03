@@ -164,6 +164,9 @@ func validateMihomoTemplate(yml string) error {
 	if err := validateMihomoTemplateSecurity(cfg); err != nil {
 		return err
 	}
+	if err := validateMihomoProxyGraph(yml, false); err != nil {
+		return fmt.Errorf("模板代理图安全校验失败: %w", err)
+	}
 	return nil
 }
 
@@ -794,6 +797,16 @@ func (a *App) handleRollbackNodeTemplate(w http.ResponseWriter, r *http.Request)
 			writeErr(w, 500, "读取节点配置备份失败")
 		}
 		return
+	}
+	if err := validateMihomoProxyGraph(previousYAML, false); err != nil {
+		writeErr(w, http.StatusConflict, "历史配置代理图校验失败，拒绝恢复: "+err.Error())
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(previousSource), "template") {
+		if err := validateMihomoTemplate(previousYAML); err != nil {
+			writeErr(w, http.StatusConflict, "历史模板安全校验失败，拒绝恢复: "+err.Error())
+			return
+		}
 	}
 	var currentYAML string
 	if err := tx.QueryRow("SELECT yaml_text FROM node_configs WHERE machine_code=?", code).Scan(&currentYAML); err != nil {
