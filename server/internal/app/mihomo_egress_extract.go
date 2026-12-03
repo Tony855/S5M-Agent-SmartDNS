@@ -41,18 +41,29 @@ func candidateHostPort(raw string, defaultPort int) (string, int, string, error)
 	port := defaultPort
 	if strings.Contains(raw, "://") {
 		u, err := url.Parse(raw)
-		if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil || u.Fragment != "" {
+		if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil {
 			return "", 0, "", fmt.Errorf("invalid endpoint URL")
 		}
-		// Mihomo DoH supports h3=true to force HTTP/3 over QUIC. Model that
-		// as a distinct UDP transport; never collapse it into ordinary HTTPS/TCP.
-		// Other URL parameters remain rejected until their routing and security
-		// semantics can be represented by the egress-plan schema.
+		// Mihomo DNS additional parameters are encoded in the URL fragment
+		// (for example #h3=true), not in the HTTP query string. Continue to
+		// accept the legacy query spelling conservatively, but reject duplicate
+		// or mixed parameter sources so the effective transport is unambiguous.
 		query := u.Query()
+		fragment, fragmentErr := url.ParseQuery(u.Fragment)
+		if fragmentErr != nil {
+			return "", 0, "", fmt.Errorf("invalid endpoint URL fragment parameters")
+		}
+		if len(query) > 0 && len(fragment) > 0 {
+			return "", 0, "", fmt.Errorf("endpoint URL cannot mix query and fragment parameters")
+		}
+		params := query
+		if len(fragment) > 0 {
+			params = fragment
+		}
 		h3 := false
-		if len(query) > 0 {
-			if len(query) != 1 || len(query["h3"]) != 1 || !strings.EqualFold(query.Get("h3"), "true") {
-				return "", 0, "", fmt.Errorf("unsupported endpoint URL query parameters")
+		if len(params) > 0 {
+			if len(params) != 1 || len(params["h3"]) != 1 || !strings.EqualFold(params.Get("h3"), "true") {
+				return "", 0, "", fmt.Errorf("unsupported endpoint URL parameters")
 			}
 			if !strings.EqualFold(u.Scheme, "https") {
 				return "", 0, "", fmt.Errorf("h3=true is supported only for HTTPS DNS endpoints")
