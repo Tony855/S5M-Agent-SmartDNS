@@ -33,6 +33,8 @@ proxies:
     port: 1080
 proxy-groups: []
 rules:
+  # Mihomo's DNS client must reach only the local SmartDNS listener.
+  - IP-CIDR,127.0.0.1/32,DIRECT,no-resolve
   - DOMAIN-SUFFIX,v2net.cc,DIRECT
   - PROCESS-NAME,smartdns,DIRECT
   - MATCH,REJECT
