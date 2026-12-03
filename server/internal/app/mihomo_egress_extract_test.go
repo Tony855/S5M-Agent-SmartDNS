@@ -35,7 +35,7 @@ proxy-providers:
 	if err != nil {
 		t.Fatal(err)
 	}
-	var nodes, providers, dns int
+	var nodes, providers, dns, bootstrap int
 	for _, item := range got {
 		switch item.Purpose {
 		case "proxy-node":
@@ -48,6 +48,11 @@ proxy-providers:
 			if item.DirectAllowlist {
 				t.Errorf("provider download must not be a direct allowlist candidate: %+v", item)
 			}
+		case "dns-bootstrap-dot":
+			bootstrap++
+			if !item.DirectAllowlist || item.Transport != "tls" {
+				t.Errorf("literal DoT bootstrap should be explicit: %+v", item)
+			}
 		case "dns-upstream-routed":
 			dns++
 			if item.DirectAllowlist {
@@ -55,8 +60,8 @@ proxy-providers:
 			}
 		}
 	}
-	if nodes != 2 || providers != 1 || dns != 3 {
-		t.Fatalf("unexpected inventory counts: nodes=%d providers=%d dns=%d; all=%+v", nodes, providers, dns, got)
+	if nodes != 2 || providers != 1 || dns != 1 || bootstrap != 2 {
+		t.Fatalf("unexpected inventory counts: nodes=%d providers=%d dns=%d bootstrap=%d; all=%+v", nodes, providers, dns, bootstrap, got)
 	}
 }
 
@@ -78,6 +83,8 @@ func TestExtractMihomoEgressRejectsMalformedProviderAndDNS(t *testing.T) {
 		"proxy-providers:\n  bad:\n    type: http\n",
 		"dns:\n  nameserver: 42\n",
 		"dns:\n  nameserver:\n    - https://*.example.net/dns-query\n",
+		"dns:\n  default-nameserver:\n    - tls://resolver.example.net\n",
+		"dns:\n  proxy-server-nameserver:\n    - https://223.5.5.5/dns-query\n",
 	} {
 		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
 			t.Errorf("expected malformed provider/DNS rejection for %q", config)
