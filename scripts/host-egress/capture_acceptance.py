@@ -102,9 +102,20 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
                   "IPv6 transport probe must not reach external interface")
 
     failed = [item for item in checks if not item["passed"]]
+    # A passing result is deliberately scoped to the packet filters exercised
+    # above. These limits travel with the machine-readable report so a consumer
+    # cannot mistake port visibility for a successful encrypted-DNS exchange.
+    limitations = [
+        "TCP/443 is only a generic egress-capture positive control; no DoH request or DNS response is performed.",
+        "TCP/853 is a port-level probe; TLS handshake success and a DNS-over-TLS query are not asserted.",
+        "UDP/853 is a datagram-level probe; no QUIC handshake or DNS-over-QUIC query is performed.",
+        "No HTTP/3 DNS request is performed or validated.",
+        "This report does not prove that SmartDNS or Mihomo selected the intended proxy path.",
+    ]
     return {"schema_version": 1, "status": "fail" if failed else "pass",
             "checks_total": len(checks), "checks_passed": len(checks) - len(failed),
-            "checks_failed": len(failed), "checks": checks}
+            "checks_failed": len(failed), "checks": checks,
+            "limitations": limitations}
 
 
 def main() -> int:
