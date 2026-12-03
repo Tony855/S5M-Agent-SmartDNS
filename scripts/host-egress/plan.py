@@ -176,7 +176,8 @@ def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
         if key in seen:
             raise PlanError("proxy_endpoints contains a duplicate endpoint")
         seen.add(key)
-        parsed_proxies.append(endpoint)\n        endpoints_for_ttl.append(endpoint)
+        parsed_proxies.append(endpoint)
+        endpoints_for_ttl.append(endpoint)
 
     sources = plan["data_sources"]
     if not isinstance(sources, list) or len(sources) > 64:
