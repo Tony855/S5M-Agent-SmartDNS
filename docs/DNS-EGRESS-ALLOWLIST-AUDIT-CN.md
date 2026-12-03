@@ -191,16 +191,18 @@ upstream release metadata itself.
 under an exclusive advisory lock. It rejects replay and rollback, rejects
 symlinked state/lock files, requires bounded regular state and a strict v1
 schema, writes a mode-0600 temporary file, fsyncs it, atomically replaces the
-state, and fsyncs the parent directory. The plan generator now requires an
-explicit `--generation-state` path and advances this state before writing a
-new plan. A failed output write can consume a generation; operators must issue
-a higher generation on retry rather than reusing a prior number.
+state, and fsyncs the parent directory. The plan generator requires an explicit
+`--generation-state` path. It advances the state and holds the lock until the
+corresponding plan file has been atomically replaced and its parent directory
+synced, preventing concurrent older plans from overwriting newer output. A
+failed output write can consume a generation; operators must issue a higher
+generation on retry rather than reusing a prior number.
 
 In production the state path, lock and parent directories must be root-owned
 and not group/world writable. The state is local to one host: multi-host
 coordination, backup/restore rollback protection, and trust-store key rotation
 remain separate operational requirements. CI tests cover increasing values,
-replay/rollback, corrupt JSON and symlink rejection. No production state file
+replay/rollback, transaction lock serialization, corrupt JSON and symlink rejection. No production state file
 has been created or modified.
 
 
