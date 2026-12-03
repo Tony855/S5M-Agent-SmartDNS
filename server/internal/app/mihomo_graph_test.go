@@ -208,3 +208,32 @@ rules:
 		t.Fatal("expected business DIRECT rule before SmartDNS route to be rejected")
 	}
 }
+
+func TestValidateMihomoProxyGraphAllowsExactControllerIPBeforeSmartDNS(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups: []
+rules:
+  - DOMAIN-SUFFIX,v2net.cc,DIRECT
+  - IP-CIDR,198.51.100.20/32,DIRECT,no-resolve
+  - PROCESS-NAME,smartdns,node-a
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err != nil {
+		t.Fatalf("exact controller IP bypass should be accepted: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsBroadIPBypassBeforeSmartDNS(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups: []
+rules:
+  - IP-CIDR,198.51.100.0/24,DIRECT,no-resolve
+  - PROCESS-NAME,smartdns,node-a
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err == nil {
+		t.Fatal("broad direct CIDR before SmartDNS route must be rejected")
+	}
+}
