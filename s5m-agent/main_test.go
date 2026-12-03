@@ -2075,7 +2075,7 @@ func TestSetCentralRouteExclusionsKeepsCurrentManagedCIDRWithoutChange(t *testin
 			},
 		},
 		"rules": []interface{}{
-			"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+			"DOMAIN,bind.v2net.cc,DIRECT",
 			"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 			"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
 			"MATCH,Proxy",
@@ -2141,7 +2141,7 @@ func TestEnsureV2NetDirectRulePrecedesMatchAndIsIdempotent(t *testing.T) {
 		t.Fatal("expected v2net.cc direct rule to be inserted")
 	}
 	rules := cfg["rules"].([]interface{})
-	if len(rules) != 3 || rules[1] != "DOMAIN-SUFFIX,v2net.cc,DIRECT" || rules[2] != "MATCH,Proxy" {
+	if len(rules) != 3 || rules[1] != "DOMAIN,bind.v2net.cc,DIRECT" || rules[2] != "MATCH,Proxy" {
 		t.Fatalf("unexpected rule order: %#v", rules)
 	}
 	if ensureV2NetDirectRule(cfg) {
@@ -2155,7 +2155,7 @@ func TestEnsureV2NetDirectRuleAddsRulesWhenMissing(t *testing.T) {
 		t.Fatal("expected direct rule to be added when rules block is missing")
 	}
 	rules, ok := cfg["rules"].([]interface{})
-	if !ok || len(rules) != 1 || rules[0] != "DOMAIN-SUFFIX,v2net.cc,DIRECT" {
+	if !ok || len(rules) != 1 || rules[0] != "DOMAIN,bind.v2net.cc,DIRECT" {
 		t.Fatalf("unexpected rules: %#v", cfg["rules"])
 	}
 }
@@ -2164,7 +2164,7 @@ func TestEnsureV2NetDirectRuleMovesRuleBeforeMatch(t *testing.T) {
 	cfg := map[string]interface{}{
 		"rules": []interface{}{
 			"MATCH,Proxy",
-			"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+			"DOMAIN,bind.v2net.cc,DIRECT",
 			"DOMAIN,example.com,DIRECT",
 		},
 	}
@@ -2172,7 +2172,7 @@ func TestEnsureV2NetDirectRuleMovesRuleBeforeMatch(t *testing.T) {
 		t.Fatal("expected misplaced direct rule to be moved before MATCH")
 	}
 	rules := cfg["rules"].([]interface{})
-	if len(rules) != 3 || rules[0] != "DOMAIN-SUFFIX,v2net.cc,DIRECT" || rules[1] != "MATCH,Proxy" || rules[2] != "DOMAIN,example.com,DIRECT" {
+	if len(rules) != 3 || rules[0] != "DOMAIN,bind.v2net.cc,DIRECT" || rules[1] != "MATCH,Proxy" || rules[2] != "DOMAIN,example.com,DIRECT" {
 		t.Fatalf("unexpected rule order after repair: %#v", rules)
 	}
 	if ensureV2NetDirectRule(cfg) {
@@ -2183,9 +2183,9 @@ func TestEnsureV2NetDirectRuleMovesRuleBeforeMatch(t *testing.T) {
 func TestEnsureV2NetDirectRuleDeduplicatesExistingRules(t *testing.T) {
 	cfg := map[string]interface{}{
 		"rules": []interface{}{
-			"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+			"DOMAIN,bind.v2net.cc,DIRECT",
 			"DOMAIN,example.com,DIRECT",
-			"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+			"DOMAIN,bind.v2net.cc,DIRECT",
 			"MATCH,Proxy",
 		},
 	}
@@ -2193,7 +2193,7 @@ func TestEnsureV2NetDirectRuleDeduplicatesExistingRules(t *testing.T) {
 		t.Fatal("expected duplicate direct rules to be normalized")
 	}
 	rules := cfg["rules"].([]interface{})
-	if len(rules) != 3 || rules[0] != "DOMAIN,example.com,DIRECT" || rules[1] != "DOMAIN-SUFFIX,v2net.cc,DIRECT" || rules[2] != "MATCH,Proxy" {
+	if len(rules) != 3 || rules[0] != "DOMAIN,example.com,DIRECT" || rules[1] != "DOMAIN,bind.v2net.cc,DIRECT" || rules[2] != "MATCH,Proxy" {
 		t.Fatalf("unexpected deduplicated rule order: %#v", rules)
 	}
 }
@@ -2215,9 +2215,9 @@ func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.
 	if !ok {
 		t.Fatalf("SmartDNS default nameserver-policy missing: %#v", dns["nameserver-policy"])
 	}
-	resolvers, ok := policy["+.v2net.cc"].([]interface{})
+	resolvers, ok := policy["bind.v2net.cc"].([]interface{})
 	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
-		t.Fatalf("controller domain must use independent DoT resolvers: %#v", policy["+.v2net.cc"])
+		t.Fatalf("controller domain must use independent DoT resolvers: %#v", policy["bind.v2net.cc"])
 	}
 	mode, ok := dns["fake-ip-filter-mode"].(string)
 	if !ok || mode != "blacklist" {
@@ -2271,7 +2271,7 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 			},
 		},
 		"rules": []interface{}{
-			"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+			"DOMAIN,bind.v2net.cc,DIRECT",
 			"PROCESS-NAME,smartdns,PROXY",
 			"MATCH,REJECT",
 		},
@@ -2285,9 +2285,9 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	}
 	dns := cfg["dns"].(map[string]interface{})
 	policy := dns["nameserver-policy"].(map[string]interface{})
-	resolvers, ok := policy["+.v2net.cc"].([]interface{})
+	resolvers, ok := policy["bind.v2net.cc"].([]interface{})
 	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
-		t.Fatalf("v2net.cc must use independent DoT resolvers: %#v", policy["+.v2net.cc"])
+		t.Fatalf("v2net.cc must use independent DoT resolvers: %#v", policy["bind.v2net.cc"])
 	}
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("existing DNS policy was not preserved: %#v", policy)
@@ -2308,7 +2308,7 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	}
 	rules := cfg["rules"].([]interface{})
 	want := []interface{}{
-		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+		"DOMAIN,bind.v2net.cc,DIRECT",
 		"PROCESS-NAME,smartdns,PROXY",
 		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
@@ -2339,12 +2339,12 @@ func TestSetCentralRouteExclusionsInstallsDNSBootstrapBeforeLookup(t *testing.T)
 		t.Fatalf("DNS bootstrap must be installed before controller DNS lookup: %#v", cfg["dns"])
 	}
 	policy, ok := dns["nameserver-policy"].(map[string]interface{})
-	if !ok || fmt.Sprint(policy["+.v2net.cc"]) != fmt.Sprint([]interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}) {
+	if !ok || fmt.Sprint(policy["bind.v2net.cc"]) != fmt.Sprint([]interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}) {
 		t.Fatalf("v2net.cc bootstrap policy missing after lookup failure: %#v", dns["nameserver-policy"])
 	}
 	rules := cfg["rules"].([]interface{})
 	for _, required := range []string{
-		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+		"DOMAIN,bind.v2net.cc,DIRECT",
 		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
 	} {
