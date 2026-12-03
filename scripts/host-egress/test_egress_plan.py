@@ -1,7 +1,10 @@
 import importlib.util
+import hashlib
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -155,6 +158,28 @@ class EgressPlanTests(unittest.TestCase):
         second = planmod.canonical_plan_hash(dict(item), now=NOW)
         self.assertEqual(first, second)
         self.assertEqual(len(first), 64)
+
+    def test_cli_requires_and_checks_active_config_artifact(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            config = root / "active.yaml"
+            config_raw = b"proxies: []\\ndns: {}\\n"
+            config.write_bytes(config_raw)
+            item = valid_plan()
+            item["config_sha256"] = hashlib.sha256(config_raw).hexdigest()
+            plan_path = root / "plan.json"
+            plan_path.write_text(json.dumps(item), encoding="utf-8")
+            stdout = StringIO()
+            with redirect_stdout(stdout):
+                self.assertEqual(planmod.main([str(plan_path), "--config-file", str(config)]), 0)
+            self.assertIn('"valid": true', stdout.getvalue())
+
+            item["config_sha256"] = "c" * 64
+            plan_path.write_text(json.dumps(item), encoding="utf-8")
+            stderr = StringIO()
+            with redirect_stderr(stderr):
+                self.assertEqual(planmod.main([str(plan_path), "--config-file", str(config)]), 1)
+            self.assertIn("does not match the active config artifact", stderr.getvalue())
 
     def test_load_plan_size_limit(self):
         with tempfile.TemporaryDirectory() as td:
