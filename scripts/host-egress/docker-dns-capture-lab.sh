@@ -91,6 +91,10 @@ docker exec "$CONTAINER" python3 -c 'import socket' >/dev/null || {
   echo "The netshoot container must provide Python 3 for UDP/853 port-level probes" >&2
   exit 2
 }
+docker exec "$CONTAINER" sh -c 'command -v curl >/dev/null && curl --help all | grep -q -- --doh-url' || {
+  echo "The pinned lab image must provide curl with DoH support (--doh-url)" >&2
+  exit 2
+}
 
 # The controller discovers the container's live bridge addresses and installs only its owned table.
 CONFIG_CREATED=1
@@ -139,8 +143,18 @@ for qtype in A AAAA; do
     docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "$Q_V6_TCP" "$qtype" >/dev/null 2>&1 || true
   fi
 done
-# Allowed TCP/443 connectivity is a capture positive control. It does not
-# exercise or certify DoH; it only proves the external capture sees egress.
+# Execute a real DoH lookup through a pinned literal endpoint address.
+# The DNS endpoint hostname is certificate-validated by curl; --resolve avoids
+# using the container's ordinary resolver to bootstrap dns.google itself.
+# The current narrow guard does not block TCP/443, so external visibility is
+# an expected policy-gap finding and must make the acceptance report fail.
+DOH_QUERY_SUCCESS=0
+if docker exec "$CONTAINER" curl --fail --silent --show-error --max-time 12 \
+    --resolve dns.google:443:8.8.8.8 \
+    --doh-url https://dns.google/dns-query https://example.com/ -o /dev/null; then
+  DOH_QUERY_SUCCESS=1
+fi
+# Separate generic HTTPS control proves the external capture interface is live.
 docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(); s.settimeout(3); s.connect_ex(("1.1.1.1",443)); s.close()' || true
 if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
   docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(socket.AF_INET6); s.settimeout(3); s.connect_ex(("2606:4700:4700::1111",443)); s.close()' || true
@@ -207,6 +221,9 @@ count_external_query() {
   echo "external_tcp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "bridge_tcp443_control_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_tcp443_control_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "doh_query_success=$DOH_QUERY_SUCCESS"
+  echo "bridge_doh_tcp443_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 443 && ip.dst == 8.8.8.8' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_doh_tcp443_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 443 && ip.dst == 8.8.8.8' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
 
   echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   if [[ -n "$EXT_IF6" ]]; then

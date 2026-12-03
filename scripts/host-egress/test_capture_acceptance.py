@@ -19,6 +19,9 @@ def metrics(ipv6=False):
         values[f"external_dns_{label}_frames[e.example.com]"] = "0"
     values["bridge_tcp443_control_frames"] = "1"
     values["external_tcp443_control_frames"] = "1"
+    values["doh_query_success"] = "1"
+    values["bridge_doh_tcp443_frames"] = "1"
+    values["external_doh_tcp443_frames"] = "0"
     for transport in ("udp", "tcp"):
         values[f"bridge_{transport}853_probe_frames"] = "1"
         values[f"external_{transport}853_probe_frames"] = "0"
@@ -62,7 +65,7 @@ class CaptureAcceptanceTests(unittest.TestCase):
         report = verify(metrics(), self.names, False)
         self.assertEqual(report["status"], "pass")
         self.assertEqual(report["checks_failed"], 0)
-        self.assertTrue(any("no DoH request" in item for item in report["limitations"]))
+        self.assertTrue(any("IPv4-only" in item for item in report["limitations"]))
         self.assertTrue(any("no QUIC handshake" in item for item in report["limitations"]))
         self.assertTrue(any("No HTTP/3 DNS request" in item for item in report["limitations"]))
 
@@ -99,6 +102,21 @@ class CaptureAcceptanceTests(unittest.TestCase):
         values = metrics()
         values["external_tcp443_control_frames"] = "0"
         self.assertEqual(verify(values, self.names, False)["status"], "fail")
+
+    def test_direct_doh_external_egress_fails(self):
+        values = metrics()
+        values["external_doh_tcp443_frames"] = "1"
+        report = verify(values, self.names, False)
+        self.assertEqual(report["status"], "fail")
+        failed = {item["name"] for item in report["checks"] if not item["passed"]}
+        self.assertIn("ipv4_doh_external_negative", failed)
+
+    def test_missing_doh_positive_control_fails(self):
+        values = metrics()
+        values["doh_query_success"] = "0"
+        values["bridge_doh_tcp443_frames"] = "0"
+        report = verify(values, self.names, False)
+        self.assertEqual(report["status"], "fail")
 
     def test_external_udp853_and_tcp853_leaks_fail(self):
         for transport in ("udp", "tcp"):

@@ -70,6 +70,16 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
     check("ipv4_tcp443_external_positive", external_443 > 0, external_443,
           "allowed TCP/443 control must be visible on external interface")
 
+    doh_success = count(values, "doh_query_success")
+    doh_bridge = count(values, "bridge_doh_tcp443_frames")
+    doh_external = count(values, "external_doh_tcp443_frames")
+    check("ipv4_doh_query_positive", doh_success == 1, doh_success,
+          "curl must complete a certificate-validated DNS-over-HTTPS lookup")
+    check("ipv4_doh_bridge_positive", doh_bridge > 0, doh_bridge,
+          "the DoH TLS exchange to the pinned resolver must appear on Docker bridge")
+    check("ipv4_doh_external_negative", doh_external == 0, doh_external,
+          "direct DoH traffic must not reach the external interface")
+
     for transport in ("udp", "tcp"):
         bridge = count(values, f"bridge_{transport}853_probe_frames")
         external = count(values, f"external_{transport}853_probe_frames")
@@ -106,7 +116,7 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
     # above. These limits travel with the machine-readable report so a consumer
     # cannot mistake port visibility for a successful encrypted-DNS exchange.
     limitations = [
-        "TCP/443 is only a generic egress-capture positive control; no DoH request or DNS response is performed.",
+        "The DoH probe is IPv4-only and uses curl with a pinned dns.google endpoint address; IPv6 DoH is not exercised.",
         "TCP/853 is a port-level probe; TLS handshake success and a DNS-over-TLS query are not asserted.",
         "UDP/853 is a datagram-level probe; no QUIC handshake or DNS-over-QUIC query is performed.",
         "No HTTP/3 DNS request is performed or validated.",
