@@ -256,8 +256,8 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 				target = strings.TrimSpace(preRule[2])
 			}
 			// Only a single exact hostname or host-address bypass may precede
-				// SmartDNS. DOMAIN-SUFFIX is intentionally forbidden: even the
-				// controller's parent domain would create a broad DIRECT escape.
+			// SmartDNS. DOMAIN-SUFFIX is intentionally forbidden: even the
+			// controller's parent domain would create a broad DIRECT escape.
 			if kind == "DOMAIN" && len(preRule) == 3 &&
 				strings.TrimSpace(preRule[1]) != "" &&
 				!strings.ContainsAny(strings.TrimSpace(preRule[1]), "*+/ ") &&
