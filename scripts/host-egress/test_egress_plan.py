@@ -100,6 +100,21 @@ class EgressPlanTests(unittest.TestCase):
             with self.subTest(addresses=addresses), self.assertRaises(planmod.PlanError):
                 planmod.validate_plan(item, now=NOW)
 
+    def test_rejects_private_shared_and_special_endpoint_addresses(self):
+        for address in ("10.0.0.7", "172.16.0.8", "192.168.1.9",
+                        "100.64.0.10", "198.18.0.1", "192.0.2.10",
+                        "2001:db8::10", "fc00::1", "fe80::1"):
+            item = valid_plan()
+            item["controller"]["host"] = address
+            item["controller"]["resolved_addresses"] = [address]
+            with self.subTest(host=address), self.assertRaises(planmod.PlanError):
+                planmod.validate_plan(item, now=NOW)
+
+            item = valid_plan()
+            item["proxy_endpoints"][0]["resolved_addresses"] = [address]
+            with self.subTest(resolved_address=address), self.assertRaises(planmod.PlanError):
+                planmod.validate_plan(item, now=NOW)
+
     def test_rejects_non_string_endpoint_enums(self):
         for field, value in (("transport", []), ("purpose", {})):
             item = valid_plan()
