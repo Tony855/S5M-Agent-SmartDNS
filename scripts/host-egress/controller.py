@@ -149,7 +149,7 @@ def render_nft(addresses: list, bootstrap: dict, table: str = TABLE) -> str:
 
 
 def run_nft(script: str, *, check_only: bool = False) -> None:
-    args = ["nft", "-c" if check_only else "-f", "-"]
+    args = ["nft"] + (["-c", "-f"] if check_only else ["-f"]) + ["-"]
     proc = subprocess.run(args, input=script, text=True, capture_output=True)
     if proc.returncode:
         raise GuardError(f"nft {'check' if check_only else 'apply'} failed: {proc.stderr.strip()}")
