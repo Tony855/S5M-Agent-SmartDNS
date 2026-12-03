@@ -222,6 +222,9 @@ func validateMihomoTemplateSecurity(cfg map[string]any) error {
 		if !ok {
 			return fmt.Errorf("rules[%d] 必须是字符串", i)
 		}
+		if strings.EqualFold(strings.TrimSpace(rule), "MATCH,REJECT") {
+			continue
+		}
 		parts := strings.Split(rule, ",")
 		if len(parts) < 3 {
 			return fmt.Errorf("rules[%d] 格式无效", i)
