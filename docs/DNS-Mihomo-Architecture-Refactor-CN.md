@@ -147,3 +147,79 @@ SmartDNS 的 service run loop 必须区分：
 - Phase 5：加入集成/故障注入/IPv6/泄露验收，完成灰度部署文档。
 
 每个阶段单独提交、CI 通过后再进入下一阶段。生产部署必须另行确认版本和维护窗口；不得自动触发破坏性数据重置。
+
+
+## 9. 默认配置与代理配置：独立审计范围（新增强制要求）
+
+本重构必须覆盖四类配置源，不能只检查最终写入 `/data/config.yaml` 的结果：
+
+1. **镜像默认配置**：`s5m-agent/default-config-no-smartdns.yaml`、`s5m-agent/smartdns/default-config-smartdns.yaml`、`s5m-agent/default-config-routeros.yaml`。
+2. **Agent 初始化与迁移**：`cont-init.d/10-mihomo-config`、`15-no-smartdns-migrate`、SmartDNS 初始化脚本、已有 `/data/config.yaml` 保留/升级策略。
+3. **主控生成配置**：`server/internal/app/configgen.go` 的 `baseTemplate`、`normalizeAgentProxyConfig`、SmartDNS DNS 注入/回退、TUN route exclusion、节点和代理组生成。
+4. **管理员模板与合并**：`server/internal/app/template.go`、模板校验、模板发布/应用/回滚，以及 `mergeManagedProxySections` 等自定义配置合并逻辑。
+
+四类配置必须通过同一套机器可执行的安全策略校验器。每个镜像 flavor、每个 SmartDNS 状态、每个 routing mode 都必须有 fixture，不能只对某一份 YAML 做字符串断言。
+
+### 9.1 第一轮源码审计已确认的问题
+
+以下是对基线 `c902594` 的源码观察，不是推测：
+
+| 文件/位置 | 观察结果 | 风险/后续动作 |
+|---|---|---|
+| `server/internal/app/template.go` 的 `defaultMihomoTemplate` | 默认模板包含 `MATCH,DIRECT`，且普通 DNS nameserver 固定为 `127.0.0.1:6053` | 默认模板本身不满足 fail-closed；SmartDNS 未启用或 listener 不存在时会形成失效依赖；必须重构模板默认值和发布校验 |
+| `server/internal/app/template.go` 的 `validateMihomoTemplate` | 当前主要检查 YAML、secret、tun/dns 类型 | 不足以阻止 `MATCH,DIRECT`、明文 DNS、未授权 DIRECT、SmartDNS loopback 失效引用、错误代理组和不安全 TUN |
+| `server/internal/app/configgen.go` 的 `baseTemplate` | 基准配置直接引用 6053 与 6054，并包含 DoH fallback 与 GeoIP fallback filter | 必须验证 SmartDNS disabled、未 ACK、per-client、shared 各分支是否都能覆盖/清理这些引用；GeoIP/MMDB 不能阻塞 DNS bootstrap |
+| `s5m-agent/default-config.yaml` 与 `s5m-agent/default-config-no-smartdns.yaml` | 两个文件在基线内容完全相同，均是 no-SmartDNS DoH 默认配置 | 重复源易产生版本漂移；应明确唯一 canonical template，其他镜像通过构建/测试生成或校验一致 |
+| `s5m-agent/smartdns/default-config-smartdns.yaml` | SmartDNS 默认配置使用 6053/6054，并对 v2net.cc 与 bootstrap DoT 配置 DIRECT 例外 | 必须将 bootstrap 例外明确列入受控威胁模型，并用防火墙/抓包验证；不能把例外误称为普通 DNS 零外泄 |
+| `s5m-agent/default-config-routeros.yaml` | RouterOS 默认配置关闭 TUN，但保留独立的 DNS bootstrap 与规则配置 | 必须单独验证 RouterOS Container 能力、宿主路由约束和 IPv6，不得套用 Linux TUN 验收结果 |
+
+### 9.2 默认配置必须按生命周期建模
+
+必须覆盖：
+- clean volume、首次启动、未绑定 Agent；
+- 已绑定但尚未收到首份主控配置；
+- SmartDNS 镜像启用/禁用；
+- SmartDNS desired state 与 ACK 不一致；
+- shared / per-client；
+- 升级时保留旧配置、旧配置迁移失败、回滚；
+- RouterOS 与普通 Linux 容器；
+- 代理节点为空、节点域名不可解析、代理组成员全部禁用。
+
+每个场景都必须定义允许的 resolver、允许的 egress、预期 readiness 状态。配置未就绪时必须是明确的 `waiting` / `degraded` / `failed`，不能静默沿用 DIRECT 或宣称 ready。
+
+### 9.3 生成代理配置的完整结构审计
+
+生成配置不能只审计 DNS 段，还必须审计：
+- proxies：节点类型、server hostname/IP、端口、TLS、Reality、WS/gRPC 等传输参数、UDP 能力、凭据保密；
+- proxy-groups：成员引用完整性、环引用、空组、策略组类型、fallback/url-test 的探测 URL 与 bootstrap 路径；
+- rules：规则优先级、重复/冲突规则、SmartDNS 规则必须位于 catch-all 前，最终规则必须 fail-closed；
+- DNS：nameserver、fallback、nameserver-policy、default-nameserver、proxy-server-nameserver、respect-rules、fake-ip、IPv6；
+- TUN：auto-route、strict-route、dns-hijack、route-exclude-address、IPv4/IPv6 对称性，代理 endpoint 排除项不得变成 DNS 绕行白名单；
+- listeners：per-client listener 只能 loopback 绑定，端口不冲突，出站代理引用必须存在；
+- external-controller、mixed-port 与其他监听器：默认 loopback，不意外暴露；
+- config merge：用户自定义规则不得覆盖强制 DNS 安全策略；合并后必须重新运行完整 validator。
+
+### 9.4 配置安全策略校验器
+
+新增统一的结构化 validator（建议基于 YAML AST，而非字符串 grep），至少拒绝：
+- `MATCH,DIRECT`、SmartDNS process rule 指向 DIRECT、SmartDNS proxy group 包含 DIRECT；
+- 未授权 `nameserver` / fallback 明文 UDP/TCP DNS；
+- SmartDNS disabled 时引用 6053/6054，或启用时缺少对应 listener / routing plan；
+- 任何未声明的 DIRECT DNS egress、任意公网 DNS IP 的 DIRECT 规则；
+- proxy group 引用不存在节点、环路、空成员或不允许的 DIRECT fallback；
+- SmartDNS 路由规则落在 `MATCH` 之后，或 catch-all 缺失/不是 REJECT；
+- DNS/代理 bootstrap 依赖自身代理链形成环路；
+- IPv6 DNS 被启用但 IPv6 TUN/egress enforcement 未配置；
+- RouterOS flavor 含不支持的 TUN/iptables/nftables 假设；
+- duplicate YAML keys、类型错配、合并后产生的策略覆盖。
+
+Validator 应返回稳定的错误码、JSON path、风险等级和修复提示，供主控 UI 与 Agent ACK 使用。不能只返回一段不稳定的 Mihomo CLI 原始日志。
+
+### 9.5 统一配置产物与测试策略
+
+- 建立 canonical default fragments / typed config model，避免 SmartDNS、no-SmartDNS、RouterOS 三份默认配置复制粘贴漂移。
+- 由同一构建器生成默认配置和主控配置；镜像内置配置只作为 clean bootstrap seed，主控生成配置必须经过同一 validator。
+- 对生成配置执行 Mihomo 对应版本的 `-t` 校验，再执行策略 validator；两者不能互相替代。
+- golden fixtures 覆盖全部 flavor/lifecycle/routing mode；测试配置结构，不只测试字符串。
+- 加入 DNS 请求与 egress packet capture / network namespace tests，证明失败关闭且没有未经授权的直连。
+- 对每个配置记录 source、schema version、revision、SHA256、SmartDNS mode、routing mode、validator version 与 ACK；回滚只能回滚到最近一次已验证配置。
