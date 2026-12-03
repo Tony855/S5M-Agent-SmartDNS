@@ -1071,7 +1071,7 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 			return "", fmt.Errorf("按客户端独立出口尚未接入隔离 DNS 运行时或通过 Agent ingress 合同发布，拒绝生成普通配置")
 		}
 		applySharedFallback = strings.TrimSpace(machineCode) != "" && !nodeSmartDNSDisabled && !noSmartDNSAgent
-	} else if !routingSettingExists && strings.TrimSpace(machineCode) != "" &&
+	} else if strings.TrimSpace(machineCode) != "" &&
 		strings.EqualFold(strings.TrimSpace(settings["smartdns_enabled_"+machineCode]), "true") && !noSmartDNSAgent {
 		routing = SmartDNSRoutingConfig{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSDefaultStrategy}
 		applySharedFallback = true
