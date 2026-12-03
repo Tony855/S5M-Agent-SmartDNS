@@ -181,3 +181,14 @@ rules:
 		t.Fatal("expected dangling MATCH target to be rejected")
 	}
 }
+
+func TestValidateMihomoProxyGraphRejectsSmartDNSPassAndGlobalTargets(t *testing.T) {
+	for _, target := range []string{"PASS", "GLOBAL", "COMPATIBLE"} {
+		t.Run(target, func(t *testing.T) {
+			input := "proxies: []\nproxy-groups: []\nrules:\n  - PROCESS-NAME,smartdns," + target + "\n  - MATCH,REJECT\n"
+			if err := validateMihomoProxyGraph(input, true); err == nil {
+				t.Fatalf("expected unsafe SmartDNS built-in target %q to be rejected", target)
+			}
+		})
+	}
+}
