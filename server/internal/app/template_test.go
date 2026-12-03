@@ -42,6 +42,7 @@ func TestDefaultMihomoTemplateIsUsableStarter(t *testing.T) {
 		"enable: true",
 		"respect-rules: true",
 		"MATCH,REJECT",
+		"DOMAIN,bind.v2net.cc,DIRECT",
 	} {
 		if !strings.Contains(defaultMihomoTemplate, want) {
 			t.Errorf("default template missing %q", want)
