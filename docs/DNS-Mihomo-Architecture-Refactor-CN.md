@@ -268,6 +268,8 @@ Validator 应返回稳定的错误码、JSON path、风险等级和修复提示�
 - 最终必须且只能有一条位于末尾的 `MATCH`；
 - SmartDNS process rule 不得指向 `DIRECT`，不得指向可间接到达 `DIRECT` 的 group；
 - `SMARTDNS-PROXY` 不得直接或间接包含 `DIRECT`；
+- SmartDNS process rule 之前只允许精确的控制端例外：`DOMAIN-SUFFIX,v2net.cc,DIRECT`、一个精确 `DOMAIN,<controller-host>,DIRECT`，或一个带 `no-resolve` 的单 IP 主控例外（/32 或 /128）；
+- 拒绝任何 GEOIP、业务 DOMAIN-SUFFIX、SRC-IP-CIDR 等业务规则抢在 SmartDNS route 之前，以免 DNS 出口继承业务 DIRECT 策略；
 - SmartDNS shared desired state 启用时，必须恰好有一条 process route；无可用代理时由 shared routing plan 显式使用 `REJECT`。
 
 校验已接入：
@@ -277,7 +279,7 @@ Validator 应返回稳定的错误码、JSON path、风险等级和修复提示�
 
 新增测试覆盖 dangling member、重复名称、group cycle、SmartDNS 直接/间接 DIRECT、缺失 SmartDNS route、无代理 REJECT、provider 引用、错误 MATCH target 和 malformed group collection。
 
-代理图校验阶段的代码验证提交：`adc98222a64af4b38e2a522b974085587b1b5838`。随后 GeoIP fail-closed 修复与回归测试提交：`ba16269e032fe3d1002177ddda2408a5a3c29af5`。六组 Actions 在该代码提交上均完成且成功：DNS bootstrap template validation、Installer Validation、SmartDNS routing plan validation、SmartDNS per-client Agent validation、SmartDNS + RouterOS multi-arch image/runtime smoke、No-SmartDNS multi-arch runtime smoke。GHCR publication 按 PR 流程跳过。
+当前完整代码验证提交：`32aae607f6efb2d4c25c1422343c153eea1ff62b`（包含代理图校验、SmartDNS 规则优先级收紧、GeoIP fail-closed 修复及回归测试）。六组 Actions 在该提交上均完成且成功：DNS bootstrap template validation、Installer Validation、SmartDNS routing plan validation、SmartDNS per-client Agent validation、SmartDNS + RouterOS multi-arch image/runtime smoke、No-SmartDNS multi-arch runtime smoke。GHCR publication 按 PR 流程跳过。
 
 ### 9.10 第二阶段审计确认的边界与未完成项
 
