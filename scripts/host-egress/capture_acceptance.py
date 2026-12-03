@@ -113,6 +113,14 @@ def main() -> int:
                           ("status", "checks_total", "checks_passed", "checks_failed")}))
         return 0 if report["status"] == "pass" else 1
     except (OSError, CaptureEvidenceError) as exc:
+        invalid = {"schema_version": 1, "status": "insufficient_evidence",
+                   "checks_total": 0, "checks_passed": 0, "checks_failed": 0,
+                   "error": str(exc), "checks": []}
+        try:
+            args.report.write_text(json.dumps(invalid, indent=2, sort_keys=True) + "\\n",
+                                   encoding="utf-8")
+        except OSError as report_error:
+            print(f"could not write invalid-evidence report: {report_error}", file=sys.stderr)
         print(f"capture evidence invalid: {exc}", file=sys.stderr)
         return 2
 

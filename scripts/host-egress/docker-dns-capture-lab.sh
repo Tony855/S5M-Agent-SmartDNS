@@ -210,13 +210,17 @@ count_external_query() {
   fi
 } | tee "$WORK/summary.txt"
 
+cp "$CONFIG" "$WORK/egress-config.json"
+nft list table inet "$LAB_TABLE" >"$WORK/installed-rules.nft"
+
+ACCEPTANCE_IPV6_ARGS=()
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  ACCEPTANCE_IPV6_ARGS=(--ipv6 --v6 "$Q_V6" --v6tcp "$Q_V6_TCP")
+fi
 python3 "$ROOT/scripts/host-egress/capture_acceptance.py" \
   --summary "$WORK/summary.txt" --report "$WORK/capture-acceptance.json" \
   --embed "$Q_EMBED" --udp "$Q_UDP" --tcp "$Q_TCP" \
-  ${S5M_EGRESS_LAB_IPV6:+--ipv6 --v6 "$Q_V6" --v6tcp "$Q_V6_TCP"}
-
-cp "$CONFIG" "$WORK/egress-config.json"
-nft list table inet "$LAB_TABLE" >"$WORK/installed-rules.nft"
+  "${ACCEPTANCE_IPV6_ARGS[@]}"
 echo
 echo "Evidence directory: $WORK"
 echo "Acceptance report: $WORK/capture-acceptance.json"
