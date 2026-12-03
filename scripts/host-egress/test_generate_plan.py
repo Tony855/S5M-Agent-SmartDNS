@@ -103,10 +103,14 @@ class PlanGeneratorTests(unittest.TestCase):
         with self.assertRaises(generator.GeneratorError):
             self.build(manifest=manifest)
 
+    def test_rejects_manifest_evidence_path_traversal(self):
+        with self.assertRaises(generator.GeneratorError):
+            generator._evidence_paths(["../outside.json"], self.root)
+
     def test_rejects_invalid_bootstrap_and_manifest_extra_fields(self):
         manifest = self.manifest()
         manifest["bootstrap"]["dot_ipv4"] = ["dns.example.com"]
-        with self.assertRaises(Exception):
+        with self.assertRaises(generator.plan.PlanError):
             self.build(manifest=manifest)
         manifest = self.manifest()
         manifest["unexpected"] = True
