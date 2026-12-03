@@ -121,8 +121,8 @@ for qtype in A AAAA; do
   docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" "$qtype" >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" "$qtype" >/dev/null 2>&1 || true
   if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
-    docker exec "$CONTAINER" dig -6 +time=2 +tries=1 @2606:4700:4700::1111 $Q_V6 "$qtype" >/dev/null 2>&1 || true
-    docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 $Q_V6_TCP "$qtype" >/dev/null 2>&1 || true
+    docker exec "$CONTAINER" dig -6 +time=2 +tries=1 @2606:4700:4700::1111 "$Q_V6" "$qtype" >/dev/null 2>&1 || true
+    docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "$Q_V6_TCP" "$qtype" >/dev/null 2>&1 || true
   fi
 done
 docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1.1.1.1:853 -servername cloudflare-dns.com >/dev/null 2>&1" || true
