@@ -19,7 +19,6 @@ on:
       - "s5m-agent/cont-init.d/**"
       - "s5m-agent/tests/**"
       - "scripts/lib/**"
-      - "scripts/lib/**"
       - "scripts/tests/verify-base-image-pins.sh"
       - ".github/workflows/s5m-agent.yml"
   push:
