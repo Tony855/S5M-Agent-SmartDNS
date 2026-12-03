@@ -48,7 +48,7 @@
 - Mihomo Release / GeoIP MMDB / GeoSite 数据源必须逐条标记用途、来源及 SHA-256；未知数据源用途和未固定哈希拒绝。
 - 严格拒绝重复 JSON key、未知字段、超限列表和非预期类型。
 
-CI 结果：DNS Bootstrap 既有工作流中的 Egress Plan 专项 10 项单元测试全部通过（包含 Python 编译检查）。
+CI 结果：DNS Bootstrap 既有工作流中的 Egress Plan 专项 12 项单元测试全部通过（包含 Python 编译检查）。
 
 **重要限制：** 当前校验器只验证输入计划及其声明的 DNS 解析证据，不会自行执行 DNS 解析或验证该解析结果确实来自受信任 resolver；不会从 Mihomo 活动配置自动提取 endpoint，不会生成 nftables 规则，不会应用任何防火墙状态，也没有对计划签名。不能把“计划有效”当成“网络已隔离”。
 
