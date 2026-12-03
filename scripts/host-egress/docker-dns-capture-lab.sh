@@ -19,25 +19,25 @@ docker info >/dev/null
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 WORK="$(mktemp -d "/var/tmp/s5m-egress-lab.$STAMP.XXXXXX")"
 NETWORK="s5m-egress-lab-$STAMP"
-CONTAINER="s5m-agent"
-CONFIG="/etc/s5m-agent-egress/config.json"
+CONTAINER="s5m-egress-lab-$STAMP"
+CONFIG="/etc/s5m-agent-egress/config.$STAMP.json"
 TABLE_PRESENT=0
+NETWORK_CREATED=0
+CONTAINER_CREATED=0
+CONFIG_CREATED=0
 CAP_PIDS=()
 cleanup() {
   set +e
   for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; done
   if [[ $TABLE_PRESENT -eq 1 ]]; then python3 "$CONTROLLER" remove >/dev/null 2>&1; fi
-  docker rm -f "$CONTAINER" >/dev/null 2>&1
-  docker network rm "$NETWORK" >/dev/null 2>&1
-  rm -rf -- "$CONFIG"
-  rmdir /etc/s5m-agent-egress 2>/dev/null
+  if [[ $CONTAINER_CREATED -eq 1 ]]; then docker rm -f "$CONTAINER" >/dev/null 2>&1; fi
+  if [[ $NETWORK_CREATED -eq 1 ]]; then docker network rm "$NETWORK" >/dev/null 2>&1; fi
+  if [[ $CONFIG_CREATED -eq 1 ]]; then rm -f -- "$CONFIG"; fi
 }
 trap cleanup EXIT INT TERM
 
-# Never overwrite an existing Agent or pre-existing guard configuration/table.
-if docker inspect "$CONTAINER" >/dev/null 2>&1; then
-  echo "Refusing: container name $CONTAINER already exists" >&2; exit 2
-fi
+# Never overwrite an existing guard configuration/table. The lab uses a unique
+# container name and config path, so it cannot target the production Agent.
 if [[ -e "$CONFIG" || -L "$CONFIG" ]]; then
   echo "Refusing: $CONFIG already exists" >&2; exit 2
 fi
@@ -48,19 +48,21 @@ fi
 EXT_IF="$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
 [[ -n "$EXT_IF" ]] || { echo "Cannot determine external IPv4 interface" >&2; exit 2; }
 
-mkdir -p /etc/s5m-agent-egress
-chmod 0700 /etc/s5m-agent-egress
+if [[ ! -d /etc/s5m-agent-egress ]]; then
+  install -d -o root -g root -m 0700 /etc/s5m-agent-egress
+fi
 docker network create "$NETWORK" >/dev/null
+NETWORK_CREATED=1
 NET_ID="$(docker network inspect -f '{{.Id}}' "$NETWORK")"
 BRIDGE="br-${NET_ID:0:12}"
 docker run -d --name "$CONTAINER" --network "$NETWORK" nicolaka/netshoot:latest sleep infinity >/dev/null
+CONTAINER_CREATED=1
 
 # The controller discovers the container's live bridge addresses and installs only its owned table.
-cat >"$CONFIG" <<'JSON'
-{"version":1,"container":"s5m-agent","bootstrap_ipv4":[],"bootstrap_ipv6":[]}
-JSON
+printf '{"version":1,"container":"%s","bootstrap_ipv4":[],"bootstrap_ipv6":[]}\n' "$CONTAINER" >"$CONFIG"
 chown root:root "$CONFIG"
 chmod 0600 "$CONFIG"
+CONFIG_CREATED=1
 python3 "$CONTROLLER" check --config "$CONFIG"
 python3 "$CONTROLLER" apply --config "$CONFIG"
 TABLE_PRESENT=1
