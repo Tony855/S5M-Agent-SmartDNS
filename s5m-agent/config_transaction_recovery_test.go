@@ -201,6 +201,39 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenControllerRestoreF
 	}
 }
 
+
+func TestRecoverCommittedConfigTransactionRetainsJournalWhenBackupCleanupFails(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	oldRemove := transactionRemoveBackup
+	t.Cleanup(func() { transactionRemoveBackup = oldRemove })
+	cleanupErr := errors.New("injected transaction backup cleanup failure")
+	calls := 0
+	transactionRemoveBackup = func(string) error {
+		calls++
+		return cleanupErr
+	}
+	record := configTransactionRecoveryRecord{
+		Version: 1, Phase: "committed",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{Data: []byte("old-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{Data: []byte("old-routes"), Existed: true},
+		Controller: transactionRecoveryFile{Data: []byte("old-controller"), Existed: true},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
+		t.Fatal(err)
+	}
+	err := recoverInterruptedConfigTransaction()
+	if !errors.Is(err, cleanupErr) {
+		t.Fatalf("expected backup cleanup failure, got %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("cleanup should stop at first failed backup so retry can resume safely, calls=%d", calls)
+	}
+	if _, statErr := os.Stat(configTransactionRecoveryPath()); statErr != nil {
+		t.Fatalf("committed journal must remain until every backup is cleaned: %v", statErr)
+	}
+}
+
 func TestReadConfigTransactionRecoveryRecordRejectsSymlink(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIHOMO_HOME", dir)
