@@ -123,6 +123,25 @@ rules:
 	}
 }
 
+func TestValidateMihomoProxyGraphRejectsInsecureProviderEndpoint(t *testing.T) {
+	input := `proxies: []
+proxy-providers:
+  nodes:
+    type: http
+    url: http://example.test/provider.yaml
+proxy-groups:
+  - name: provider-group
+    type: select
+    use: [nodes]
+    proxies: [REJECT]
+rules:
+  - MATCH,provider-group
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("insecure provider download endpoint must be rejected during graph validation")
+	}
+}
+
 func TestValidateMihomoProxyGraphAllowsDeclaredProxyProvider(t *testing.T) {
 	input := `proxies: []
 proxy-providers:

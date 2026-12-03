@@ -283,12 +283,6 @@ func validateMihomoConfigYAML(data []byte) (map[string]interface{}, error) {
 	if _, ok := cfg["dns"].(map[string]interface{}); !ok {
 		return nil, fmt.Errorf("主控端配置缺少有效的 dns 配置块")
 	}
-	// Inventory every known remote endpoint before a controller candidate can
-	// enter the config transaction. This is validation only: provider/data
-	// downloads remain routed-only and are never added to DIRECT allowlists.
-	if _, err := ExtractMihomoEgressCandidates(string(data)); err != nil {
-		return nil, fmt.Errorf("主控端 Mihomo 出口端点盘点失败，拒绝候选配置: %w", err)
-	}
 	return cfg, nil
 }
 
