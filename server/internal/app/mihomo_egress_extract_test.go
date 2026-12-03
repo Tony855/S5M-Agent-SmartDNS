@@ -119,6 +119,10 @@ func TestExtractMihomoEgressRejectsMalformedProviderAndDNS(t *testing.T) {
 		"proxy-providers:\n  bad:\n    type: http\n",
 		"proxy-providers:\n  insecure:\n    type: http\n    url: http://provider.example.net/nodes.yaml\n",
 		"proxy-providers:\n  unsupported-port:\n    type: http\n    url: https://provider.example.net:9443/nodes.yaml\n",
+		"geox-url:\n  geoip: http://data.example.net/geoip.dat\n",
+		"geox-url:\n  unknown: https://data.example.net/file.dat\n",
+		"rule-providers:\n  insecure:\n    type: http\n    behavior: domain\n    url: http://rules.example.net/list.yaml\n",
+		"rule-providers:\n  missing-type:\n    url: https://rules.example.net/list.yaml\n",
 		"dns:\n  nameserver: 42\n",
 		"dns:\n  nameserver:\n    - https://*.example.net/dns-query\n",
 		"dns:\n  default-nameserver:\n    - tls://resolver.example.net\n",
@@ -138,6 +142,47 @@ func TestExtractMihomoEgressAllowsHTTPSProxyProviderOnSupportedPort(t *testing.T
 	}
 	if len(got) != 1 || got[0].Purpose != "proxy-provider" || got[0].Transport != "https" || got[0].Port != 8443 || got[0].DirectAllowlist {
 		t.Fatalf("unexpected remote provider inventory: %+v", got)
+	}
+}
+
+
+func TestExtractMihomoEgressInventoriesGeodataAndRuleProviders(t *testing.T) {
+	config := `geox-url:
+  geoip: https://data.example.net/geoip.dat
+  geosite: https://data.example.net/geosite.dat
+  mmdb: https://data.example.net/country.mmdb
+  asn: https://data.example.net/asn.mmdb
+rule-providers:
+  remote:
+    type: http
+    behavior: domain
+    url: https://rules.example.net/domain.yaml
+  local:
+    type: file
+    behavior: classical
+    path: ./rules/local.yaml
+  embedded:
+    type: inline
+    behavior: domain
+    payload:
+      - DOMAIN,example.com
+`
+	got, err := ExtractMihomoEgressCandidates(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, candidate := range got {
+		counts[candidate.Purpose]++
+		if candidate.DirectAllowlist {
+			t.Errorf("runtime data download must not become a direct allowlist candidate: %+v", candidate)
+		}
+		if candidate.Transport != "https" || (candidate.Port != 443 && candidate.Port != 8443) {
+			t.Errorf("runtime data source escaped HTTPS transport policy: %+v", candidate)
+		}
+	}
+	if counts["geoip-mmdb"] != 2 || counts["geosite"] != 1 || counts["geoip-asn"] != 1 || counts["rule-provider"] != 1 {
+		t.Fatalf("unexpected runtime data source inventory: %+v; all=%+v", counts, got)
 	}
 }
 
