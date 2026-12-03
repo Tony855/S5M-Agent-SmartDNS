@@ -184,7 +184,7 @@ def apply(config_path: Path) -> None:
         addresses = inspect_container(cfg["container"])
         rules = render_nft(addresses, cfg["bootstrap"])
         exists = owned_table_exists()
-        transaction = (f"delete table inet {TABLE}\\n" if exists else "") + rules
+        transaction = (f"delete table inet {TABLE}\n" if exists else "") + rules
         run_nft(transaction, check_only=True)
         run_nft(transaction)
 
