@@ -83,6 +83,15 @@ func TestExtractMihomoDoHHTTP3UsesQUICTransport(t *testing.T) {
 	}
 }
 
+func TestExtractMihomoRoutedDNSRejectsSystemResolverAlias(t *testing.T) {
+	for _, endpoint := range []string{"system", "SYSTEM"} {
+		config := "dns:\n  nameserver:\n    - " + endpoint + "\n"
+		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+			t.Errorf("OS system resolver alias must not be represented as an exact routed endpoint: %q", endpoint)
+		}
+	}
+}
+
 func TestExtractMihomoDoHHTTP3FragmentUsesQUICTransport(t *testing.T) {
 	got, err := ExtractMihomoEgressCandidates("dns:\n  nameserver:\n    - 'https://dns.example.net/dns-query#h3=true'\n")
 	if err != nil {

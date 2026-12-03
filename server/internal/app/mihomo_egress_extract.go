@@ -586,6 +586,9 @@ func collectDNSEndpoints(out *[]MihomoEgressCandidate, value any, source string)
 		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
 			return nil
 		}
+		if strings.EqualFold(host, "system") || strings.HasPrefix(strings.ToLower(v), "dhcp://") {
+			return fmt.Errorf("%s uses an OS/DHCP resolver alias that cannot be represented as an exact routed DNS endpoint", source)
+		}
 		// Bare Mihomo DNS server addresses use UDP/53 unless a transport
 		// scheme (for example tcp:// or tls://) is explicitly supplied.
 		if !strings.Contains(v, "://") {
