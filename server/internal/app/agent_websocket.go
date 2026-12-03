@@ -546,14 +546,19 @@ type agentWSConnection struct {
 }
 
 type agentWSMessage struct {
-	Type          string         `json:"type"`
-	ID            string         `json:"id,omitempty"`
-	Status        map[string]any `json:"status,omitempty"`
-	ConfigHash    string         `json:"config_sha256,omitempty"`
-	SmartDNSHash  string         `json:"smartdns_config_sha256,omitempty"`
-	CommandStatus string         `json:"command_status,omitempty"`
-	Message       string         `json:"message,omitempty"`
-	Config        string         `json:"config,omitempty"`
+	Type                    string         `json:"type"`
+	ID                      string         `json:"id,omitempty"`
+	Status                  map[string]any `json:"status,omitempty"`
+	ConfigHash              string         `json:"config_sha256,omitempty"`
+	SmartDNSHash            string         `json:"smartdns_config_sha256,omitempty"`
+	CommandStatus           string         `json:"command_status,omitempty"`
+	Message                 string         `json:"message,omitempty"`
+	Config                  string         `json:"config,omitempty"`
+	ConfigGeneration        uint64         `json:"config_generation,omitempty"`
+	AppliedSHA256           string         `json:"applied_sha256,omitempty"`
+	SmartDNSAppliedSHA256   string         `json:"smartdns_applied_sha256,omitempty"`
+	ApplyState              string         `json:"apply_state,omitempty"`
+	RollbackState           string         `json:"rollback_state,omitempty"`
 }
 
 // rejectDuplicateAgentJSONMembers rejects ambiguous object members before
@@ -1318,7 +1323,7 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				fmt.Printf("agent_ws: request received machine_code=%q type=%q id=%q\n", machineCode, msg.Type, msg.ID)
 			}
 		}
-		if msg.Type == "config.request" || msg.Type == "command.request" || msg.Type == "command.ack" {
+		if msg.Type == "config.request" || msg.Type == "config.ack" || msg.Type == "command.request" || msg.Type == "command.ack" {
 			// Serialize each node's operation with revocation, but never hold the
 			// process-wide session mutex across credential or configuration DB I/O.
 			unlockNode := a.lockAgentWSCommand(machineCode)
@@ -1339,6 +1344,8 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 			switch msg.Type {
 			case "config.request":
 				err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.SmartDNSHash)
+			case "config.ack":
+				err = a.ackAgentWSConfig(machineCode, msg)
 			case "command.request":
 				err = a.sendAgentWSCommand(conn, machineCode, msg.ID)
 			case "command.ack":
@@ -1359,6 +1366,13 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			if msg.Type == "command.ack" {
 				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type": "command.acknowledged", "id": msg.ID, "ok": true}); err != nil {
+					return
+				}
+			}
+			if msg.Type == "config.ack" {
+				if err := writeAgentWSJSON(conn, machineCode, map[string]any{
+					"type": "config.acknowledged", "id": msg.ID, "config_generation": msg.ConfigGeneration, "ok": true,
+				}); err != nil {
 					return
 				}
 			}
@@ -1643,17 +1657,47 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if err := a.store.UpdateSettings(map[string]string{"agent_config_requested_at_" + machineCode: strconv.FormatInt(time.Now().Unix(), 10)}); err != nil {
 		return err
 	}
+	generationSettings, err := a.store.GetSettings()
+	if err != nil {
+		return fmt.Errorf("读取 Agent 配置 generation 失败: %w", err)
+	}
+	generationKey := "agent_config_generation_" + machineCode
+	currentGeneration := uint64(0)
+	if raw := strings.TrimSpace(generationSettings[generationKey]); raw != "" {
+		currentGeneration, err = strconv.ParseUint(raw, 10, 64)
+		if err != nil {
+			return fmt.Errorf("Agent 配置 generation 已损坏，拒绝继续下发: %w", err)
+		}
+	}
+	if currentGeneration == ^uint64(0) {
+		return fmt.Errorf("Agent 配置 generation 已耗尽")
+	}
+	configGeneration := currentGeneration + 1
+	pendingTransaction := map[string]any{
+		"id": requestID, "generation": configGeneration, "desired_sha256": hash,
+		"smartdns_sha256": smartDNSHash, "state": "pending", "issued_at": time.Now().Unix(),
+	}
+	pendingJSON, err := json.Marshal(pendingTransaction)
+	if err != nil {
+		return err
+	}
+	if err := a.store.UpdateSettings(map[string]string{
+		generationKey: strconv.FormatUint(configGeneration, 10),
+		"agent_config_transaction_" + machineCode: string(pendingJSON),
+	}); err != nil {
+		return fmt.Errorf("持久化 Agent 配置事务失败: %w", err)
+	}
 	if ingressContract == nil && clientHash == hash && (smartDNSHash == "" || clientSmartDNSHash == smartDNSHash) {
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.unchanged", "id": requestID, "sha256": hash,
-			"smartdns_sha256": smartDNSHash,
+			"smartdns_sha256": smartDNSHash, "config_generation": configGeneration,
 		}); err != nil {
 			return fmt.Errorf("发送配置未变更确认失败: %w", err)
 		}
 		fmt.Printf("agent_ws: config unchanged machine_code=%q request_id=%q sha256=%s smartdns_sha256=%s\n", machineCode, requestID, hash, smartDNSHash)
 		return nil
 	}
-	payload := map[string]any{"type": "config.sync", "id": requestID, "sha256": hash, "yaml": yml}
+	payload := map[string]any{"type": "config.sync", "id": requestID, "sha256": hash, "yaml": yml, "config_generation": configGeneration}
 	if smartDNSHash != "" {
 		payload["smartdns_sha256"] = smartDNSHash
 		payload["smartdns_yaml"] = smartDNSYAML
@@ -1668,6 +1712,89 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		return fmt.Errorf("发送配置失败: %w", err)
 	}
 	fmt.Printf("agent_ws: config delivered machine_code=%q request_id=%q bytes=%d sha256=%s smartdns_bytes=%d smartdns_sha256=%s\n", machineCode, requestID, len(yml), hash, len(smartDNSYAML), smartDNSHash)
+	return nil
+}
+
+
+type agentWSConfigTransaction struct {
+	ID             string `json:"id"`
+	Generation     uint64 `json:"generation"`
+	DesiredSHA256  string `json:"desired_sha256"`
+	SmartDNSSHA256 string `json:"smartdns_sha256"`
+	State          string `json:"state"`
+	ApplyState     string `json:"apply_state,omitempty"`
+	RollbackState  string `json:"rollback_state,omitempty"`
+	AppliedSHA256  string `json:"applied_sha256,omitempty"`
+	SmartDNSAppliedSHA256 string `json:"smartdns_applied_sha256,omitempty"`
+	Message        string `json:"message,omitempty"`
+	ServerReceivedAt int64 `json:"server_received_at,omitempty"`
+}
+
+func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
+	if strings.TrimSpace(msg.ID) == "" || msg.ConfigGeneration == 0 {
+		return fmt.Errorf("配置事务 ACK 缺少 request ID 或 generation")
+	}
+	if msg.ApplyState != "applied" && msg.ApplyState != "unchanged" && msg.ApplyState != "failed" {
+		return fmt.Errorf("配置事务 ACK 状态无效")
+	}
+	if msg.RollbackState != "none" && msg.RollbackState != "succeeded" && msg.RollbackState != "failed" && msg.RollbackState != "not_reported" {
+		return fmt.Errorf("配置事务回滚状态无效")
+	}
+	validHash := func(value string, allowEmpty bool) bool {
+		if value == "" { return allowEmpty }
+		decoded, err := hex.DecodeString(value)
+		return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
+	}
+	if !validHash(msg.AppliedSHA256, msg.ApplyState == "failed") ||
+		!validHash(msg.SmartDNSAppliedSHA256, true) || len(msg.Message) > 2048 {
+		return fmt.Errorf("配置事务 ACK 摘要或消息无效")
+	}
+	settings, err := a.store.GetSettings()
+	if err != nil { return err }
+	key := "agent_config_transaction_" + machineCode
+	var transaction agentWSConfigTransaction
+	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
+		return fmt.Errorf("当前 Agent 没有有效的待确认配置事务")
+	}
+	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration {
+		return fmt.Errorf("配置事务 ACK 已过期或不匹配")
+	}
+	if transaction.State == "acknowledged" {
+		if transaction.ApplyState == msg.ApplyState && transaction.RollbackState == msg.RollbackState &&
+			transaction.AppliedSHA256 == msg.AppliedSHA256 && transaction.SmartDNSAppliedSHA256 == msg.SmartDNSAppliedSHA256 {
+			return nil
+		}
+		return fmt.Errorf("同一配置事务收到冲突的重复 ACK")
+	}
+	if transaction.State != "pending" {
+		return fmt.Errorf("配置事务不处于待确认状态")
+	}
+	if msg.ApplyState != "failed" && msg.AppliedSHA256 != transaction.DesiredSHA256 {
+		return fmt.Errorf("Agent 已应用摘要与主控期望摘要不一致")
+	}
+	if msg.ApplyState != "failed" && transaction.SmartDNSSHA256 != "" &&
+		msg.SmartDNSAppliedSHA256 != transaction.SmartDNSSHA256 {
+		return fmt.Errorf("Agent SmartDNS 应用摘要与主控期望摘要不一致")
+	}
+	transaction.State = "acknowledged"
+	transaction.ApplyState = msg.ApplyState
+	transaction.RollbackState = msg.RollbackState
+	transaction.AppliedSHA256 = msg.AppliedSHA256
+	transaction.SmartDNSAppliedSHA256 = msg.SmartDNSAppliedSHA256
+	transaction.Message = sanitizeAgentWebSocketText(msg.Message)
+	transaction.ServerReceivedAt = time.Now().Unix()
+	encoded, err := json.Marshal(transaction)
+	if err != nil { return err }
+	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
+		return fmt.Errorf("持久化配置事务 ACK 失败: %w", err)
+	}
+	a.publishBrowserEvent(map[string]any{
+		"type": "agent.config.updated", "machine_code": machineCode,
+		"generation": transaction.Generation, "request_id": transaction.ID,
+		"state": transaction.ApplyState, "rollback_state": transaction.RollbackState,
+		"desired_sha256": transaction.DesiredSHA256, "applied_sha256": transaction.AppliedSHA256,
+		"server_received_at": transaction.ServerReceivedAt,
+	})
 	return nil
 }
 

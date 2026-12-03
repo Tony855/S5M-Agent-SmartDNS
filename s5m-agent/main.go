@@ -2736,6 +2736,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			SmartDNSSHA256 string `json:"smartdns_sha256"`
 			SmartDNSYAML   string `json:"smartdns_yaml"`
 			IngressContract *smartDNSPerClientIngressContract `json:"ingress_contract,omitempty"`
+			ConfigGeneration uint64 `json:"config_generation"`
 			Message        string `json:"message"`
 		}
 		if err := readAgentWSJSONStrict(conn, &configResponse, 90*time.Second); err != nil {
@@ -2747,9 +2748,42 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if configResponse.Type == "error" {
 			return recordAgentConfigSyncFailure(controllerWebSocketResponseError("配置请求", configResponse.Message))
 		}
+
+		sendConfigACK := func(applyState, appliedHash, smartDNSAppliedHash, rollbackState, message string) error {
+			if configResponse.ConfigGeneration == 0 {
+				return nil // Compatibility with legacy controllers that do not issue generations.
+			}
+			if err := writeAgentWSJSON(conn, map[string]any{
+				"type": "config.ack", "id": configRequestID,
+				"config_generation": configResponse.ConfigGeneration,
+				"apply_state": applyState, "applied_sha256": appliedHash,
+				"smartdns_applied_sha256": smartDNSAppliedHash,
+				"rollback_state": rollbackState, "message": message,
+			}); err != nil {
+				return fmt.Errorf("发送配置事务 ACK 失败: %w", err)
+			}
+			var ack struct {
+				Type string `json:"type"`
+				ID string `json:"id"`
+				ConfigGeneration uint64 `json:"config_generation"`
+				OK bool `json:"ok"`
+				Message string `json:"message"`
+			}
+			if err := readAgentWSJSONStrict(conn, &ack, 30*time.Second); err != nil {
+				return fmt.Errorf("读取配置事务 ACK 确认失败: %w", err)
+			}
+			if ack.Type != "config.acknowledged" || ack.ID != configRequestID ||
+				ack.ConfigGeneration != configResponse.ConfigGeneration || !ack.OK {
+				return fmt.Errorf("主控端配置事务 ACK 确认无效: %s", ack.Message)
+			}
+			return nil
+		}
 		switch configResponse.Type {
 		case "config.unchanged":
 			clearAgentConfigSyncError()
+			if err := sendConfigACK("unchanged", configResponse.SHA256, configResponse.SmartDNSSHA256, "none", "本地配置摘要与主控期望一致"); err != nil {
+				return recordAgentConfigSyncFailure(err)
+			}
 		case "config.sync":
 			if strings.TrimSpace(configResponse.YAML) == "" {
 				return recordAgentConfigSyncFailure(fmt.Errorf("主控端返回空配置"))
@@ -2788,9 +2822,23 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if applyErr != nil {
 				setAgentConfigSyncError("Mihomo/SmartDNS 联合配置事务失败: " + applyErr.Error())
 				fmt.Printf("WebSocket 联合配置应用失败: %s\n", safeMihomoValidationDiagnostic([]byte(applyErr.Error())))
+				appliedHash := ""
+				if currentConfig, readErr := configHashSource(); readErr == nil && len(currentConfig) > 0 {
+					appliedHash = controllerConfigHash(currentConfig)
+				}
+				smartDNSAppliedHash := ""
+				if currentSmartDNS, readErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10); readErr == nil && len(currentSmartDNS) > 0 {
+					smartDNSAppliedHash = controllerConfigHash(currentSmartDNS)
+				}
+				if err := sendConfigACK("failed", appliedHash, smartDNSAppliedHash, "not_reported", safeMihomoValidationDiagnostic([]byte(applyErr.Error()))); err != nil {
+					return recordAgentConfigSyncFailure(err)
+				}
 				break
 			}
 			clearAgentConfigSyncError()
+			if err := sendConfigACK("applied", configHash, configResponse.SmartDNSSHA256, "none", "Mihomo/SmartDNS 联合配置事务已完成健康检查并提交"); err != nil {
+				return recordAgentConfigSyncFailure(err)
+			}
 			fmt.Println("WebSocket 下发的 Mihomo 配置已完成联合健康检查并提交")
 		default:
 			return recordAgentConfigSyncFailure(fmt.Errorf("未知的 WebSocket 配置响应类型: %s", configResponse.Type))
