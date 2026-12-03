@@ -226,5 +226,5 @@ for transport in udp tcp; do
   wait_for_quiet
   [[ "$(log_count "$LOG_DIR/proxy-a.log")" == "$a_before" && "$(log_count "$LOG_DIR/proxy-b.log")" == "$b_before" ]] || { echo "unmapped client unexpectedly reached a named SOCKS listener" >&2; exit 1; }
 done
-echo "PASS: real SmartDNS + real Mihomo selected distinct client CIDR groups, excluded unmatched clients from default upstreams, and reached only the matching Mihomo listener and pinned outbound SOCKS proxy over UDP and TCP."
+echo "PASS: real SmartDNS + real Mihomo selected per-client domestic and international DoT groups, routed all four client/domain combinations only through the matching Mihomo listener, and kept unmatched clients off named listeners over UDP and TCP."
 echo "LIMIT: same-host IPv4 lab only; Agent validator/deployment, IPv6, physical LAN/router acceptance and real public proxy egress remain separate acceptance gates. The Mihomo outbound endpoints in this lab are rejecting SOCKS observers, not production proxies."
