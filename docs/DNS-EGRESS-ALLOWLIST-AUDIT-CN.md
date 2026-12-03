@@ -116,3 +116,29 @@ Egress Plan 中的 `resolved_addresses` 和 `resolution_ttl_seconds` 目前只�
 该契约是下一阶段实现要求，不代表当前代码已经具备签名验证或可信 resolver。
 在证据验证器、计划生成器和运行态加载身份尚未接通前，Egress Plan 仍只能
 作为静态结构校验结果，不能授权防火墙变更。
+
+
+## 7. Ed25519 DNS evidence verifier (implemented; CI pending)
+
+`scripts/host-egress/evidence.py` now validates the v1 signed evidence envelope
+and verifies Ed25519 signatures through the system OpenSSL `pkeyutl` verifier.
+The trust store and evidence files are opened without following symlinks, are
+size-bounded, and in the production CLI must be root-owned mode 0600 or stricter;
+their parent directories must also be root-owned and not group/world writable.
+
+The verifier rejects duplicate/unknown JSON members, unknown or revoked keys,
+resolver/key identity mismatches, invalid key validity windows, non-canonical
+QNAMEs, A/AAAA family mismatches, duplicate/private/special answers, stale or
+future evidence, TTL-expiry overruns, signature tampering, config digest
+mismatches, and generation mismatches. The caller must supply the expected
+QNAME, QTYPE, active config SHA-256, and exact generation; the verifier does
+not resolve DNS or choose these values itself.
+
+CI now runs the verifier's generated-key/signature tests with the existing
+host-egress suite. This is evidence-envelope authentication only: it does not
+establish that the resolver itself queried the network honestly, provision
+resolver keys, persist a monotonic generation counter, generate an Egress
+Plan, or attest that Mihomo loaded the hashed config. Those integrations remain
+separate acceptance requirements. OpenSSL availability and the exact Ed25519
+verification behavior are checked by CI; no production trust store or keys
+have been installed.
