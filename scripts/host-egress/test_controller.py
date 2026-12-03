@@ -3,6 +3,7 @@ import ipaddress
 import json
 import os
 import tempfile
+from contextlib import nullcontext
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -149,6 +150,40 @@ class FirewallPolicyTests(unittest.TestCase):
                 return type("Result", (), {"returncode": 0, "stdout": json.dumps([item]), "stderr": ""})()
             with self.assertRaises(guard.GuardError):
                 guard.inspect_container("s5m-agent", bad_runner)
+
+
+
+class ReconciliationTests(unittest.TestCase):
+    def test_apply_atomically_replaces_owned_rules_for_changed_container_ip(self):
+        cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
+        new_address = ipaddress.ip_address("172.19.0.9")
+        calls = []
+        def capture(script, *, check_only=False):
+            calls.append((script, check_only))
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \
+             patch.object(guard, "load_config", return_value=cfg), \
+             patch.object(guard, "inspect_container", return_value=[new_address]), \
+             patch.object(guard, "owned_table_exists", return_value=True), \
+             patch.object(guard, "run_nft", side_effect=capture):
+            guard.apply(Path("/unused/config.json"))
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0][1], "the full replacement must be syntax-checked first")
+        self.assertFalse(calls[1][1], "the validated replacement must then be applied")
+        self.assertEqual(calls[0][0], calls[1][0])
+        self.assertTrue(calls[1][0].startswith(f"delete table inet {guard.TABLE}\\n"))
+        self.assertIn(f"ip saddr {new_address}", calls[1][0])
+
+    def test_apply_never_mutates_firewall_when_nft_preflight_fails(self):
+        cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \
+             patch.object(guard, "load_config", return_value=cfg), \
+             patch.object(guard, "inspect_container", return_value=[ipaddress.ip_address("172.19.0.9")]), \
+             patch.object(guard, "owned_table_exists", return_value=True), \
+             patch.object(guard, "run_nft", side_effect=guard.GuardError("nft check failed")) as run:
+            with self.assertRaises(guard.GuardError):
+                guard.apply(Path("/unused/config.json"))
+        run.assert_called_once()
+        self.assertTrue(run.call_args.kwargs["check_only"])
 
 
 if __name__ == "__main__":
