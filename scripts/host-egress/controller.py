@@ -138,7 +138,7 @@ def render_nft(addresses: list, bootstrap: dict) -> str:
             lines.append(f"    {family} saddr {address} tcp dport 853 drop")
         lines.append("  }")
     lines.append("}")
-    return "\\n".join(lines) + "\\n"
+    return "\n".join(lines) + "\n"
 
 
 def run_nft(script: str, *, check_only: bool = False) -> None:
