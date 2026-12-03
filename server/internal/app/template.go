@@ -798,15 +798,21 @@ func (a *App) handleRollbackNodeTemplate(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
-	if err := validateMihomoProxyGraph(previousYAML, false); err != nil {
-		writeErr(w, http.StatusConflict, "历史配置代理图校验失败，拒绝恢复: "+err.Error())
-		return
-	}
-	if strings.EqualFold(strings.TrimSpace(previousSource), "template") {
+	previousSource = strings.ToLower(strings.TrimSpace(previousSource))
+	switch previousSource {
+	case "template":
 		if err := validateMihomoTemplate(previousYAML); err != nil {
 			writeErr(w, http.StatusConflict, "历史模板安全校验失败，拒绝恢复: "+err.Error())
 			return
 		}
+	case "independent":
+		if err := validateMihomoProxyGraph(previousYAML, false); err != nil {
+			writeErr(w, http.StatusConflict, "历史独立配置代理图校验失败，拒绝恢复: "+err.Error())
+			return
+		}
+	default:
+		writeErr(w, http.StatusConflict, "历史配置来源未知，拒绝恢复")
+		return
 	}
 	var currentYAML string
 	if err := tx.QueryRow("SELECT yaml_text FROM node_configs WHERE machine_code=?", code).Scan(&currentYAML); err != nil {
