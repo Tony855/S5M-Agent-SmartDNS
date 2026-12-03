@@ -16,7 +16,14 @@ def event_requires_reconcile(event: dict, container_name: str) -> bool:
     # Some Docker CLI/API versions omit Type from the JSON event formatter;
     # Actor.Attributes.name still identifies a filtered container event.
     if kind in (None, "container"):
-        attrs = (event.get("Actor") or {}).get("Attributes") or {}
+        actor = event.get("Actor")
+        if actor is None:
+            actor = {}
+        if not isinstance(actor, dict):
+            return False
+        attrs = actor.get("Attributes") or {}
+        if not isinstance(attrs, dict):
+            return False
         name = attrs.get("name", "")
         return isinstance(name, str) and name.lstrip("/") == container_name and action in CONTAINER_ACTIONS
     if kind == "network":
@@ -28,8 +35,11 @@ def reconcile(config_path: Path) -> bool:
         controller.apply(config_path)
         LOG.info("egress rules reconciled")
         return True
-    except (controller.GuardError, OSError, subprocess.SubprocessError, ValueError) as exc:
-        LOG.error("egress reconciliation failed: %s", exc)
+    except Exception as exc:
+        # A malformed Docker inspect response or an unexpected controller
+        # exception must never kill the event loop. The periodic systemd timer
+        # remains an independent retry path; failure is never reported ready.
+        LOG.exception("egress reconciliation failed: %s", exc)
         return False
 
 def monitor(config_path: Path, *, popen=subprocess.Popen, sleep=time.sleep, max_backoff=30, stop_after_disconnect=False) -> int:
@@ -56,7 +66,7 @@ def monitor(config_path: Path, *, popen=subprocess.Popen, sleep=time.sleep, max_
             code = proc.wait()
             if stop_after_disconnect: return code or 0
             LOG.warning("Docker event stream ended (%s); reconnecting", code)
-        except OSError as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             LOG.error("Docker event stream unavailable: %s", exc)
             if stop_after_disconnect: return 1
         finally:

@@ -15,6 +15,15 @@ class EventFilterTests(unittest.TestCase):
             "Actor":{"Attributes":{"name":"other"}}},"s5m-agent"))
         self.assertFalse(events.event_requires_reconcile({"Type":"image","Action":"pull"},"s5m-agent"))
         self.assertFalse(events.event_requires_reconcile({},"s5m-agent"))
+
+    def test_malformed_actor_shapes_are_ignored_without_crashing_monitor(self):
+        for actor in ("not-an-object", [], 7, {"Attributes": "not-an-object"},
+                      {"Attributes": []}, {"Attributes": {"name": []}}):
+            event={"Type":"container","Action":"start","Actor":actor}
+            self.assertFalse(events.event_requires_reconcile(event,"s5m-agent"))
+        self.assertFalse(events.event_requires_reconcile(
+            {"Type":[],"Action":"start","Actor":{"Attributes":{"name":"s5m-agent"}}},
+            "s5m-agent"))
     def test_network_topology_actions(self):
         for action in ("connect","disconnect","create","destroy","remove"):
             self.assertTrue(events.event_requires_reconcile({"Type":"network","Action":action},"s5m-agent"))
@@ -22,6 +31,17 @@ class EventFilterTests(unittest.TestCase):
     def test_reconcile_failure_is_not_reported_as_success(self):
         with patch.object(events.controller,"apply",side_effect=events.controller.GuardError("stopped")):
             self.assertFalse(events.reconcile(Path("/unused")))
+
+    def test_unexpected_reconcile_exception_does_not_escape_event_loop(self):
+        with patch.object(events.controller,"apply",side_effect=RuntimeError("unexpected inspect shape")):
+            self.assertFalse(events.reconcile(Path("/unused")))
+
+    def test_event_stream_subprocess_failure_is_handled(self):
+        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}):
+            def fail_popen(*args,**kwargs):
+                raise subprocess.SubprocessError("docker events failed")
+            self.assertEqual(events.monitor(Path("/unused"),popen=fail_popen,
+                                            stop_after_disconnect=True),1)
     def test_monitor_subscribes_to_container_and_network_events_without_and_filter(self):
         with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \
              patch.object(events,"reconcile",return_value=True):
