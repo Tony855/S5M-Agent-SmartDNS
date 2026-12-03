@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import evidence
+import generation
 import plan
 
 MANIFEST_KEYS = {"schema_version", "controller", "bootstrap", "proxy_endpoints", "data_sources"}
@@ -170,6 +171,7 @@ def main(argv=None):
     parser.add_argument("--trust-store", type=Path, required=True)
     parser.add_argument("--config-file", type=Path, required=True)
     parser.add_argument("--generation", type=int, required=True)
+    parser.add_argument("--generation-state", type=Path, required=True, help="root-owned monotonic generation state file")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
@@ -179,24 +181,32 @@ def main(argv=None):
         digest = hashlib.sha256(config_raw).hexdigest()
         generated = build_plan(manifest, trust, config_digest=digest, generation=args.generation,
                                evidence_base=args.manifest.parent)
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        temp = args.output.with_name(args.output.name + ".tmp")
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(temp, flags, 0o600)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(generated, stream, sort_keys=True, separators=(",", ":"))
-                stream.write("\n")
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temp, args.output)
-        finally:
+        # Serialize the state transition and plan replacement: an older concurrent
+        # invocation must never overwrite a newer generation's plan.
+        with generation.generation_transaction(args.generation_state, args.generation):
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            temp = args.output.with_name(args.output.name + ".tmp")
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(temp, flags, 0o600)
             try:
-                temp.unlink()
-            except FileNotFoundError:
-                pass
-        print(json.dumps({"valid": True, "generation": generated["generation"],
-                          "config_sha256": digest, "output": str(args.output)}, sort_keys=True))
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    json.dump(generated, stream, sort_keys=True, separators=(",", ":"))
+                    stream.write("\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temp, args.output)
+                dir_fd = os.open(args.output.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
+            finally:
+                try:
+                    temp.unlink()
+                except FileNotFoundError:
+                    pass
+            print(json.dumps({"valid": True, "generation": generated["generation"],
+                              "config_sha256": digest, "output": str(args.output)}, sort_keys=True))
         return 0
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
