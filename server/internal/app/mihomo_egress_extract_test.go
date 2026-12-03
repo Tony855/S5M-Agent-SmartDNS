@@ -224,6 +224,24 @@ func TestExtractMihomoEgressInventoriesExternalUIAsRoutedOnly(t *testing.T) {
 	}
 }
 
+func TestExtractMihomoEgressResolvesYAMLAliasAndMergeKeys(t *testing.T) {
+	config := `proxy-defaults: &proxy-defaults
+  type: socks5
+  server: alias.example.net
+  port: 1080
+proxies:
+  - <<: *proxy-defaults
+    name: merged-node
+`
+	got, err := ExtractMihomoEgressCandidates(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Host != "alias.example.net" || got[0].Port != 1080 || got[0].Purpose != "proxy-node" {
+		t.Fatalf("YAML alias/merge proxy endpoint was not inventoried: %+v", got)
+	}
+}
+
 func TestExtractMihomoEgressRejectsDuplicateYAMLKeys(t *testing.T) {
 	config := "proxies:\n  - name: one\n    name: two\n    server: edge.example.net\n    port: 443\n"
 	if _, err := ExtractMihomoEgressCandidates(config); err == nil || !strings.Contains(strings.ToLower(err.Error()), "already defined") {
