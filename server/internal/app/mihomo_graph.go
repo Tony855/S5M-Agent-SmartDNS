@@ -211,6 +211,10 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 			if strings.EqualFold(target, "DIRECT") {
 				return fmt.Errorf("SmartDNS 进程路由不能指向 DIRECT")
 			}
+			if mihomoBuiltinPolicies[strings.ToUpper(target)] &&
+				!strings.EqualFold(target, "REJECT") && !strings.EqualFold(target, "REJECT-DROP") {
+				return fmt.Errorf("SmartDNS 进程路由不能使用可能继续匹配或绕过代理的内置策略 %q", target)
+			}
 			if !validTarget(target) {
 				return fmt.Errorf("SmartDNS 进程路由引用了不存在的出口 %q", target)
 			}
