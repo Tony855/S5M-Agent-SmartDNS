@@ -37,7 +37,6 @@ on:
       - "scripts/host-ingress/**"
       - "scripts/tests/**"
       - "scripts/lib/**"
-      - "scripts/lib/**"
       - "server/internal/app/agent_websocket.go"
       - "server/internal/app/agent_websocket_concurrency_test.go"
       - "server/internal/app/agent_telemetry_test.go"
