@@ -21,13 +21,13 @@ def valid_plan():
         "expires_at": "2026-12-03T10:00:01Z",
         "config_sha256": "a" * 64,
         "controller": {"host": "bind.v2net.cc", "port": 443, "transport": "wss",
-                       "purpose": "control-plane", "source": "agent.central_url", "resolved_addresses": ["203.0.113.10"], "resolution_ttl_seconds": 7200},
+                       "purpose": "control-plane", "source": "agent.central_url", "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 7200},
         "bootstrap": {"dot_ipv4": ["223.5.5.5", "223.6.6.6"], "dot_ipv6": []},
         "proxy_endpoints": [{"host": "proxy.example.net", "port": 443, "transport": "tls",
-                             "purpose": "proxy-node", "source": "mihomo.proxies[0]", "resolved_addresses": ["198.51.100.20"], "resolution_ttl_seconds": 7200}],
+                             "purpose": "proxy-node", "source": "mihomo.proxies[0]", "resolved_addresses": ["8.8.8.8"], "resolution_ttl_seconds": 7200}],
         "data_sources": [{"host": "github.com", "port": 443, "transport": "https",
                           "purpose": "mihomo-release", "source": "mihomo.update.asset",
-                          "sha256": "b" * 64, "resolved_addresses": ["192.0.2.30"], "resolution_ttl_seconds": 7200}],
+                          "sha256": "b" * 64, "resolved_addresses": ["140.82.112.3"], "resolution_ttl_seconds": 7200}],
     }
 
 
@@ -88,7 +88,7 @@ class EgressPlanTests(unittest.TestCase):
             planmod.validate_plan(item, now=NOW)
 
     def test_rejects_noncanonical_or_duplicate_resolved_addresses(self):
-        for addresses in (["127.0.0.1"], ["198.51.100.20", "198.51.100.20"], ["proxy.example.net"]):
+        for addresses in (["127.0.0.1"], ["8.8.8.8", "8.8.8.8"], ["proxy.example.net"]):
             item = valid_plan()
             item["proxy_endpoints"][0]["resolved_addresses"] = addresses
             with self.subTest(addresses=addresses), self.assertRaises(planmod.PlanError):
