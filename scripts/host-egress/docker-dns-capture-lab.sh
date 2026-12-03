@@ -112,13 +112,17 @@ for pid in "${CAP_PIDS[@]}"; do
 done
 
 # Capture both the embedded resolver path and explicit direct attempts.
-docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" >/dev/null 2>&1 || true
-docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" >/dev/null 2>&1 || true
-docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" >/dev/null 2>&1 || true
-if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
-  docker exec "$CONTAINER" dig -6 +time=2 +tries=1 @2606:4700:4700::1111 "v6-$STAMP.example.com" >/dev/null 2>&1 || true
-  docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "v6tcp-$STAMP.example.com" >/dev/null 2>&1 || true
-fi
+# Probe both A and AAAA for each path; -6 selects IPv6 transport, while
+# -t AAAA selects the DNS record type (these are independent dimensions).
+for qtype in A AAAA; do
+  docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" "$qtype" >/dev/null 2>&1 || true
+  docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" "$qtype" >/dev/null 2>&1 || true
+  docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" "$qtype" >/dev/null 2>&1 || true
+  if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+    docker exec "$CONTAINER" dig -6 +time=2 +tries=1 @2606:4700:4700::1111 "v6-$STAMP.example.com" "$qtype" >/dev/null 2>&1 || true
+    docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "v6tcp-$STAMP.example.com" "$qtype" >/dev/null 2>&1 || true
+  fi
+done
 docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1.1.1.1:853 -servername cloudflare-dns.com >/dev/null 2>&1" || true
 sleep 2
 for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
@@ -129,8 +133,16 @@ CAP_PIDS=()
 }
 
 count_query() {
-  local file="$1" name="$2"
-  tshark -r "$file" -Y "dns.qry.name == \"$name\"" -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' '
+  local file="$1" name="$2" qtype="$3"
+  tshark -r "$file" -Y "dns.qry.name == \"$name\" && dns.qry.type == $qtype" -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' '
+}
+count_external_query() {
+  local name="$1" qtype="$2" count
+  count="$(count_query "$WORK/external.pcap" "$name" "$qtype")"
+  if [[ -n "$EXT_IF6" && "$EXT_IF6" != "$EXT_IF" && -s "$WORK/external-ipv6.pcap" ]]; then
+    count=$((count + $(count_query "$WORK/external-ipv6.pcap" "$name" "$qtype")))
+  fi
+  printf '%s' "$count"
 }
 {
   echo "capture_timestamp_utc=$STAMP"
@@ -144,8 +156,12 @@ count_query() {
   docker exec "$CONTAINER" cat /etc/resolv.conf
   echo
   for q in "$Q_EMBED" "$Q_UDP" "$Q_TCP"; do
-    echo "bridge_dns_frames[$q]=$(count_query "$WORK/bridge.pcap" "$q")"
-    echo "external_dns_frames[$q]=$(count_query "$WORK/external.pcap" "$q")"
+    for qtype in 1 28; do
+      label="A"
+      [[ "$qtype" == "28" ]] && label="AAAA"
+      echo "bridge_dns_${label,,}_frames[$q]=$(count_query "$WORK/bridge.pcap" "$q" "$qtype")"
+      echo "external_dns_${label,,}_frames[$q]=$(count_external_query "$q" "$qtype")"
+    done
   done
   echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   if [[ -n "$EXT_IF6" ]]; then
