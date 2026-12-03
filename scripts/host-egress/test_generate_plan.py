@@ -85,6 +85,19 @@ class PlanGeneratorTests(unittest.TestCase):
         self.assertLessEqual(datetime.datetime.fromisoformat(result["expires_at"].replace("Z", "+00:00")),
                              datetime.datetime(2026, 12, 3, 10, 10, tzinfo=datetime.timezone.utc))
 
+    def test_generates_pinned_geodata_rule_provider_and_ui_sources(self):
+        for purpose in ("geoip-asn", "rule-provider", "external-ui"):
+            manifest = self.manifest()
+            manifest["data_sources"] = [{
+                "host": "controller.example.com", "port": 443, "transport": "https",
+                "purpose": purpose, "source": "mihomo." + purpose,
+                "sha256": "b" * 64, "evidence": ["data-source-a.json"]
+            }]
+            with self.subTest(purpose=purpose):
+                result = self.build(manifest=manifest)
+                self.assertEqual(result["data_sources"][0]["purpose"], purpose)
+                self.assertEqual(result["data_sources"][0]["sha256"], "b" * 64)
+
     def test_rejects_bad_signature_and_generation_mismatch(self):
         doc = self.signed()
         doc["answers"][0]["address"] = "8.8.8.8"

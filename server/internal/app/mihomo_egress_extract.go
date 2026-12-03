@@ -325,6 +325,22 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			}
 		}
 	}
+	// external-ui-url is fetched by Mihomo's UI upgrade path. Inventory it
+	// separately from proxy nodes and keep it routed-only until a pinned,
+	// integrity-checked download transaction is available.
+	if raw, exists := root["external-ui-url"]; exists {
+		urlValue, ok := raw.(string)
+		if !ok || strings.TrimSpace(urlValue) == "" {
+			return nil, fmt.Errorf("external-ui-url must be a non-empty HTTPS URL")
+		}
+		if err := appendMihomoCandidate(&out, urlValue, 0, "external-ui", "external-ui-url", false); err != nil {
+			return nil, err
+		}
+		endpoint := out[len(out)-1]
+		if endpoint.Transport != "https" || (endpoint.Port != 443 && endpoint.Port != 8443) {
+			return nil, fmt.Errorf("external-ui-url must use HTTPS on port 443 or 8443")
+		}
+	}
 	dns, _ := root["dns"].(map[string]any)
 	for _, key := range []string{"default-nameserver", "proxy-server-nameserver"} {
 		if value, exists := dns[key]; exists {

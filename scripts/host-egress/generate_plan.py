@@ -139,7 +139,7 @@ def build_plan(manifest, trust, *, config_digest: str, generation: int,
         parsed_proxies.append(endpoint); endpoints.append(endpoint); expiries.append(expiry)
     for index, item in enumerate(sources):
         _exact(item, DATA_SOURCE_KEYS, f"data_sources[{index}]")
-        if item["purpose"] not in ("mihomo-release", "geoip-mmdb", "geosite") or item["transport"] != "https":
+        if item["purpose"] not in ("mihomo-release", "geoip-mmdb", "geoip-asn", "geosite", "rule-provider", "external-ui") or item["transport"] != "https":
             raise GeneratorError("data source must use an explicitly supported HTTPS purpose")
         checksum = item["sha256"]
         if not isinstance(checksum, str) or len(checksum) != 64 or any(c not in "0123456789abcdef" for c in checksum):

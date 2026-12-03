@@ -121,6 +121,7 @@ func TestExtractMihomoEgressRejectsMalformedProviderAndDNS(t *testing.T) {
 		"proxy-providers:\n  unsupported-port:\n    type: http\n    url: https://provider.example.net:9443/nodes.yaml\n",
 		"geox-url:\n  geoip: http://data.example.net/geoip.dat\n",
 		"geox-url:\n  unknown: https://data.example.net/file.dat\n",
+		"external-ui-url: http://ui.example.net/dashboard.zip\n",
 		"rule-providers:\n  insecure:\n    type: http\n    behavior: domain\n    url: http://rules.example.net/list.yaml\n",
 		"rule-providers:\n  missing-type:\n    url: https://rules.example.net/list.yaml\n",
 		"dns:\n  nameserver: 42\n",
@@ -206,6 +207,20 @@ rule-providers:
 	}
 	if counts["geoip-mmdb"] != 2 || counts["geosite"] != 1 || counts["geoip-asn"] != 1 || counts["rule-provider"] != 1 {
 		t.Fatalf("unexpected runtime data source inventory: %+v; all=%+v", counts, got)
+	}
+}
+
+func TestExtractMihomoEgressInventoriesExternalUIAsRoutedOnly(t *testing.T) {
+	got, err := ExtractMihomoEgressCandidates("external-ui-url: https://ui.example.net/dashboard.zip\\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Purpose != "external-ui" || got[0].Transport != "https" || got[0].Port != 443 || got[0].DirectAllowlist {
+		t.Fatalf("external UI must be inventoried as routed-only HTTPS: %+v", got)
+	}
+	got, err = ExtractMihomoEgressCandidates("external-ui-url: https://ui.example.net:8443/dashboard.zip\\n")
+	if err != nil || len(got) != 1 || got[0].Port != 8443 {
+		t.Fatalf("external UI HTTPS/8443 should be accepted: candidates=%+v err=%v", got, err)
 	}
 }
 

@@ -60,6 +60,14 @@ class EgressPlanTests(unittest.TestCase):
         with self.assertRaises(planmod.PlanError):
             planmod.validate_plan(item, now=NOW)
 
+    def test_accepts_all_inventory_data_source_purposes_when_pinned(self):
+        for purpose in ("mihomo-release", "geoip-mmdb", "geoip-asn", "geosite", "rule-provider", "external-ui"):
+            item = valid_plan()
+            item["data_sources"][0]["purpose"] = purpose
+            with self.subTest(purpose=purpose):
+                parsed = planmod.validate_plan(item, now=NOW)
+                self.assertEqual(parsed["data_sources"][0]["purpose"], purpose)
+
     def test_rejects_expired_or_overlong_plan(self):
         item = valid_plan()
         item["expires_at"] = "2026-12-03T08:59:59Z"

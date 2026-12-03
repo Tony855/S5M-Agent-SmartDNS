@@ -195,7 +195,7 @@ def validate_plan(plan: Any, *, now: datetime | None = None,
         _exact_keys(item, DATA_SOURCE_KEYS, f"data_sources[{index}]")
         endpoint = _endpoint({k: item[k] for k in ENDPOINT_KEYS},
             f"data_sources[{index}]", transports={"https"},
-            purposes={"mihomo-release", "geoip-mmdb", "geosite"})
+            purposes={"mihomo-release", "geoip-mmdb", "geoip-asn", "geosite", "rule-provider", "external-ui"})
         checksum = item["sha256"]
         if not isinstance(checksum, str) or not SHA256_RE.fullmatch(checksum):
             raise PlanError(f"data_sources[{index}].sha256 must be a pinned SHA-256 digest")
