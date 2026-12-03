@@ -388,7 +388,7 @@ func TestExtractMihomoEgressRejectsUnmodeledDNSURLModifiersAndMalformedDNSMaps(t
 
 
 func TestExtractMihomoEgressInventoriesProxyServerNameserverPolicy(t *testing.T) {
-	config := "dns:\n  proxy-server-nameserver:\n    - https://1.1.1.1/dns-query\n  proxy-server-nameserver-policy:\n    '+.node.example':\n      - tls://9.9.9.9\n"
+	config := "dns:\n  proxy-server-nameserver:\n    - tls://1.1.1.1\n  proxy-server-nameserver-policy:\n    '+.node.example':\n      - tls://9.9.9.9\n"
 	got, err := ExtractMihomoEgressCandidates(config)
 	if err != nil {
 		t.Fatalf("extract proxy-server-nameserver-policy: %v", err)
