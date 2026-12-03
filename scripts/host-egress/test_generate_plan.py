@@ -4,6 +4,7 @@ import importlib.util
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -102,6 +103,26 @@ class PlanGeneratorTests(unittest.TestCase):
         manifest["controller"]["evidence"] = []
         with self.assertRaises(generator.GeneratorError):
             self.build(manifest=manifest)
+
+    def test_rejects_output_or_state_aliasing_inputs_and_lock(self):
+        args = SimpleNamespace(
+            manifest=self.root / "manifest.json",
+            trust_store=self.root / "trust.json",
+            config_file=self.root / "active.yaml",
+            generation_state=self.root / "generation.json",
+            output=self.root / "plan.json",
+        )
+        generator._ensure_distinct_paths(args)
+        args.output = args.manifest
+        with self.assertRaises(generator.GeneratorError):
+            generator._ensure_distinct_paths(args)
+        args.output = self.root / "generation.json.lock"
+        with self.assertRaises(generator.GeneratorError):
+            generator._ensure_distinct_paths(args)
+        args.output = self.root / "plan-alias.json"
+        args.output.symlink_to(args.config_file)
+        with self.assertRaises(generator.GeneratorError):
+            generator._ensure_distinct_paths(args)
 
     def test_rejects_manifest_evidence_path_traversal(self):
         with self.assertRaises(generator.GeneratorError):
