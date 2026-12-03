@@ -16,7 +16,7 @@ proxy-groups:
     type: fallback
     proxies: [node-a]
 rules:
-  - DOMAIN-SUFFIX,v2net.cc,DIRECT
+  - DOMAIN,bind.v2net.cc,DIRECT
   - DOMAIN,bind.example.test,DIRECT
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
@@ -199,7 +199,7 @@ func TestValidateMihomoProxyGraphRejectsBusinessDirectRuleBeforeSmartDNS(t *test
   - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
 proxy-groups: []
 rules:
-  - DOMAIN-SUFFIX,v2net.cc,DIRECT
+  - DOMAIN,bind.v2net.cc,DIRECT
   - GEOIP,CN,DIRECT
   - PROCESS-NAME,smartdns,node-a
   - MATCH,DIRECT
@@ -214,13 +214,27 @@ func TestValidateMihomoProxyGraphAllowsExactControllerIPBeforeSmartDNS(t *testin
   - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
 proxy-groups: []
 rules:
-  - DOMAIN-SUFFIX,v2net.cc,DIRECT
+  - DOMAIN,bind.v2net.cc,DIRECT
   - IP-CIDR,198.51.100.20/32,DIRECT,no-resolve
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
 	if err := validateMihomoProxyGraph(input, true); err != nil {
 		t.Fatalf("exact controller IP bypass should be accepted: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsBroadV2NetDirectSuffixBeforeSmartDNS(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups: []
+rules:
+  - DOMAIN-SUFFIX,v2net.cc,DIRECT
+  - PROCESS-NAME,smartdns,node-a
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err == nil {
+		t.Fatal("broad v2net.cc suffix DIRECT bypass must be rejected before SmartDNS egress")
 	}
 }
 
