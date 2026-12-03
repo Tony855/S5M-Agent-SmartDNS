@@ -25,29 +25,40 @@ Re-run `apply` after container recreation or network-address changes.
 The opt-in host controller can be installed with `install-host-controller.sh`
 after creating and validating `/etc/s5m-agent-egress/config.json`. The
 installer checks the live Docker container before installing the units, then
-enables a oneshot service and a persistent timer. The service re-runs the
-existing atomic `apply` operation; the timer starts shortly after boot and
-reconciles every 15 seconds, so ordinary container recreation/IP drift is
-eventually corrected without replacing unrelated nftables tables.
+enables two independent reconciliation paths:
 
-This first lifecycle stage is deliberately timer-based, not Docker-event
-driven. A container restart can therefore leave the previous IP rules in
-place until the next successful run. A failed reconciliation is visible in
-`systemctl status` and the journal, but this service does not yet publish a
-signed freshness attestation or integrate with Agent readiness. It does not
-close the startup gap before the first successful apply and must not be
-treated as zero-leak enforcement.
+- `s5m-agent-egress-events.service` watches container and network lifecycle
+  events. Container events are matched to the configured container name;
+  network topology events trigger a full inspect/reconcile.
+- `s5m-agent-egress.timer` starts shortly after boot and reconciles every
+  15 seconds as a fallback for missed events, stream interruptions and Docker
+  daemon restarts.
+
+Both paths call the same `controller.apply` operation and therefore share
+the root-owned flock and nftables ownership/preflight checks. The event
+listener reconnects with bounded exponential backoff. Failed reconciliation
+is logged; a stopped/missing container does not terminate the watcher, so a
+later start event can recover. Docker combines distinct event filter keys
+with AND semantics, so the listener subscribes to both container and network
+event types without a container-name filter; it matches container events in
+the event payload and reconciles on network topology changes.
+
+This improves eventual reaction to lifecycle changes but is not a signed
+egress attestation or readiness proof. It does not bind evidence to immutable
+container/network IDs, invalidate readiness on each event, or close the
+startup gap before the first successful apply. Do not treat it as zero-leak
+enforcement.
 
 Install only on a disposable/staging Docker host after reviewing the config:
 
 ```sh
 sudo bash scripts/host-egress/install-host-controller.sh
-systemctl status s5m-agent-egress.timer
-journalctl -u s5m-agent-egress.service
+systemctl status s5m-agent-egress.timer s5m-agent-egress-events.service
+journalctl -u s5m-agent-egress.service -u s5m-agent-egress-events.service
 ```
 
 The installer does not create/edit the config, deploy/restart the Agent,
-publish an image, or modify production automatically. Removing the service
+publish an image, or modify production automatically. Removing the services
 does not remove the firewall table; table removal remains an explicit,
 separate `controller.py remove` operation after verifying ownership.
 
@@ -178,9 +189,9 @@ python3 scripts/host-egress/controller.py remove
 - `remove` removes only the table carrying this controller's exact ownership
   comment. It refuses to delete a table with a different owner.
 
-This controller is deliberately not auto-installed or auto-applied yet.
-Test it on a disposable staging host and capture both IPv4 and IPv6 traffic
-before considering integration with the deployment lifecycle.
+This controller is not auto-installed or auto-applied by Agent deployment.
+Its separate host installer is opt-in. Test it on a disposable staging host
+and capture both IPv4 and IPv6 traffic before production consideration.
 
 
 ## Egress plan validation and active-config binding
@@ -203,15 +214,3 @@ template, source fragment, or an unmerged provider file. The plan validator
 does not discover the active file, resolve DNS, authenticate the plan issuer,
 or prove that the artifact is the one currently loaded by Mihomo. Those
 runtime identity and provenance checks remain separate integration work.
-
-## Docker lifecycle reconciliation
-
-The opt-in host controller installs two independent reconciliation paths:
-
-- `s5m-agent-egress-events.service` watches container and network lifecycle events (network events are not filtered by container because Docker combines distinct filters with AND semantics) and invokes the same host controller used by the timer.
-- `s5m-agent-egress.timer` runs every 15 seconds as a recovery path for missed events, event-stream interruptions, and Docker daemon restarts.
-
-Both paths call `controller.apply`, which serializes nftables replacement with the controller's root-owned flock. The event monitor reconnects with bounded exponential backoff. A stopped or missing container causes reconciliation to fail and be logged; the event monitor stays alive so a later start event can recover. This is still not a signed egress attestation or readiness proof, and it does not close the first-start protection gap before the host controller is installed.
-
-Install remains explicit and host-only. It enables the event service and timer but does not deploy, restart, or recreate the Agent container. Do not install this on production without a reviewed host configuration and maintenance approval.
-
