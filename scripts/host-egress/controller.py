@@ -9,6 +9,7 @@ not, by itself, a complete DNS leak-prevention or readiness attestation.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import ipaddress
 import json
 import os
@@ -16,9 +17,11 @@ import re
 import subprocess
 import sys
 import stat
+from contextlib import contextmanager
 from pathlib import Path
 
 TABLE = "s5m_agent_dns_egress"
+LOCK = Path("/run/s5m-agent-egress/controller.lock")
 OWNER = 'comment "managed-by:s5m-agent-dns-egress-v1"'
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 
@@ -153,21 +156,45 @@ def owned_table_exists() -> bool:
     return True
 
 
+@contextmanager
+def controller_lock():
+    LOCK.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    parent_st = LOCK.parent.lstat()
+    if not stat.S_ISDIR(parent_st.st_mode) or parent_st.st_uid != 0 or parent_st.st_mode & 0o022:
+        raise GuardError("egress controller lock directory must be root-owned and not group/world writable")
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(LOCK, flags, 0o600)
+    try:
+        lock_st = os.fstat(fd)
+        if not stat.S_ISREG(lock_st.st_mode) or lock_st.st_uid != 0 or lock_st.st_mode & 0o022:
+            raise GuardError("egress controller lock must be a root-owned regular file and not group/world writable")
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "r+") as lock_file:
+            fd = -1
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            yield
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def apply(config_path: Path) -> None:
-    cfg = load_config(config_path)
-    addresses = inspect_container(cfg["container"])
-    rules = render_nft(addresses, cfg["bootstrap"])
-    exists = owned_table_exists()
-    transaction = (f"delete table inet {TABLE}\n" if exists else "") + rules
-    run_nft(transaction, check_only=True)
-    run_nft(transaction)
+    with controller_lock():
+        cfg = load_config(config_path)
+        addresses = inspect_container(cfg["container"])
+        rules = render_nft(addresses, cfg["bootstrap"])
+        exists = owned_table_exists()
+        transaction = (f"delete table inet {TABLE}\\n" if exists else "") + rules
+        run_nft(transaction, check_only=True)
+        run_nft(transaction)
 
 
 def remove() -> None:
-    if owned_table_exists():
-        proc = subprocess.run(["nft", "delete", "table", "inet", TABLE], text=True, capture_output=True)
-        if proc.returncode:
-            raise GuardError(f"nft table removal failed: {proc.stderr.strip()}")
+    with controller_lock():
+        if owned_table_exists():
+            proc = subprocess.run(["nft", "delete", "table", "inet", TABLE], text=True, capture_output=True)
+            if proc.returncode:
+                raise GuardError(f"nft table removal failed: {proc.stderr.strip()}")
 
 
 def main(argv=None) -> int:
