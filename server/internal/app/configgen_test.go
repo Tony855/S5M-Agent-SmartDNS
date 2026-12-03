@@ -2886,9 +2886,13 @@ func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
 
 
 func TestBaseTemplateRoutesEncryptedDNSByRules(t *testing.T) {
+	generated, err := buildConfigFromProxiesWithMode(nil, "node-a", "test-secret", "rule", "bind.v2net.cc")
+	if err != nil {
+		t.Fatalf("build base Mihomo config: %v", err)
+	}
 	var root map[string]any
-	if err := yaml.Unmarshal([]byte(baseTemplate), &root); err != nil {
-		t.Fatalf("decode base Mihomo template: %v", err)
+	if err := yaml.Unmarshal([]byte(generated), &root); err != nil {
+		t.Fatalf("decode generated Mihomo config: %v", err)
 	}
 	dns, ok := root["dns"].(map[string]any)
 	if !ok {
