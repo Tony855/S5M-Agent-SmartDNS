@@ -17,7 +17,6 @@ proxy-groups:
     proxies: [node-a]
 rules:
   - DOMAIN,bind.v2net.cc,DIRECT
-  - DOMAIN,bind.example.test,DIRECT
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 `
