@@ -119,7 +119,8 @@ def _endpoint(value: Any, label: str, *, transports: set[str], purposes: set[str
             "resolution_ttl_seconds": ttl}
 
 
-def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
+def validate_plan(plan: Any, *, now: datetime | None = None,
+                  expected_config_sha256: str | None = None) -> dict:
     _exact_keys(plan, PLAN_KEYS, "plan")
     if type(plan["schema_version"]) is not int or plan["schema_version"] != 1:
         raise PlanError("unsupported egress plan schema_version")
@@ -137,6 +138,11 @@ def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
     digest = plan["config_sha256"]
     if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
         raise PlanError("config_sha256 must be a lowercase SHA-256 digest")
+    if expected_config_sha256 is not None:
+        if not isinstance(expected_config_sha256, str) or not SHA256_RE.fullmatch(expected_config_sha256):
+            raise PlanError("expected active config digest must be a lowercase SHA-256 digest")
+        if digest != expected_config_sha256:
+            raise PlanError("egress plan config_sha256 does not match the active config artifact")
 
     controller = _endpoint(plan["controller"], "controller",
         transports={"https", "wss"}, purposes={"control-plane"})
@@ -211,7 +217,8 @@ def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
     }
 
 
-def load_plan(path: Path, *, now: datetime | None = None) -> dict:
+def load_plan(path: Path, *, now: datetime | None = None,
+              expected_config_sha256: str | None = None) -> dict:
     raw = path.read_bytes()
     if len(raw) > 256 * 1024:
         raise PlanError("egress plan exceeds 256 KiB")
@@ -219,11 +226,12 @@ def load_plan(path: Path, *, now: datetime | None = None) -> dict:
         value = json.loads(raw, object_pairs_hook=_unique_object)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise PlanError(f"invalid egress plan JSON: {exc}") from exc
-    return validate_plan(value, now=now)
+    return validate_plan(value, now=now, expected_config_sha256=expected_config_sha256)
 
 
-def canonical_plan_hash(plan: dict, *, now: datetime | None = None) -> str:
-    validated = validate_plan(plan, now=now)
+def canonical_plan_hash(plan: dict, *, now: datetime | None = None,
+                         expected_config_sha256: str | None = None) -> str:
+    validated = validate_plan(plan, now=now, expected_config_sha256=expected_config_sha256)
     payload = json.dumps(validated, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
     return hashlib.sha256(payload).hexdigest()
 
@@ -231,9 +239,15 @@ def canonical_plan_hash(plan: dict, *, now: datetime | None = None) -> str:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", type=Path)
+    parser.add_argument("--config-file", type=Path, required=True,
+                        help="exact active merged Mihomo config artifact bound to this plan")
     args = parser.parse_args(argv)
     try:
-        validated = load_plan(args.plan)
+        config_raw = args.config_file.read_bytes()
+        if len(config_raw) > 16 * 1024 * 1024:
+            raise PlanError("active config artifact exceeds 16 MiB")
+        config_digest = hashlib.sha256(config_raw).hexdigest()
+        validated = load_plan(args.plan, expected_config_sha256=config_digest)
         print(json.dumps({"valid": True, "generation": validated["generation"],
                           "plan_sha256": canonical_plan_hash(validated)}, sort_keys=True))
         return 0
