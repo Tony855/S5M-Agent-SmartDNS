@@ -537,7 +537,7 @@ jobs:
           docker exec "$container" pidof smartdns >/dev/null
           # The Agent system resolver must resolve the controller through TUN DNS hijack,
           # and the Mihomo listener must answer the same v2net.cc-specific DoT policy.
-          docker exec "$container" sh -ec '
+          if ! docker exec "$container" sh -ec '
             set -x
             system_soa="$(dig +short +time=6 +tries=1 v2net.cc SOA)"
             printf "system DNS v2net.cc SOA -> %s\n" "$system_soa"
@@ -571,7 +571,13 @@ jobs:
             controller_health="$(wget -O- https://bind.v2net.cc/api/v1/health)"
             printf "Controller HTTPS health: %s\n" "$controller_health"
             printf "%s" "$controller_health" | grep -q "\"status\""
-          '
+          '; then
+            echo "--- combined Agent container logs ---" >&2
+            docker logs "$container" >&2 || true
+            echo "--- container state ---" >&2
+            docker inspect "$container" --format '{{json .State}}' >&2 || true
+            exit 1
+          fi
 
 
           # Prove Mihomo actually installs an IPv6 default route through its TUN
