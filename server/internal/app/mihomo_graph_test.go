@@ -16,6 +16,7 @@ proxy-groups:
     type: fallback
     proxies: [node-a]
 rules:
+  - DOMAIN-SUFFIX,v2net.cc,DIRECT
   - DOMAIN,bind.example.test,DIRECT
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
@@ -190,5 +191,20 @@ func TestValidateMihomoProxyGraphRejectsSmartDNSPassAndGlobalTargets(t *testing.
 				t.Fatalf("expected unsafe SmartDNS built-in target %q to be rejected", target)
 			}
 		})
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsBusinessDirectRuleBeforeSmartDNS(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups: []
+rules:
+  - DOMAIN-SUFFIX,v2net.cc,DIRECT
+  - GEOIP,CN,DIRECT
+  - PROCESS-NAME,smartdns,node-a
+  - MATCH,DIRECT
+`
+	if err := validateMihomoProxyGraph(input, true); err == nil {
+		t.Fatal("expected business DIRECT rule before SmartDNS route to be rejected")
 	}
 }
