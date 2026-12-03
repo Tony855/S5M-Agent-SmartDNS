@@ -113,6 +113,39 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalOnRestoreFailure(t *te
 	}
 }
 
+func TestRecoverInterruptedConfigTransactionRetainsJournalWhenManagedRoutesRestoreFails(t *testing.T) {
+	dir, _ := setupConfigTransactionFixture(t)
+	oldRestore := transactionRestoreFileSnapshot
+	t.Cleanup(func() { transactionRestoreFileSnapshot = oldRestore })
+	managedPath := managedRouteCIDRsPath()
+	restoreErr := fmt.Errorf("injected managed routes restore failure")
+	transactionRestoreFileSnapshot = func(path string, data []byte, existed bool) error {
+		if path == managedPath {
+			return restoreErr
+		}
+		return restoreFileSnapshot(path, data, existed)
+	}
+	transactionReloadMihomo = func() error { t.Fatal("runtime reload must not run after partial restore"); return nil }
+	record := configTransactionRecoveryRecord{
+		Version: 1, Phase: "prepared",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{Data: []byte("previous-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{Data: []byte("previous-routes"), Existed: true},
+		Controller: transactionRecoveryFile{Data: []byte("previous-controller"), Existed: true},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
+	if err := recoverInterruptedConfigTransaction(); err == nil {
+		t.Fatal("expected managed routes restore failure")
+	}
+	got, err := os.ReadFile(mihomoConfigPath())
+	if err != nil || string(got) != "previous-mihomo" {
+		t.Fatalf("independent Mihomo snapshot should still be restored: %q, err=%v", got, err)
+	}
+	if _, err := os.Stat(configTransactionRecoveryPath()); err != nil {
+		t.Fatalf("journal must remain so failed managed routes restore can retry: %v", err)
+	}
+}
+
 func TestReadConfigTransactionRecoveryRecordRejectsSymlink(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIHOMO_HOME", dir)
