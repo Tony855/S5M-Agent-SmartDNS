@@ -306,6 +306,9 @@ func TestBuildConfigForMachineExposesOnlyAgentMixedProxyListener(t *testing.T) {
 			t.Errorf("Agent config must not expose additional proxy listener %q:\\n%s", forbidden, agentYAML)
 		}
 	}
+	if strings.Contains(agentYAML, "DOMAIN-SUFFIX,v2net.cc,DIRECT") {
+		t.Fatalf("generated Agent config must not add a broad controller-domain DIRECT bypass:\\n%s", agentYAML)
+	}
 	for _, want := range []string{"allow-lan: false", "external-controller: 127.0.0.1:8088", "listen: 127.0.0.1:5353", "enable: true", "127.0.0.1:6053"} {
 		if !strings.Contains(agentYAML, want) {
 			t.Errorf("Agent initial config missing %q:\\n%s", want, agentYAML)
@@ -798,8 +801,7 @@ rules:
 	if strings.Contains(got, "stale-proxy") || strings.Contains(got, "MATCH,DIRECT") || strings.Contains(got, "GEOIP,CN,DIRECT") {
 		t.Fatalf("严格规则模式必须移除旧终结 MATCH/DIRECT 和大陆自动直连:\n%s", got)
 	}
-	if strings.Index(got, "DOMAIN,bind.v2net.cc,DIRECT") > strings.Index(got, "DOMAIN-SUFFIX,custom.example,DIRECT") ||
-		strings.Index(got, "DOMAIN-SUFFIX,custom.example,DIRECT") > strings.Index(got, "MATCH,REJECT") {
+	if strings.Index(got, "DOMAIN-SUFFIX,custom.example,DIRECT") > strings.Index(got, "MATCH,REJECT") {
 		t.Fatalf("系统直连规则、自定义规则、最终 MATCH 顺序错误:\n%s", got)
 	}
 }
@@ -917,8 +919,7 @@ func TestBuildConfigRoutingModesAndControllerBypass(t *testing.T) {
 				if strings.Contains(got, "GEOIP,CN,DIRECT") || strings.Contains(got, "MATCH,proxy-a") {
 					t.Errorf("return mode must proxy CN and send non-CN traffic direct:\\n%s", got)
 				}
-				if strings.Index(got, "DOMAIN,controller.example.com,DIRECT") > strings.Index(got, "GEOIP,CN,PROXY") ||
-					strings.Index(got, "DOMAIN,bind.v2net.cc,DIRECT") > strings.Index(got, "GEOIP,CN,PROXY") {
+				if strings.Index(got, "DOMAIN,controller.example.com,DIRECT") > strings.Index(got, "GEOIP,CN,PROXY") {
 					t.Errorf("controller/domain bypasses must precede the CN proxy rule:\\n%s", got)
 				}
 			}
@@ -1122,7 +1123,7 @@ func TestBuildConfigWithoutProxyKeepsDNSBootstrapValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildConfigFromProxies() error = %v", err)
 	}
-	for _, want := range []string{"listen: 127.0.0.1:5353", "nameserver:", "tls://223.5.5.5", "tls://223.6.6.6", "DOMAIN,bind.v2net.cc,DIRECT"} {
+	for _, want := range []string{"listen: 127.0.0.1:5353", "nameserver:", "tls://223.5.5.5", "tls://223.6.6.6"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("default DNS configuration missing %q:\n%s", want, got)
 		}
