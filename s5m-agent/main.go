@@ -621,7 +621,13 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 
 func setCentralRouteExclusions(cfg map[string]interface{}, centralURL string) ([]string, bool, error) {
 	controllerHost := ""
-	if parsed, err := url.Parse(strings.TrimSpace(centralURL)); err == nil { controllerHost = parsed.Hostname() }
+	centralURLForParse := strings.TrimSpace(centralURL)
+	if centralURLForParse != "" && !strings.Contains(centralURLForParse, "://") {
+		centralURLForParse = "https://" + centralURLForParse
+	}
+	if parsed, err := url.Parse(centralURLForParse); err == nil {
+		controllerHost = parsed.Hostname()
+	}
 	domainRuleChanged := ensureV2NetDirectRule(cfg, controllerHost)
 	dnsBootstrapChanged, bootstrapErr := ensureV2NetDNSBootstrap(cfg, controllerHost)
 	if bootstrapErr != nil {
