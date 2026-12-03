@@ -98,3 +98,21 @@ func TestExtractMihomoEgressRejectsDuplicateYAMLKeys(t *testing.T) {
 		t.Fatalf("expected duplicate YAML key rejection, got %v", err)
 	}
 }
+
+func TestExtractControllerEgressCandidate(t *testing.T) {
+	got, err := ExtractControllerEgressCandidate("bind.v2net.cc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Host != "bind.v2net.cc" || got.Port != 443 || got.Purpose != "control-plane" || !got.DirectAllowlist {
+		t.Fatalf("unexpected controller candidate: %+v", got)
+	}
+	for _, raw := range []string{
+		"http://bind.v2net.cc", "https://*.v2net.cc", "https://user:pass@bind.v2net.cc",
+		"https://bind.v2net.cc:9443", "https://bind.v2net.cc?x=1", "https://bind.v2net.cc#fragment",
+	} {
+		if _, err := ExtractControllerEgressCandidate(raw); err == nil {
+			t.Errorf("expected controller URL rejection: %q", raw)
+		}
+	}
+}
