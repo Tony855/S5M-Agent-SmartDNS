@@ -33,7 +33,8 @@ var (
 	configTransactionRecoveryMu sync.Mutex
 	transactionWriteRecoveryRecord = writeConfigTransactionRecoveryRecord
 	transactionStopSmartDNS = smartDNSServiceStop
-	transactionSmartDNSProcessRunning = func() bool { return exec.Command("pidof", "smartdns").Run() == nil }
+	transactionSmartDNSProcessRunning = func() bool { return exec.Command("pidof", "smartdns").Run() == nil },
+	transactionRestoreFileSnapshot = restoreFileSnapshot
 )
 
 func configTransactionRecoveryPath() string {
@@ -286,13 +287,13 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 
 		var restoreErrors []error
 		var durabilityWarnings []error
-		if err := restoreFileSnapshot(mihomoPath, record.Mihomo.Data, record.Mihomo.Existed); err != nil {
+		if err := transactionRestoreFileSnapshot(mihomoPath, record.Mihomo.Data, record.Mihomo.Existed); err != nil {
 			restoreErrors = append(restoreErrors, fmt.Errorf("恢复 Mihomo 配置失败: %w", err))
 		}
-		if err := restoreFileSnapshot(managedPath, record.ManagedRoutes.Data, record.ManagedRoutes.Existed); err != nil {
+		if err := transactionRestoreFileSnapshot(managedPath, record.ManagedRoutes.Data, record.ManagedRoutes.Existed); err != nil {
 			restoreErrors = append(restoreErrors, fmt.Errorf("恢复 managed CIDR 记录失败: %w", err))
 		}
-		if err := restoreFileSnapshot(controllerPath, record.Controller.Data, record.Controller.Existed); err != nil {
+		if err := transactionRestoreFileSnapshot(controllerPath, record.Controller.Data, record.Controller.Existed); err != nil {
 			restoreErrors = append(restoreErrors, fmt.Errorf("恢复主控配置哈希失败: %w", err))
 		}
 		restoredSmartDNS, smartErr := restoreSmartDNSConfigVerified(smartPath, record.SmartDNS.Data, record.SmartDNS.Existed)
