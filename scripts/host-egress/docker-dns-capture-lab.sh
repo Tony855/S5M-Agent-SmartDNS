@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Disposable-host packet-capture harness for Docker embedded DNS.
+# This script deliberately refuses to run without an explicit destructive-lab acknowledgement.
+set -Eeuo pipefail
+umask 077
+
+: "${S5M_EGRESS_LAB_CONFIRM:?Set S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST to confirm this is a disposable test host}"
+[[ "$S5M_EGRESS_LAB_CONFIRM" == "DISPOSABLE_HOST" ]] || { echo "Refusing: confirmation value mismatch" >&2; exit 2; }
+[[ $EUID -eq 0 ]] || { echo "Run as root on a disposable Docker host" >&2; exit 2; }
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+CONTROLLER="$ROOT/scripts/host-egress/controller.py"
+for cmd in docker nft tcpdump tshark ip python3; do
+  command -v "$cmd" >/dev/null || { echo "Missing required command: $cmd" >&2; exit 2; }
+done
+[[ -f "$CONTROLLER" ]] || { echo "Missing controller: $CONTROLLER" >&2; exit 2; }
+docker info >/dev/null
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+WORK="$(mktemp -d "/var/tmp/s5m-egress-lab.$STAMP.XXXXXX")"
+NETWORK="s5m-egress-lab-$STAMP"
+CONTAINER="s5m-agent"
+CONFIG="/etc/s5m-agent-egress/config.json"
+TABLE_PRESENT=0
+CAP_PIDS=()
+cleanup() {
+  set +e
+  for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; done
+  if [[ $TABLE_PRESENT -eq 1 ]]; then python3 "$CONTROLLER" remove >/dev/null 2>&1; fi
+  docker rm -f "$CONTAINER" >/dev/null 2>&1
+  docker network rm "$NETWORK" >/dev/null 2>&1
+  rm -rf -- "$CONFIG"
+  rmdir /etc/s5m-agent-egress 2>/dev/null
+}
+trap cleanup EXIT INT TERM
+
+# Never overwrite an existing Agent or pre-existing guard configuration/table.
+if docker inspect "$CONTAINER" >/dev/null 2>&1; then
+  echo "Refusing: container name $CONTAINER already exists" >&2; exit 2
+fi
+if [[ -e "$CONFIG" || -L "$CONFIG" ]]; then
+  echo "Refusing: $CONFIG already exists" >&2; exit 2
+fi
+if nft list table inet s5m_agent_dns_egress >/dev/null 2>&1; then
+  echo "Refusing: the managed egress table already exists" >&2; exit 2
+fi
+
+EXT_IF="$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+[[ -n "$EXT_IF" ]] || { echo "Cannot determine external IPv4 interface" >&2; exit 2; }
+
+mkdir -p /etc/s5m-agent-egress
+chmod 0700 /etc/s5m-agent-egress
+docker network create "$NETWORK" >/dev/null
+NET_ID="$(docker network inspect -f '{{.Id}}' "$NETWORK")"
+BRIDGE="br-${NET_ID:0:12}"
+docker run -d --name "$CONTAINER" --network "$NETWORK" nicolaka/netshoot:latest sleep infinity >/dev/null
+
+# The controller discovers the container's live bridge addresses and installs only its owned table.
+cat >"$CONFIG" <<'JSON'
+{"version":1,"container":"s5m-agent","bootstrap_ipv4":[],"bootstrap_ipv6":[]}
+JSON
+chown root:root "$CONFIG"
+chmod 0600 "$CONFIG"
+python3 "$CONTROLLER" check --config "$CONFIG"
+python3 "$CONTROLLER" apply --config "$CONFIG"
+TABLE_PRESENT=1
+
+Q_EMBED="embed-$STAMP.invalid"
+Q_UDP="udp-$STAMP.invalid"
+Q_TCP="tcp-$STAMP.invalid"
+Q_DOT="dot-$STAMP.invalid"
+FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853)'
+tcpdump -U -n -i "$BRIDGE" -w "$WORK/bridge.pcap" "$FILTER" >/dev/null 2>&1 &
+CAP_PIDS+=("$!")
+tcpdump -U -n -i "$EXT_IF" -w "$WORK/external.pcap" "$FILTER" >/dev/null 2>&1 &
+CAP_PIDS+=("$!")
+sleep 2
+
+# Capture both the embedded resolver path and explicit direct attempts.
+docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" >/dev/null 2>&1 || true
+docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" >/dev/null 2>&1 || true
+docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" >/dev/null 2>&1 || true
+docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1.1.1.1:853 -servername cloudflare-dns.com >/dev/null 2>&1" || true
+sleep 2
+for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
+CAP_PIDS=()
+
+count_query() {
+  local file="$1" name="$2"
+  tshark -r "$file" -Y "dns.qry.name == \"$name\"" -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' '
+}
+{
+  echo "capture_timestamp_utc=$STAMP"
+  echo "external_interface=$EXT_IF"
+  echo "docker_bridge=$BRIDGE"
+  echo "container_resolv_conf:"
+  docker exec "$CONTAINER" cat /etc/resolv.conf
+  echo
+  for q in "$Q_EMBED" "$Q_UDP" "$Q_TCP"; do
+    echo "bridge_dns_frames[$q]=$(count_query "$WORK/bridge.pcap" "$q")"
+    echo "external_dns_frames[$q]=$(count_query "$WORK/external.pcap" "$q")"
+  done
+  echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+} | tee "$WORK/summary.txt"
+
+cp "$CONFIG" "$WORK/egress-config.json"
+nft list table inet s5m_agent_dns_egress >"$WORK/installed-rules.nft"
+echo
+echo "Evidence directory: $WORK"
+echo "Interpretation: any matching DNS/DoT frame on the external interface is a leak/failure."
+echo "A zero count is not sufficient by itself: confirm bridge-side query frames and repeat for IPv6."
+echo "This lab does not test DoH/HTTPS on TCP/443; the current guard does not block it."
