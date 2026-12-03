@@ -246,3 +246,10 @@ Validator 应返回稳定的错误码、JSON path、风险等级和修复提示�
 - 受控的加密 bootstrap resolver（明确 resolver、查询域名范围、目标 IP、TLS SNI、日志与出口 ACL）。
 
 如果用户要求绝对不向第三方 resolver 暴露查询，则必须提供固定主控 IP/可信本地 resolver/预置安全隧道等方案；在没有任何带外引导信息时，首次解析主控域名在逻辑上无法做到“零第三方可见性”。此限制必须在产品中明确，而不是以不可能的保证误导用户。
+
+
+### 9.8 空白 SmartDNS 路由设置的控制平面缺陷（已修复，待完整回归）
+
+基线代码把“路由设置键存在但值为空字符串”视为显式保留旧路由，不会生成 shared SmartDNS process route。若机器的 `smartdns_enabled_<machineCode>` 为 true，这会造成 daemon 运行但 Mihomo 配置缺少 `PROCESS-NAME,smartdns,...`，SmartDNS 上游随后命中业务 catch-all（生产现场正观察到这一类现象）。
+
+本分支已调整为：只要 SmartDNS desired state 为 true 且 Agent 支持 SmartDNS，空白/缺失 routing config 都按默认 shared 策略生成；有可用代理时绑定 `SMARTDNS-PROXY`，无可用代理时显式 `PROCESS-NAME,smartdns,REJECT`。不再将空字符串当作“允许 DNS 直连/沿用旧路由”的隐式开关。新增回归测试覆盖空白配置与有代理场景。
