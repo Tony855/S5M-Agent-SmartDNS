@@ -502,7 +502,7 @@ func ensureV2NetDirectRule(cfg map[string]interface{}, controllerHosts ...string
 	if cfg == nil { return false }
 	host := ""
 	if len(controllerHosts) > 0 { host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(controllerHosts[0])), ".") }
-	if host == "" { host = controllerHostFromMihomoRules(cfg) }
+	if host == "" { host = "bind.v2net.cc" }
 	if host == "" || net.ParseIP(host) != nil || strings.ContainsAny(host, ", \\t\\r\\n/*+") { return false }
 	raw, ok := cfg["rules"].([]interface{})
 	if !ok { raw = []interface{}{} }
@@ -550,7 +550,7 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 	changed := false
 	host := ""
 	if len(controllerHosts) > 0 { host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(controllerHosts[0])), ".") }
-	if host == "" { host = controllerHostFromMihomoRules(cfg) }
+	if host == "" { host = "bind.v2net.cc" }
 	if host == "" || net.ParseIP(host) != nil || strings.ContainsAny(host, ", \\t\\r\\n/*+") { host = "" }
 	dns, ok := cfg["dns"].(map[string]interface{})
 	if !ok {
