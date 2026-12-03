@@ -3033,6 +3033,48 @@ func TestDecodeAgentWSJSONStrictRejectsUnknownCommandInstructionFields(t *testin
 
 
 
+func TestMihomoReleaseRedirectPolicy(t *testing.T) {
+	allowed := []string{
+		"https://github.com/MetaCubeX/mihomo/releases/download/v1.19.20/asset.gz",
+		"https://release-assets.githubusercontent.com/asset",
+		"https://objects.githubusercontent.com/asset",
+		"https://release-assets.githubusercontent.com:443/asset",
+	}
+	for _, target := range allowed {
+		req, err := http.NewRequest(http.MethodGet, target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := mihomoReleaseRedirectPolicy(req, []*http.Request{{}}); err != nil {
+			t.Errorf("allowed redirect %q rejected: %v", target, err)
+		}
+	}
+	rejected := []string{
+		"http://release-assets.githubusercontent.com/asset",
+		"https://evil.example/asset",
+		"https://user@release-assets.githubusercontent.com/asset",
+		"https://release-assets.githubusercontent.com:444/asset",
+		"https://release-assets.githubusercontent.com/asset#fragment",
+	}
+	for _, target := range rejected {
+		req, err := http.NewRequest(http.MethodGet, target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := mihomoReleaseRedirectPolicy(req, []*http.Request{{}}); err == nil {
+			t.Errorf("unsafe redirect %q accepted", target)
+		}
+	}
+	req, err := http.NewRequest(http.MethodGet, allowed[1], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	via := make([]*http.Request, 5)
+	if err := mihomoReleaseRedirectPolicy(req, via); err == nil {
+		t.Fatal("redirect chain beyond five requests must be rejected")
+	}
+}
+
 func TestDownloadMihomoAssetRetriesEOF(t *testing.T) {
 	var calls atomic.Int32
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
