@@ -29,9 +29,9 @@ class EventFilterTests(unittest.TestCase):
             def wait(self): return 0
             def poll(self): return 0
         with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \
-             patch.object(events,"reconcile",return_value=True) as rec, patch.object(events,"subprocess") as sub:
-            sub.PIPE=subprocess.PIPE; sub.Popen.return_value=FakeProcess()
-            self.assertEqual(events.monitor(Path("/unused"),stop_after_disconnect=True),0)
+             patch.object(events,"reconcile",return_value=True) as rec:
+            self.assertEqual(events.monitor(Path("/unused"),popen=lambda *a,**k: FakeProcess(),
+                                            stop_after_disconnect=True),0)
         self.assertEqual(rec.call_count,2)
 
 if __name__=="__main__": unittest.main()

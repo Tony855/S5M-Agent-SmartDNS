@@ -203,3 +203,15 @@ template, source fragment, or an unmerged provider file. The plan validator
 does not discover the active file, resolve DNS, authenticate the plan issuer,
 or prove that the artifact is the one currently loaded by Mihomo. Those
 runtime identity and provenance checks remain separate integration work.
+
+## Docker lifecycle reconciliation
+
+The opt-in host controller installs two independent reconciliation paths:
+
+- `s5m-agent-egress-events.service` watches Docker container and network lifecycle events and invokes the same host controller used by the timer.
+- `s5m-agent-egress.timer` runs every 15 seconds as a recovery path for missed events, event-stream interruptions, and Docker daemon restarts.
+
+Both paths call `controller.apply`, which serializes nftables replacement with the controller's root-owned flock. The event monitor reconnects with bounded exponential backoff. A stopped or missing container causes reconciliation to fail and be logged; the event monitor stays alive so a later start event can recover. This is still not a signed egress attestation or readiness proof, and it does not close the first-start protection gap before the host controller is installed.
+
+Install remains explicit and host-only. It enables the event service and timer but does not deploy, restart, or recreate the Agent container. Do not install this on production without a reviewed host configuration and maintenance approval.
+
