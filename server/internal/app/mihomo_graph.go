@@ -247,21 +247,20 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 		// Only the exact controller bypasses may precede the SmartDNS process
 		// route. Any business rule (GEOIP, DOMAIN-SUFFIX, SRC-IP-CIDR, etc.)
 		// ahead of it could shadow DNS egress and inherit a DIRECT policy.
-		seenControllerSuffix := false
 		seenControllerHost := false
 		for i := 0; i < smartDNSIndex; i++ {
 			preRule := strings.Split(strings.TrimSpace(rules[i].(string)), ",")
 			kind := strings.ToUpper(strings.TrimSpace(preRule[0]))
 			target := ""
-			if len(preRule) >= 3 { target = strings.TrimSpace(preRule[2]) }
-			if kind == "DOMAIN-SUFFIX" && len(preRule) == 3 &&
-				strings.EqualFold(strings.TrimSpace(preRule[1]), "v2net.cc") &&
-				strings.EqualFold(target, "DIRECT") && !seenControllerSuffix && !seenControllerHost {
-				seenControllerSuffix = true
-				continue
+			if len(preRule) >= 3 {
+				target = strings.TrimSpace(preRule[2])
 			}
+			// Only a single exact hostname or host-address bypass may precede
+				// SmartDNS. DOMAIN-SUFFIX is intentionally forbidden: even the
+				// controller's parent domain would create a broad DIRECT escape.
 			if kind == "DOMAIN" && len(preRule) == 3 &&
 				strings.TrimSpace(preRule[1]) != "" &&
+				!strings.ContainsAny(strings.TrimSpace(preRule[1]), "*+/ ") &&
 				strings.EqualFold(target, "DIRECT") && !seenControllerHost {
 				seenControllerHost = true
 				continue
