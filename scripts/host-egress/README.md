@@ -44,8 +44,9 @@ sudo env S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST \
   bash scripts/host-egress/docker-dns-capture-lab.sh
 ```
 
-The default harness pass exercises IPv4 embedded resolver, direct UDP/TCP DNS
-and a direct TCP/853 connection. Each DNS path issues both A and AAAA queries
+The default harness pass exercises IPv4 embedded resolver, direct UDP/TCP DNS,
+a direct TCP/853 connection, and a UDP/853 port-level datagram probe (the latter
+checks the DoQ transport port policy but is not a QUIC handshake). Each DNS path issues both A and AAAA queries
 and reports bridge-side versus external-interface frame counts by record type.
 In dual-stack mode, the IPv6-specific probe QNAMEs are also correlated across
 bridge and IPv6 external captures, separately for A and AAAA. Set `S5M_EGRESS_LAB_IPV6=1` to request a
@@ -54,7 +55,9 @@ route. The harness resolves the bridge interface from Docker network options
 (or Docker's documented default bridge naming convention) and refuses to start
 capture if that interface is absent. When the IPv6 egress interface differs
 from IPv4, it requires a non-empty dedicated IPv6 capture; when they are the
-same, it counts IPv6 DNS/DoT frames in the shared capture. This remains
+same, it counts IPv6 DNS/DoT frames in the shared capture. The dual-stack probe
+also sends a UDP/853 datagram to the IPv6 test resolver and reports bridge-side
+and external-interface counts separately. This remains
 diagnostic, not a complete acceptance test. A zero external DNS count is
 meaningful only when the matching query was observed on the bridge-side
 capture. The lab does not test DoH on TCP/443.
