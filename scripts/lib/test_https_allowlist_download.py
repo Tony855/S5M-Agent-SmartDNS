@@ -1,0 +1,98 @@
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import https_allowlist_download as downloader
+
+
+class Response:
+    def __init__(self, data, url):
+        self.data = data
+        self.offset = 0
+        self.url = url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def geturl(self):
+        return self.url
+
+    def read(self, size):
+        chunk = self.data[self.offset:self.offset + size]
+        self.offset += len(chunk)
+        return chunk
+
+
+class Opener:
+    def __init__(self, response):
+        self.response = response
+
+    def open(self, _request, timeout):
+        self.timeout = timeout
+        return self.response
+
+
+class DownloadPolicyTests(unittest.TestCase):
+    hosts = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+
+    def test_accepts_only_allowlisted_https_urls(self):
+        for url in (
+            "https://github.com/MetaCubeX/mihomo/releases/download/v1.2.3/asset.gz",
+            "https://release-assets.githubusercontent.com/asset",
+            "https://objects.githubusercontent.com/asset",
+        ):
+            downloader._validate_url(url, self.hosts)
+        for url in (
+            "http://github.com/asset",
+            "https://evil.example/asset",
+            "https://user@github.com/asset",
+            "https://github.com:444/asset",
+            "https://github.com/asset#fragment",
+            "https://github.com:notaport/asset",
+        ):
+            with self.subTest(url=url), self.assertRaises(downloader.DownloadError):
+                downloader._validate_url(url, self.hosts)
+
+    def test_redirect_handler_rejects_untrusted_destination(self):
+        handler = downloader.AllowlistedRedirectHandler(self.hosts)
+        request = downloader.urllib.request.Request("https://github.com/start")
+        with self.assertRaises(downloader.DownloadError):
+            handler.redirect_request(request, None, 302, "Found", {}, "https://evil.example/asset")
+
+    def test_download_verifies_digest_and_atomically_writes_output(self):
+        data = b"pinned artifact bytes"
+        digest = hashlib.sha256(data).hexdigest()
+        response = Response(data, "https://release-assets.githubusercontent.com/asset")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "asset.gz"
+            with patch.object(downloader.urllib.request, "build_opener", return_value=Opener(response)):
+                downloader.download(
+                    "https://github.com/start", output, digest, self.hosts, 1024
+                )
+            self.assertEqual(output.read_bytes(), data)
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+
+    def test_digest_mismatch_and_size_overflow_do_not_publish_output(self):
+        data = b"untrusted"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "asset"
+            response = Response(data, "https://release-assets.githubusercontent.com/asset")
+            with patch.object(downloader.urllib.request, "build_opener", return_value=Opener(response)):
+                with self.assertRaises(downloader.DownloadError):
+                    downloader.download("https://github.com/start", output, "0" * 64, self.hosts, 1024)
+            self.assertFalse(output.exists())
+
+            response = Response(data, "https://release-assets.githubusercontent.com/asset")
+            with patch.object(downloader.urllib.request, "build_opener", return_value=Opener(response)):
+                with self.assertRaises(downloader.DownloadError):
+                    downloader.download("https://github.com/start", output, hashlib.sha256(data).hexdigest(), self.hosts, 2)
+            self.assertFalse(output.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
