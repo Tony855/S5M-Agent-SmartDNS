@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,44 @@ func TestExtractControllerEgressCandidate(t *testing.T) {
 		if _, err := ExtractControllerEgressCandidate(raw); err == nil {
 			t.Errorf("expected controller URL rejection: %q", raw)
 		}
+	}
+}
+
+func TestExtractMihomoEgressCandidatesFromRepositoryTemplates(t *testing.T) {
+	templates := []string{
+		"../../../s5m-agent/default-config.yaml",
+		"../../../s5m-agent/default-config-no-smartdns.yaml",
+		"../../../s5m-agent/default-config-routeros.yaml",
+		"../../../s5m-agent/smartdns/default-config-smartdns.yaml",
+	}
+	for _, path := range templates {
+		t.Run(path, func(t *testing.T) {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ExtractMihomoEgressCandidates(string(raw))
+			if err != nil {
+				t.Fatalf("repository Mihomo template rejected: %v", err)
+			}
+			var bootstrap, routedDNS int
+			for _, candidate := range got {
+				switch candidate.Purpose {
+				case "dns-bootstrap-dot":
+					bootstrap++
+					if !candidate.DirectAllowlist {
+						t.Errorf("DoT bootstrap candidate lacks explicit allowlist eligibility: %+v", candidate)
+					}
+				case "dns-upstream-routed":
+					routedDNS++
+					if candidate.DirectAllowlist {
+						t.Errorf("ordinary DNS candidate must remain routed: %+v", candidate)
+					}
+				}
+			}
+			if bootstrap < 2 || routedDNS == 0 {
+				t.Fatalf("expected explicit DoT bootstrap and routed DNS inventory; bootstrap=%d routed=%d", bootstrap, routedDNS)
+			}
+		})
 	}
 }
