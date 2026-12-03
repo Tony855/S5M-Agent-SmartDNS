@@ -62,6 +62,19 @@ class DownloadPolicyTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(downloader.DownloadError):
                 downloader._validate_url(url, self.hosts)
 
+    def test_redirect_handler_bounds_chain_length(self):
+        handler = downloader.AllowlistedRedirectHandler(self.hosts, max_redirects=2)
+        request = downloader.urllib.request.Request("https://github.com/start")
+        for target in (
+            "https://release-assets.githubusercontent.com/one",
+            "https://objects.githubusercontent.com/two",
+        ):
+            request = handler.redirect_request(request, None, 302, "Found", {}, target)
+        with self.assertRaises(downloader.DownloadError):
+            handler.redirect_request(
+                request, None, 302, "Found", {}, "https://github.com/three"
+            )
+
     def test_redirect_handler_rejects_untrusted_destination(self):
         handler = downloader.AllowlistedRedirectHandler(self.hosts)
         request = downloader.urllib.request.Request("https://github.com/start")
