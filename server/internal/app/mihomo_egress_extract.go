@@ -349,7 +349,7 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			}
 		}
 	}
-	for _, key := range []string{"nameserver", "fallback"} {
+	for _, key := range []string{"nameserver", "fallback", "direct-nameserver"} {
 		if value, exists := dns[key]; exists {
 			if err := collectDNSEndpoints(&out, value, "dns."+key); err != nil {
 				return nil, err

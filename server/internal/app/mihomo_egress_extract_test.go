@@ -321,3 +321,21 @@ func TestExtractMihomoEgressCandidatesFromRepositoryTemplates(t *testing.T) {
 		})
 	}
 }
+
+
+func TestExtractMihomoEgressInventoriesDirectNameserver(t *testing.T) {
+	config := "dns:\\n  direct-nameserver:\\n    - https://resolver.example.net/dns-query\\n"
+	got, err := ExtractMihomoEgressCandidates(config)
+	if err != nil {
+		t.Fatalf("extract direct-nameserver endpoint: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected one direct-nameserver endpoint, got %+v", got)
+	}
+	candidate := got[0]
+	if candidate.Host != "resolver.example.net" || candidate.Port != 443 ||
+		candidate.Transport != "https" || candidate.Purpose != "dns-upstream-routed" ||
+		candidate.Source != "dns.direct-nameserver[0]" || candidate.DirectAllowlist {
+		t.Fatalf("direct-nameserver must remain routed-only inventory: %+v", candidate)
+	}
+}
