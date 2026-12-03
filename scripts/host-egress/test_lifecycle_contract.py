@@ -34,6 +34,19 @@ class LifecycleUnitContractTests(unittest.TestCase):
         self.assertIn('"$S5M_EGRESS_LAB_IMAGE" sleep infinity', lab)
         self.assertNotIn("nicolaka/netshoot:latest", lab)
 
+
+    def test_capture_acceptance_is_fail_closed_and_emits_machine_report(self):
+        verifier = (ROOT / "capture_acceptance.py").read_text()
+        lab = (ROOT / "docker-dns-capture-lab.sh").read_text()
+        self.assertIn('return 0 if report["status"] == "pass" else 1', verifier)
+        self.assertIn('raise CaptureEvidenceError(f"missing or invalid counter: {key}")', verifier)
+        self.assertIn('"external_negative"', verifier)
+        self.assertIn('"bridge_positive"', verifier)
+        self.assertIn('capture-acceptance.json', lab)
+        self.assertIn('capture_acceptance.py', lab)
+        self.assertIn('--tcp "$Q_TCP"', lab)
+        self.assertIn('--v6tcp "$Q_V6_TCP"', lab)
+
     def test_installer_validates_before_install_and_never_deploys_agent(self):
         installer = (ROOT / "install-host-controller.sh").read_text()
         self.assertLess(installer.index('controller.py" check'), installer.index('install -d'))

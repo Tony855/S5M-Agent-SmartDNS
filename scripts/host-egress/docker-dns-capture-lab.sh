@@ -141,6 +141,7 @@ docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1
 docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.sendto(b"S5M-EGRESS-LAB-UDP853",("1.1.1.1",853)); s.close()'
 if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
   docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(socket.AF_INET6,socket.SOCK_DGRAM); s.sendto(b"S5M-EGRESS-LAB-UDP853-V6",("2606:4700:4700::1111",853)); s.close()'
+  docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect '[2606:4700:4700::1111]:853' -servername cloudflare-dns.com >/dev/null 2>&1" || true
 fi
 sleep 2
 for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
@@ -183,6 +184,8 @@ count_external_query() {
   done
   echo "bridge_udp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_udp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "bridge_tcp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_tcp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   if [[ -n "$EXT_IF6" ]]; then
     IPV6_CAPTURE="$WORK/external.pcap"
@@ -194,6 +197,8 @@ count_external_query() {
     echo "external_ipv6_dot_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'ipv6 && (tcp.port == 853 || udp.port == 853)' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     echo "bridge_ipv6_udp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     echo "external_ipv6_udp853_probe_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "bridge_ipv6_tcp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_tcp853_probe_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'tcp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     for q in "$Q_V6" "$Q_V6_TCP"; do
       for qtype in 1 28; do
         label="A"
@@ -205,10 +210,16 @@ count_external_query() {
   fi
 } | tee "$WORK/summary.txt"
 
+python3 "$ROOT/scripts/host-egress/capture_acceptance.py" \
+  --summary "$WORK/summary.txt" --report "$WORK/capture-acceptance.json" \
+  --embed "$Q_EMBED" --udp "$Q_UDP" --tcp "$Q_TCP" \
+  ${S5M_EGRESS_LAB_IPV6:+${S5M_EGRESS_LAB_IPV6:+}} \
+  ${S5M_EGRESS_LAB_IPV6:+--ipv6 --v6 "$Q_V6" --v6tcp "$Q_V6_TCP"}
+
 cp "$CONFIG" "$WORK/egress-config.json"
 nft list table inet "$LAB_TABLE" >"$WORK/installed-rules.nft"
 echo
 echo "Evidence directory: $WORK"
-echo "Interpretation: any matching DNS/DoT frame on the external interface is a leak/failure."
-echo "A zero count is not sufficient by itself: confirm bridge-side query frames and repeat for IPv6."
+echo "Acceptance report: $WORK/capture-acceptance.json"
+echo "Interpretation: the run fails if bridge positive controls are absent or blocked DNS/853 probes reach the external interface."
 echo "This lab does not test DoH/HTTPS on TCP/443; the current guard does not block it."
