@@ -115,7 +115,7 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalOnRestoreFailure(t *te
 }
 
 func TestRecoverInterruptedConfigTransactionRetainsJournalWhenManagedRoutesRestoreFails(t *testing.T) {
-	dir, _ := setupConfigTransactionFixture(t)
+	_, _ = setupConfigTransactionFixture(t)
 	oldRestore := transactionRestoreFileSnapshot
 	oldReload := transactionReloadMihomo
 	t.Cleanup(func() { transactionRestoreFileSnapshot = oldRestore; transactionReloadMihomo = oldReload })
