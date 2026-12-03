@@ -20,6 +20,12 @@ func TestHealthcheckRequiresSmartDNSWhenEnabled(t *testing.T) {
 	runHealthcheckFixture(t, false, true)
 }
 
+func TestSmartDNSDisabledHealthcheckAcceptsNOERRORNODATAForAAAA(t *testing.T) {
+	config := `{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":true}`
+	// The standalone Mihomo fallback path must use the same valid AAAA response semantics.
+	runHealthcheckFixtureWithAgentConfig(t, true, false, true, config, false, false, false, true)
+}
+
 func TestSmartDNSHealthcheckAcceptsNOERRORNODATAForAAAA(t *testing.T) {
 	config := `{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":true}`
 	// NOERROR/NODATA is a valid DNS response even when the queried name has no AAAA record.
