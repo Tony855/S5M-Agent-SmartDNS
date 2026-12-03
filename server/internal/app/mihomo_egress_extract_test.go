@@ -483,3 +483,78 @@ func TestExtractMihomoEgressInventoriesSystemResolverFallbackWithoutAllowlisting
 		t.Fatalf("enabled DNS module with explicit upstream should be inventoried: %v", err)
 	}
 }
+
+func TestExtractMihomoEgressInventoriesAllDNSResolverPolicyPaths(t *testing.T) {
+	config := `dns:
+  fallback:
+    - https://fallback.example.net/dns-query
+  nameserver-policy:
+    "+.cn":
+      - https://policy.example.net/dns-query
+  proxy-server-nameserver-policy:
+    "+.node.example":
+      - tls://9.9.9.9
+`
+	got, err := ExtractMihomoEgressCandidates(config)
+	if err != nil {
+		t.Fatalf("extract DNS resolver policy paths: %v", err)
+	}
+	want := map[string]struct {
+		host      string
+		port      int
+		transport string
+		purpose   string
+	}{
+		"dns.fallback[0]": {
+			host: "fallback.example.net", port: 443, transport: "https", purpose: "dns-upstream-routed",
+		},
+		"dns.nameserver-policy.+.cn[0]": {
+			host: "policy.example.net", port: 443, transport: "https", purpose: "dns-upstream-routed",
+		},
+		"dns.proxy-server-nameserver-policy.+.node.example[0]": {
+			host: "9.9.9.9", port: 853, transport: "tls", purpose: "dns-upstream-routed",
+		},
+	}
+	for _, candidate := range got {
+		expected, ok := want[candidate.Source]
+		if !ok {
+			continue
+		}
+		if candidate.Host != expected.host || candidate.Port != expected.port ||
+			candidate.Transport != expected.transport || candidate.Purpose != expected.purpose ||
+			candidate.DirectAllowlist {
+			t.Errorf("unexpected DNS policy candidate for %s: %+v", candidate.Source, candidate)
+		}
+		delete(want, candidate.Source)
+	}
+	for source := range want {
+		t.Errorf("DNS resolver path %s missing from egress inventory", source)
+	}
+}
+
+func TestExtractMihomoEgressRejectsSystemResolverInEveryRoutedDNSPath(t *testing.T) {
+	configs := map[string]string{
+		"fallback": `dns:
+  fallback:
+    - system
+`,
+		"nameserver-policy": `dns:
+  nameserver-policy:
+    "+.example":
+      - system
+`,
+		"proxy-server-nameserver-policy": `dns:
+  proxy-server-nameserver-policy:
+    "+.node.example":
+      - SYSTEM
+`,
+	}
+	for name, config := range configs {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+				t.Fatalf("%s must reject an OS resolver alias without an exact routed endpoint", name)
+			}
+		})
+	}
+}
+
