@@ -141,3 +141,23 @@ python3 scripts/host-egress/controller.py remove
 This controller is deliberately not auto-installed or auto-applied yet.
 Test it on a disposable staging host and capture both IPv4 and IPv6 traffic
 before considering integration with the deployment lifecycle.
+
+
+## Egress plan validation and active-config binding
+
+The side-effect-free plan validator can additionally bind a plan to the exact
+active, fully merged Mihomo config artifact. Supply that artifact explicitly;
+the CLI hashes its bytes with SHA-256 and rejects a plan whose
+`config_sha256` differs:
+
+```sh
+python3 scripts/host-egress/plan.py /etc/s5m-agent-egress/plan.json \
+  --config-file /run/s5m-agent/active-merged-config.yaml
+```
+
+The path above is an example and must be replaced with the actual active
+merged-config artifact supplied by the Agent runtime. Do not substitute a
+template, source fragment, or an unmerged provider file. The plan validator
+does not discover the active file, resolve DNS, authenticate the plan issuer,
+or prove that the artifact is the one currently loaded by Mihomo. Those
+runtime identity and provenance checks remain separate integration work.
