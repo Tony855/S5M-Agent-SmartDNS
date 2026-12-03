@@ -1,0 +1,37 @@
+name: DNS egress plan validation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/host-egress/plan.py"
+      - "scripts/host-egress/test_egress_plan.py"
+      - ".github/workflows/dns-egress-plan-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/host-egress/plan.py"
+      - "scripts/host-egress/test_egress_plan.py"
+      - ".github/workflows/dns-egress-plan-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dns-egress-plan-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate strict versioned egress plan schema
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile validator and tests
+        run: python3 -m py_compile scripts/host-egress/plan.py scripts/host-egress/test_egress_plan.py
+      - name: Run egress plan tests
+        run: python3 -m unittest discover -s scripts/host-egress -p 'test_egress_plan.py' -v
