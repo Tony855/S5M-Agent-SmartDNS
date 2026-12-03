@@ -244,3 +244,14 @@ SHA-256，校验通过后才以原子替换方式发布临时文件。noarch 与
 Dockerfile 通过 HTTPS Git fetch 固定提交 SHA，并在 checkout 后比较 `HEAD` 与预期 SHA；镜像内同时保存 `SOURCE_COMMIT`、`SOURCE_URL` 和许可证。这能避免分支/tag 漂移，并验证取回的 Git commit 对象与预期标识一致，但**不等于上游作者签名认证，也不能单独证明仓库账号/发布过程未被攻陷**。由于该上游提交未签名，不得在发布说明中将其描述为“已验证签名”或“可信签名来源”。
 
 后续供应链验收应优先推动上游提供可验证签名或官方发布校验材料；若上游持续不提供签名，则保留固定 commit、审查 diff、记录源码 tree、构建 provenance/SBOM，并明确标注 unsigned upstream commit 的剩余风险。不得自行生成或伪造上游签名。
+
+## 13. GeoIP / GeoSite 与远程 Proxy Provider 的运行时下载缺口
+
+对当前 PR HEAD 的三份默认 Mihomo YAML（标准、no-SmartDNS、RouterOS）及控制面基础模板进行了交叉检查：
+
+- 三份默认配置使用 `geosite:private`、`geosite:cn` 和 GeoIP fallback，但没有显式配置 `geox-url` 数据源，也没有在模板中绑定 GeoIP/GeoSite 数据文件 SHA-256。
+- Mihomo 运行时可能自行初始化/下载其地理数据库；Agent 之前遇到的 MMDB EOF 已改为候选配置失败并保留活动配置，但这只是 fail-closed，不等于数据下载源已纳入可信来源策略。
+- 配置端点提取器会盘点远程 `proxy-providers.*.url`，并将其标记为不可直接放入普通代理节点 allowlist；它尚未实现 provider URL 的 HTTPS-only、重定向主机约束、内容完整性校验、刷新时的原子替换和回滚。
+- 普通 DNS upstream 继续标记为 routed-only；不能把其域名/IP误纳入数据下载直连白名单。
+
+因此，工作包 8 仍为**部分完成**。在 GeoIP/GeoSite 与 Proxy Provider 下载链完成来源固定、重定向/代理路由边界、摘要验证和故障回滚之前，不应声称运行时所有外部下载源已治理，也不能把未知下载目的地写入 nftables allowlist。下一步需分别为 GeoIP/GeoSite 和远程 Provider 设计可审计的下载/缓存事务；若 Mihomo 内核下载器无法提供足够的可验证性，应由受控下载层预取并校验，再以本地文件路径交给内核。
