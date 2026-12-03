@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Narrow host-side DNS egress guard for a bridge-networked S5M Agent.
+
+This guard blocks direct UDP/TCP 53 and UDP 853 from the selected container.
+TCP 853 is allowed only to explicitly configured literal-IP bootstrap
+resolvers. It does NOT block arbitrary DoH/HTTPS on TCP 443 and therefore is
+not, by itself, a complete DNS leak-prevention or readiness attestation.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+import stat
+from contextlib import contextmanager
+from pathlib import Path
+
+TABLE = "s5m_agent_dns_egress"
+TABLE_RE = re.compile(r"^s5m_agent_dns_egress(?:_lab_[A-Za-z0-9_-]{1,64})?$")
+LOCK = Path("/run/s5m-agent-egress/controller.lock")
+OWNER = 'comment "managed-by:s5m-agent-dns-egress-v1"'
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+
+
+class GuardError(ValueError):
+    pass
+
+
+def strict_json(data: bytes) -> dict:
+    def unique(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError(f"duplicate JSON member: {key}")
+            out[key] = value
+        return out
+    value = json.loads(data, object_pairs_hook=unique)
+    if not isinstance(value, dict):
+        raise GuardError("configuration must be a JSON object")
+    return value
+
+
+def load_config(path: Path, *, require_root: bool = True) -> dict:
+    if require_root:
+        current = Path("/")
+        for part in path.absolute().parts[1:-1]:
+            current = current / part
+            parent_st = current.lstat()
+            if not stat.S_ISDIR(parent_st.st_mode) or parent_st.st_uid != 0 or parent_st.st_mode & 0o022:
+                raise GuardError(f"config parent {current} must be root-owned and not group/world writable")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(path, flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or (require_root and st.st_uid != 0) or st.st_mode & 0o077 or st.st_size > 8192:
+            raise GuardError("config must be an appropriately owned regular file, mode 0600 or stricter, <= 8192 bytes")
+        raw = os.read(fd, 8193)
+        if len(raw) > 8192:
+            raise GuardError("config exceeds 8192 bytes")
+    finally:
+        os.close(fd)
+    cfg = strict_json(raw)
+    required = {"version", "container", "bootstrap_ipv4", "bootstrap_ipv6"}
+    if not required.issubset(cfg) or set(cfg) - (required | {"table"}) or type(cfg["version"]) is not int or cfg["version"] != 1:
+        raise GuardError("unsupported config schema/version")
+    if not isinstance(cfg["container"], str) or not NAME_RE.fullmatch(cfg["container"]):
+        raise GuardError("invalid container name")
+    table = cfg.get("table", TABLE)
+    if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
+        raise GuardError("invalid or unsupported nftables table name")
+    result = {"container": cfg["container"], "table": table, "bootstrap": {4: [], 6: []}}
+    for key, family in (("bootstrap_ipv4", 4), ("bootstrap_ipv6", 6)):
+        values = cfg[key]
+        if not isinstance(values, list) or len(values) > 16:
+            raise GuardError(f"{key} must be a list of at most 16 literal IPs")
+        for value in values:
+            if not isinstance(value, str):
+                raise GuardError(f"{key} entries must be strings")
+            try:
+                address = ipaddress.ip_address(value)
+            except ValueError as exc:
+                raise GuardError(f"invalid bootstrap IP in {key}") from exc
+            if address.version != family or not address.is_global or str(address) != value:
+                raise GuardError(f"{key} entries must be canonical global IPv{family} addresses")
+            if address in result["bootstrap"][family]:
+                raise GuardError(f"duplicate bootstrap address in {key}")
+            result["bootstrap"][family].append(address)
+    return result
+
+
+def inspect_container(name: str, runner=subprocess.run) -> list:
+    proc = runner(["docker", "inspect", name], text=True, capture_output=True)
+    if proc.returncode:
+        raise GuardError(f"docker inspect failed: {proc.stderr.strip()}")
+    try:
+        data = json.loads(proc.stdout)
+        item = data[0]
+        state = item["State"]
+        host = item["HostConfig"]
+        networks = item["NetworkSettings"]["Networks"]
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise GuardError("docker inspect returned an invalid container record") from exc
+    if not state.get("Running") or host.get("Privileged") or host.get("NetworkMode") == "host":
+        raise GuardError("container must be running, unprivileged and not use host networking")
+    addresses = []
+    for network in networks.values():
+        for key in ("IPAddress", "GlobalIPv6Address"):
+            value = network.get(key, "")
+            if value:
+                try:
+                    address = ipaddress.ip_address(value)
+                except ValueError as exc:
+                    raise GuardError("container has an invalid network address") from exc
+                if address.is_unspecified or address.is_loopback or address.is_link_local or address.is_multicast or address.is_reserved:
+                    raise GuardError("container network address must be unicast and non-reserved")
+                if address not in addresses:
+                    addresses.append(address)
+    if not addresses:
+        raise GuardError("container has no bridge-network address; refusing to install a forward-chain guard")
+    return addresses
+
+
+def render_nft(addresses: list, bootstrap: dict, table: str = TABLE) -> str:
+    if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
+        raise GuardError("invalid or unsupported nftables table name")
+    lines = [f"table inet {table} {{", f"  {OWNER};"]
+    # Container-originated DNS must be blocked both when routed out through
+    # the host (forward) and when addressed to a host-local resolver (input).
+    for chain_name, hook in (("input_guard", "input"), ("forward_guard", "forward")):
+        lines += [f"  chain {chain_name} {{",
+                  f"    type filter hook {hook} priority -5; policy accept;"]
+        for address in sorted(addresses, key=lambda x: (x.version, int(x))):
+            family = "ip" if address.version == 4 else "ip6"
+            lines.append(f"    {family} saddr {address} udp dport {{ 53, 853 }} drop")
+            lines.append(f"    {family} saddr {address} tcp dport 53 drop")
+            allowed = bootstrap[address.version]
+            if allowed:
+                members = ", ".join(str(x) for x in sorted(allowed, key=int))
+                lines.append(f"    {family} saddr {address} tcp dport 853 {family} daddr {{ {members} }} accept")
+            lines.append(f"    {family} saddr {address} tcp dport 853 drop")
+        lines.append("  }")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def run_nft(script: str, *, check_only: bool = False) -> None:
+    args = ["nft"] + (["-c", "-f"] if check_only else ["-f"]) + ["-"]
+    proc = subprocess.run(args, input=script, text=True, capture_output=True)
+    if proc.returncode:
+        raise GuardError(f"nft {'check' if check_only else 'apply'} failed: {proc.stderr.strip()}")
+
+
+def owned_table_exists(table: str = TABLE) -> bool:
+    if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
+        raise GuardError("invalid or unsupported nftables table name")
+    proc = subprocess.run(["nft", "list", "table", "inet", table], text=True, capture_output=True)
+    if proc.returncode:
+        return False
+    lines = [re.sub(r"\\s+# handle [0-9]+$", "", x.strip()) for x in proc.stdout.splitlines() if x.strip()]
+    if not lines or lines[0] != f"table inet {table} {{":
+        raise GuardError("refusing to replace a table without the expected table header")
+    if len(lines) < 2 or lines[1].rstrip(";") != OWNER:
+        raise GuardError("refusing to replace a table not owned by this controller")
+    return True
+
+
+@contextmanager
+def controller_lock():
+    LOCK.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    parent_st = LOCK.parent.lstat()
+    if not stat.S_ISDIR(parent_st.st_mode) or parent_st.st_uid != 0 or parent_st.st_mode & 0o022:
+        raise GuardError("egress controller lock directory must be root-owned and not group/world writable")
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(LOCK, flags, 0o600)
+    try:
+        lock_st = os.fstat(fd)
+        if not stat.S_ISREG(lock_st.st_mode) or lock_st.st_uid != 0 or lock_st.st_mode & 0o022:
+            raise GuardError("egress controller lock must be a root-owned regular file and not group/world writable")
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "r+") as lock_file:
+            fd = -1
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            yield
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def apply(config_path: Path) -> None:
+    with controller_lock():
+        cfg = load_config(config_path)
+        addresses = inspect_container(cfg["container"])
+        rules = render_nft(addresses, cfg["bootstrap"], cfg["table"])
+        exists = owned_table_exists(cfg["table"])
+        transaction = (f"delete table inet {cfg['table']}\n" if exists else "") + rules
+        run_nft(transaction, check_only=True)
+        run_nft(transaction)
+
+
+def remove(config_path: Path) -> None:
+    with controller_lock():
+        cfg = load_config(config_path)
+        table = cfg["table"]
+        if owned_table_exists(table):
+            proc = subprocess.run(["nft", "delete", "table", "inet", table], text=True, capture_output=True)
+            if proc.returncode:
+                raise GuardError(f"nft table removal failed: {proc.stderr.strip()}")
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("check", "render", "apply", "remove"))
+    parser.add_argument("--config", type=Path, default=Path("/etc/s5m-agent-egress/config.json"))
+    args = parser.parse_args(argv)
+    try:
+        if os.geteuid() != 0:
+            raise GuardError("must run as root")
+        if args.command in ("check", "render"):
+            cfg = load_config(args.config)
+            addresses = inspect_container(cfg["container"])
+            rules = render_nft(addresses, cfg["bootstrap"], cfg["table"])
+            if args.command == "render":
+                sys.stdout.write(rules)
+            else:
+                print("configuration and live bridge-container identity valid; no host state changed")
+        elif args.command == "apply":
+            apply(args.config)
+            print("direct DNS 53 and UDP/853 egress blocked; TCP/853 limited to configured bootstrap IPs")
+            print("WARNING: TCP/443 DoH and other HTTPS egress are not blocked by this narrow guard")
+        else:
+            remove(args.config)
+            print("owned DNS egress guard removed")
+        return 0
+    except (GuardError, OSError, subprocess.SubprocessError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

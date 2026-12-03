@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+DEPLOY="$ROOT/scripts/deploy-agent.sh"
+tmp="$(mktemp)"
+ingress_tmp="$(mktemp -d)"
+trap 'rm -f "$tmp"; rm -rf "$ingress_tmp"' EXIT
+awk '
+  /^stop_existing_container_checked\(\)/ { copy=1 }
+  /^if docker container inspect "\$CONTAINER_NAME"/ { copy=0 }
+  copy { print }
+' "$DEPLOY" >"$tmp"
+# shellcheck disable=SC1090
+CONTAINER_NAME=s5m-agent
+log() { :; }
+source "$tmp"
+trap - EXIT
+trap 'rm -f "$tmp"; rm -rf "$ingress_tmp"' EXIT
+assert_eq() {
+  [[ "$1" == "$2" ]] || { printf 'expected %s, got %s: %s\n' "$2" "$1" "$3" >&2; exit 1; }
+}
+test_successful_restore() (
+  CONTAINER_NAME=s5m-agent BACKUP_NAME=s5m-agent.rollback.test
+  HAD_OLD=1 NEW_STARTED=1 NEW_PRESENT=1 BACKUP_PRESENT=1 OLD_RUNNING=0
+  docker() {
+    case "$1" in
+      container)
+        [[ "$2" == inspect ]] || return 90
+        if [[ "$3" == "$CONTAINER_NAME" ]]; then [[ "$NEW_PRESENT" == 1 ]]
+        elif [[ "$3" == "$BACKUP_NAME" ]]; then [[ "$BACKUP_PRESENT" == 1 ]]
+        else return 91; fi ;;
+      rm) [[ "$2" == -f && "$3" == "$CONTAINER_NAME" ]] || return 92; NEW_PRESENT=0 ;;
+      rename) [[ "$2" == "$BACKUP_NAME" && "$3" == "$CONTAINER_NAME" ]] || return 93; BACKUP_PRESENT=0 ;;
+      start) [[ "$2" == "$CONTAINER_NAME" ]] || return 94; OLD_RUNNING=1 ;;
+      *) return 95 ;;
+    esac
+  }
+  restore_previous
+  assert_eq "$NEW_PRESENT" 0 "failed new container removed"
+  assert_eq "$BACKUP_PRESENT" 0 "old backup renamed back"
+  assert_eq "$OLD_RUNNING" 1 "old container restarted"
+  assert_eq "$HAD_OLD" 0 "rollback state cleared"
+)
+test_failed_new_container_removal_preserves_backup() (
+  CONTAINER_NAME=s5m-agent BACKUP_NAME=s5m-agent.rollback.test
+  HAD_OLD=1 NEW_STARTED=1 NEW_PRESENT=1 BACKUP_PRESENT=1 OLD_RUNNING=0
+  docker() {
+    case "$1" in
+      container) [[ "$2" == inspect ]] || return 90; return 0 ;;
+      rm) return 1 ;;
+      rename|start) echo "must not rename or start old container while new container remains" >&2; return 91 ;;
+      *) return 92 ;;
+    esac
+  }
+  if restore_previous; then echo "expected rollback failure" >&2; exit 1; fi
+  assert_eq "$BACKUP_PRESENT" 1 "old backup remains available"
+  assert_eq "$OLD_RUNNING" 0 "must not start possibly wrong container"
+)
+bash -n "$DEPLOY"
+test_successful_restore
+test_failed_new_container_removal_preserves_backup
+
+test_per_client_ingress_provisioning_is_fail_closed() (
+  ENABLE_PER_CLIENT_INGRESS=0
+  provision_per_client_ingress "$ingress_tmp/missing-helper" "$ingress_tmp/missing-network" "$ingress_tmp/missing-firewall"
+
+  ENABLE_PER_CLIENT_INGRESS=1
+  if provision_per_client_ingress "$ingress_tmp/missing-helper" "$ingress_tmp/missing-network" "$ingress_tmp/missing-firewall"; then
+    echo "enabled per-client ingress unexpectedly accepted missing host controller/config" >&2
+    exit 1
+  fi
+
+  cat >"$ingress_tmp/helper" <<'HELPER'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$INGRESS_HELPER_LOG"
+exit "${INGRESS_HELPER_EXIT:-0}"
+HELPER
+  chmod +x "$ingress_tmp/helper"
+  : >"$ingress_tmp/network.json"
+  : >"$ingress_tmp/firewall.json"
+  export INGRESS_HELPER_LOG="$ingress_tmp/helper.log"
+  export INGRESS_HELPER_EXIT=0
+  provision_per_client_ingress "$ingress_tmp/helper" "$ingress_tmp/network.json" "$ingress_tmp/firewall.json" "s5m-agent.rollback.test"
+  grep -Fxq "provision --config $ingress_tmp/network.json --firewall-config $ingress_tmp/firewall.json --previous-container s5m-agent.rollback.test" "$INGRESS_HELPER_LOG"
+  export INGRESS_HELPER_EXIT=1
+  if provision_per_client_ingress "$ingress_tmp/helper" "$ingress_tmp/network.json" "$ingress_tmp/firewall.json"; then
+    echo "enabled per-client ingress unexpectedly accepted a failed routed network provision" >&2
+    exit 1
+  fi
+)
+
+test_stop_failure_keeps_old_service_available() (
+  MOCK_STATE=running
+  start_calls=0
+  docker() {
+    case "$1" in
+      stop) return 1 ;;
+      inspect) printf '%s\n' "$MOCK_STATE" ;;
+      start) start_calls=$((start_calls + 1)); MOCK_STATE=running ;;
+      *) return 90 ;;
+    esac
+  }
+  if stop_existing_container_checked s5m-agent; then
+    echo "stop helper unexpectedly accepted a running container" >&2
+    exit 1
+  fi
+  assert_eq "$MOCK_STATE" running "old service remains running after failed stop"
+  assert_eq "$start_calls" 1 "helper attempts to restore old service"
+)
+
+test_stop_error_with_confirmed_exit_is_safe() (
+  MOCK_STATE=exited
+  docker() {
+    case "$1" in
+      stop) return 1 ;;
+      inspect) printf '%s\n' "$MOCK_STATE" ;;
+      *) return 90 ;;
+    esac
+  }
+  stop_existing_container_checked s5m-agent
+)
+
+test_successful_stop_is_verified() (
+  MOCK_STATE=running
+  docker() {
+    case "$1" in
+      stop) MOCK_STATE=exited ;;
+      inspect) printf '%s\n' "$MOCK_STATE" ;;
+      *) return 90 ;;
+    esac
+  }
+  stop_existing_container_checked s5m-agent
+)
+
+bash -n "$DEPLOY"
+test_stop_failure_keeps_old_service_available
+test_stop_error_with_confirmed_exit_is_safe
+test_successful_stop_is_verified
+test_per_client_ingress_provisioning_is_fail_closed
+
+# The explicit ingress lifecycle must finish before the old rollback container
+# is deleted or the deployment is marked successful.
+provision_call_line="$(grep -n '^if ! provision_per_client_ingress "" "" "" "$previous_container"; then' "$DEPLOY" | cut -d: -f1)"
+deploy_ok_line="$(grep -n '^DEPLOY_OK=1$' "$DEPLOY" | cut -d: -f1)"
+backup_delete_line="$(grep -n 'if docker rm "$BACKUP_NAME"' "$DEPLOY" | cut -d: -f1)"
+rollback_restore_line="$(grep -n 'if restore_previous; then' "$DEPLOY" | head -n1 | cut -d: -f1)"
+rollback_apply_line="$(grep -n 'controller.py apply' "$DEPLOY" | head -n1 | cut -d: -f1)"
+rollback_reprovision_line="$(grep -n 'network-lifecycle.py provision' "$DEPLOY" | head -n1 | cut -d: -f1)"
+[[ -n "$provision_call_line" && -n "$deploy_ok_line" && -n "$backup_delete_line" && -n "$rollback_restore_line" && -n "$rollback_apply_line" && -n "$rollback_reprovision_line" ]]
+(( provision_call_line < deploy_ok_line && provision_call_line < backup_delete_line && rollback_restore_line < rollback_apply_line && rollback_apply_line < rollback_reprovision_line )) || {
+  echo "per-client ingress provisioning must precede deploy commit and old-container deletion" >&2
+  exit 1
+}
+
+# DNS_PORT used to publish host:port -> container:6053, but SmartDNS only
+# binds container loopback. Reject the misleading mapping until a dedicated
+# source-preserving LAN ingress has passed network acceptance.
+grep -Fq 'if (( DNS_PORT > 0 )); then' "$DEPLOY"
+grep -Fq 'DNS_PORT 暂不可用：当前 SmartDNS 仅监听容器回环地址' "$DEPLOY"
+
+echo "Agent deployment stop/rollback and DNS ingress guard tests passed"

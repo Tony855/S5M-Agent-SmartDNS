@@ -1,0 +1,155 @@
+import importlib.util
+import ipaddress
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+MODULE = Path(__file__).with_name("controller.py")
+spec = importlib.util.spec_from_file_location("s5m_agent_egress", MODULE)
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+
+
+class NftInvocationTests(unittest.TestCase):
+    def test_check_only_uses_nft_check_and_file_flags(self):
+        with patch.object(guard.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            guard.run_nft("table inet test {}\n", check_only=True)
+        self.assertEqual(run.call_args.args[0], ["nft", "-c", "-f", "-"])
+        self.assertEqual(run.call_args.kwargs["input"], "table inet test {}\n")
+
+    def test_apply_uses_nft_file_flag_without_check_mode(self):
+        with patch.object(guard.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            guard.run_nft("table inet test {}\n", check_only=False)
+        self.assertEqual(run.call_args.args[0], ["nft", "-f", "-"])
+
+class ConfigTests(unittest.TestCase):
+    def write(self, raw):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        path = Path(td.name) / "config.json"
+        path.write_bytes(raw if isinstance(raw, bytes) else json.dumps(raw).encode())
+        path.chmod(0o600)
+        return path
+
+    def valid(self):
+        return {
+            "version": 1,
+            "container": "s5m-agent",
+            "bootstrap_ipv4": ["223.5.5.5", "223.6.6.6"],
+            "bootstrap_ipv6": [],
+        }
+
+    def test_valid_config(self):
+        cfg = guard.load_config(self.write(self.valid()), require_root=False)
+        self.assertEqual(cfg["container"], "s5m-agent")
+        self.assertEqual([str(x) for x in cfg["bootstrap"][4]], ["223.5.5.5", "223.6.6.6"])
+
+    def test_scoped_lab_table_is_validated_and_used(self):
+        cfg = self.valid()
+        cfg["table"] = "s5m_agent_dns_egress_lab_20261203T010203Z_123"
+        parsed = guard.load_config(self.write(cfg), require_root=False)
+        self.assertEqual(parsed["table"], cfg["table"])
+        rules = guard.render_nft(
+            [ipaddress.ip_address("172.18.0.2")],
+            {4: [], 6: []},
+            parsed["table"],
+        )
+        self.assertTrue(rules.startswith(f"table inet {cfg['table']} {{"))
+        cfg["table"] = "production_table"
+        with self.assertRaises(guard.GuardError):
+            guard.load_config(self.write(cfg), require_root=False)
+
+    def test_rejects_duplicate_json_members(self):
+        with self.assertRaises(ValueError):
+            guard.load_config(self.write(b'{"version":1,"version":1,"container":"s5m-agent","bootstrap_ipv4":[],"bootstrap_ipv6":[]}'))
+
+    def test_rejects_hostname_and_wrong_family_bootstrap(self):
+        cfg = self.valid()
+        cfg["bootstrap_ipv4"] = ["dns.example.test"]
+        with self.assertRaises(guard.GuardError):
+            guard.load_config(self.write(cfg), require_root=False)
+        cfg = self.valid()
+        cfg["bootstrap_ipv4"] = ["2001:4860:4860::8888"]
+        with self.assertRaises(guard.GuardError):
+            guard.load_config(self.write(cfg), require_root=False)
+
+    def test_rejects_extra_keys_and_duplicate_addresses(self):
+        cfg = self.valid()
+        cfg["allow_doh"] = True
+        with self.assertRaises(guard.GuardError):
+            guard.load_config(self.write(cfg), require_root=False)
+        cfg = self.valid()
+        cfg["bootstrap_ipv4"] = ["223.5.5.5", "223.5.5.5"]
+        with self.assertRaises(guard.GuardError):
+            guard.load_config(self.write(cfg), require_root=False)
+
+    def test_rejects_world_readable_config_and_symlink(self):
+        path = self.write(self.valid())
+        path.chmod(0o644)
+        with self.assertRaises(guard.GuardError):
+            guard.load_config(path, require_root=False)
+        target = self.write(self.valid())
+        link = target.with_name("config-link.json")
+        link.symlink_to(target)
+        with self.assertRaises(OSError):
+            guard.load_config(link, require_root=False)
+
+
+class FirewallPolicyTests(unittest.TestCase):
+    def test_dual_stack_blocks_direct_dns_and_only_allows_tcp_dot_to_bootstrap(self):
+        addresses = [ipaddress.ip_address("172.18.0.2"), ipaddress.ip_address("fd00:1::2")]
+        bootstrap = {
+            4: [ipaddress.ip_address("223.5.5.5"), ipaddress.ip_address("223.6.6.6")],
+            6: [ipaddress.ip_address("2400:3200::1")],
+        }
+        rules = guard.render_nft(addresses, bootstrap)
+        self.assertIn("chain input_guard", rules)
+        self.assertIn("type filter hook input priority -5; policy accept;", rules)
+        self.assertIn("chain forward_guard", rules)
+        self.assertIn("type filter hook forward priority -5; policy accept;", rules)
+        self.assertEqual(rules.count("ip saddr 172.18.0.2 udp dport { 53, 853 } drop"), 2)
+        self.assertIn("ip saddr 172.18.0.2 tcp dport 53 drop", rules)
+        self.assertIn("ip saddr 172.18.0.2 tcp dport 853 ip daddr { 223.5.5.5, 223.6.6.6 } accept", rules)
+        self.assertIn("ip saddr 172.18.0.2 tcp dport 853 drop", rules)
+        self.assertEqual(rules.count("ip6 saddr fd00:1::2 udp dport { 53, 853 } drop"), 2)
+        self.assertIn("ip6 saddr fd00:1::2 tcp dport 53 drop", rules)
+        self.assertIn("ip6 saddr fd00:1::2 tcp dport 853 ip6 daddr { 2400:3200::1 } accept", rules)
+        self.assertEqual(rules.count("ip6 saddr fd00:1::2 tcp dport 853 drop"), 2)
+        self.assertNotIn("dport 443", rules)
+
+    def test_without_bootstrap_no_direct_dot_exception(self):
+        rules = guard.render_nft([ipaddress.ip_address("172.18.0.2")], {4: [], 6: []})
+        self.assertNotIn("dport 853 accept", rules)
+        self.assertIn("tcp dport 853 drop", rules)
+
+    def test_container_inspection_rejects_host_or_privileged_mode(self):
+        base = {
+            "State": {"Running": True},
+            "HostConfig": {"Privileged": False, "NetworkMode": "bridge"},
+            "NetworkSettings": {"Networks": {"bridge": {"IPAddress": "172.18.0.2", "GlobalIPv6Address": ""}}},
+        }
+        def runner(_args, **_kwargs):
+            return type("Result", (), {"returncode": 0, "stdout": json.dumps([base]), "stderr": ""})()
+        self.assertEqual(guard.inspect_container("s5m-agent", runner)[0], ipaddress.ip_address("172.18.0.2"))
+        for mutation in (
+            lambda item: item["HostConfig"].update(NetworkMode="host"),
+            lambda item: item["HostConfig"].update(Privileged=True),
+            lambda item: item["State"].update(Running=False),
+            lambda item: item["NetworkSettings"].update(Networks={}),
+        ):
+            import copy
+            item = copy.deepcopy(base)
+            mutation(item)
+            def bad_runner(_args, **_kwargs):
+                return type("Result", (), {"returncode": 0, "stdout": json.dumps([item]), "stderr": ""})()
+            with self.assertRaises(guard.GuardError):
+                guard.inspect_container("s5m-agent", bad_runner)
+
+
+if __name__ == "__main__":
+    unittest.main()

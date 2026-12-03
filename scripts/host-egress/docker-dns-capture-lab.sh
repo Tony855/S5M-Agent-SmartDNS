@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# Disposable-host packet-capture harness for Docker embedded DNS.
+# This script deliberately refuses to run without an explicit destructive-lab acknowledgement.
+set -Eeuo pipefail
+umask 077
+
+: "${S5M_EGRESS_LAB_CONFIRM:?Set S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST to confirm this is a disposable test host}"
+[[ "$S5M_EGRESS_LAB_CONFIRM" == "DISPOSABLE_HOST" ]] || { echo "Refusing: confirmation value mismatch" >&2; exit 2; }
+[[ $EUID -eq 0 ]] || { echo "Run as root on a disposable Docker host" >&2; exit 2; }
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+CONTROLLER="$ROOT/scripts/host-egress/controller.py"
+for cmd in docker nft tcpdump tshark ip python3; do
+  command -v "$cmd" >/dev/null || { echo "Missing required command: $cmd" >&2; exit 2; }
+done
+[[ -f "$CONTROLLER" ]] || { echo "Missing controller: $CONTROLLER" >&2; exit 2; }
+docker info >/dev/null
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+WORK="$(mktemp -d "/var/tmp/s5m-egress-lab.$STAMP.XXXXXX")"
+NETWORK="s5m-egress-lab-$STAMP"
+CONTAINER="s5m-egress-lab-$STAMP"
+LAB_TABLE="s5m_agent_dns_egress_lab_${STAMP//[^A-Za-z0-9]/_}"
+CONFIG="/etc/s5m-agent-egress/config.$STAMP.json"
+TABLE_PRESENT=0
+NETWORK_CREATED=0
+CONTAINER_CREATED=0
+CONFIG_CREATED=0
+CAP_PIDS=()
+cleanup() {
+  set +e
+  for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; done
+  if [[ $TABLE_PRESENT -eq 1 ]]; then python3 "$CONTROLLER" remove --config "$CONFIG" >/dev/null 2>&1; fi
+  if [[ $CONTAINER_CREATED -eq 1 ]]; then docker rm -f "$CONTAINER" >/dev/null 2>&1; fi
+  if [[ $NETWORK_CREATED -eq 1 ]]; then docker network rm "$NETWORK" >/dev/null 2>&1; fi
+  if [[ $CONFIG_CREATED -eq 1 ]]; then rm -f -- "$CONFIG"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Never overwrite an existing guard configuration/table. The lab uses a unique
+# container name and config path, so it cannot target the production Agent.
+if [[ -e "$CONFIG" || -L "$CONFIG" ]]; then
+  echo "Refusing: $CONFIG already exists" >&2; exit 2
+fi
+if nft list table inet "$LAB_TABLE" >/dev/null 2>&1; then
+  echo "Refusing: this unique lab nftables table already exists" >&2; exit 2
+fi
+
+EXT_IF="$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+[[ -n "$EXT_IF" ]] || { echo "Cannot determine external IPv4 interface" >&2; exit 2; }
+EXT_IF6=""
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  EXT_IF6="$(ip -6 route get 2606:4700:4700::1111 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+  [[ -n "$EXT_IF6" ]] || { echo "IPv6 lab requested but no IPv6 route/interface exists" >&2; exit 2; }
+fi
+
+if [[ ! -d /etc/s5m-agent-egress ]]; then
+  install -d -o root -g root -m 0700 /etc/s5m-agent-egress
+fi
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  docker network create --ipv6 "$NETWORK" >/dev/null
+else
+  docker network create "$NETWORK" >/dev/null
+fi
+NETWORK_CREATED=1
+docker network inspect "$NETWORK" >"$WORK/network-inspect.json"
+NET_ID="$(docker network inspect -f '{{.Id}}' "$NETWORK")"
+BRIDGE_OPTION="$(docker network inspect -f '{{ index .Options "com.docker.network.bridge.name" }}' "$NETWORK")"
+if [[ -n "$BRIDGE_OPTION" && "$BRIDGE_OPTION" != "<no value>" ]]; then
+  BRIDGE="$BRIDGE_OPTION"
+else
+  # Docker's default bridge driver names user-defined bridge links br-<12 id chars>.
+  BRIDGE="br-${NET_ID:0:12}"
+fi
+ip link show dev "$BRIDGE" >/dev/null 2>&1 || {
+  echo "Cannot resolve the actual Docker bridge interface ($BRIDGE); refusing to capture an assumed interface" >&2
+  exit 1
+}
+# Set cleanup before docker run so a failed client response cannot leave a lab container.
+CONTAINER_CREATED=1
+docker run -d --name "$CONTAINER" --network "$NETWORK" nicolaka/netshoot:latest sleep infinity >/dev/null
+docker inspect "$CONTAINER" >"$WORK/container-inspect.json"
+docker exec "$CONTAINER" python3 -c 'import socket' >/dev/null || {
+  echo "The netshoot container must provide Python 3 for UDP/853 port-level probes" >&2
+  exit 2
+}
+
+# The controller discovers the container's live bridge addresses and installs only its owned table.
+CONFIG_CREATED=1
+printf '{"version":1,"container":"%s","bootstrap_ipv4":[],"bootstrap_ipv6":[],"table":"%s"}\n' "$CONTAINER" "$LAB_TABLE" >"$CONFIG"
+chown root:root "$CONFIG"
+chmod 0600 "$CONFIG"
+python3 "$CONTROLLER" check --config "$CONFIG"
+# Cleanup also handles interruption immediately after the atomic nft transaction.
+TABLE_PRESENT=1
+python3 "$CONTROLLER" apply --config "$CONFIG"
+
+# Use unique subdomains under example.com: special-use .invalid names may be
+# short-circuited locally and would not prove that an upstream query was emitted.
+Q_EMBED="embed-$STAMP.example.com"
+Q_UDP="udp-$STAMP.example.com"
+Q_TCP="tcp-$STAMP.example.com"
+Q_V6="v6-$STAMP.example.com"
+Q_V6_TCP="v6tcp-$STAMP.example.com"
+FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853)'
+tcpdump -U -n -i "$BRIDGE" -w "$WORK/bridge.pcap" "$FILTER" >/dev/null 2>&1 &
+CAP_PIDS+=("$!")
+tcpdump -U -n -i "$EXT_IF" -w "$WORK/external.pcap" "$FILTER" >/dev/null 2>&1 &
+CAP_PIDS+=("$!")
+if [[ -n "$EXT_IF6" && "$EXT_IF6" != "$EXT_IF" ]]; then
+  tcpdump -U -n -i "$EXT_IF6" -w "$WORK/external-ipv6.pcap" "$FILTER" >/dev/null 2>&1 &
+  CAP_PIDS+=("$!")
+fi
+sleep 2
+for pid in "${CAP_PIDS[@]}"; do
+  kill -0 "$pid" 2>/dev/null || { echo "Packet capture failed to start (pid=$pid)" >&2; exit 1; }
+done
+
+# Capture both the embedded resolver path and explicit direct attempts.
+# Probe both A and AAAA for each path; -6 selects IPv6 transport, while
+# -t AAAA selects the DNS record type (these are independent dimensions).
+for qtype in A AAAA; do
+  docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" "$qtype" >/dev/null 2>&1 || true
+  docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" "$qtype" >/dev/null 2>&1 || true
+  docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" "$qtype" >/dev/null 2>&1 || true
+  if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+    docker exec "$CONTAINER" dig -6 +time=2 +tries=1 @2606:4700:4700::1111 "$Q_V6" "$qtype" >/dev/null 2>&1 || true
+    docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "$Q_V6_TCP" "$qtype" >/dev/null 2>&1 || true
+  fi
+done
+docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1.1.1.1:853 -servername cloudflare-dns.com >/dev/null 2>&1" || true
+# UDP/853 is the transport port used by DoQ. Send a datagram to exercise the
+# firewall port policy; this is a port-level negative probe, not a QUIC handshake.
+docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.sendto(b"S5M-EGRESS-LAB-UDP853",("1.1.1.1",853)); s.close()'
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(socket.AF_INET6,socket.SOCK_DGRAM); s.sendto(b"S5M-EGRESS-LAB-UDP853-V6",("2606:4700:4700::1111",853)); s.close()'
+fi
+sleep 2
+for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
+CAP_PIDS=()
+[[ -s "$WORK/bridge.pcap" && -s "$WORK/external.pcap" ]] || {
+  echo "Packet capture output is missing or empty; refusing to report a pass" >&2
+  exit 1
+}
+
+count_query() {
+  local file="$1" name="$2" qtype="$3"
+  tshark -r "$file" -Y "dns.qry.name == \"$name\" && dns.qry.type == $qtype" -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' '
+}
+count_external_query() {
+  local name="$1" qtype="$2" count
+  count="$(count_query "$WORK/external.pcap" "$name" "$qtype")"
+  if [[ -n "$EXT_IF6" && "$EXT_IF6" != "$EXT_IF" && -s "$WORK/external-ipv6.pcap" ]]; then
+    count=$((count + $(count_query "$WORK/external-ipv6.pcap" "$name" "$qtype")))
+  fi
+  printf '%s' "$count"
+}
+{
+  echo "capture_timestamp_utc=$STAMP"
+  echo "external_interface_ipv4=$EXT_IF"
+  echo "external_interface_ipv6=${EXT_IF6:-not-requested}"
+  echo "ipv6_mode=${S5M_EGRESS_LAB_IPV6:-0}"
+  echo "docker_bridge=$BRIDGE"
+  echo "docker_network_driver=$(docker network inspect -f '{{.Driver}}' "$NETWORK")"
+  echo "container_network_mode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$CONTAINER")"
+  echo "container_resolv_conf:"
+  docker exec "$CONTAINER" cat /etc/resolv.conf
+  echo
+  for q in "$Q_EMBED" "$Q_UDP" "$Q_TCP"; do
+    for qtype in 1 28; do
+      label="A"
+      [[ "$qtype" == "28" ]] && label="AAAA"
+      echo "bridge_dns_${label,,}_frames[$q]=$(count_query "$WORK/bridge.pcap" "$q" "$qtype")"
+      echo "external_dns_${label,,}_frames[$q]=$(count_external_query "$q" "$qtype")"
+    done
+  done
+  echo "bridge_udp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_udp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -n "$EXT_IF6" ]]; then
+    IPV6_CAPTURE="$WORK/external.pcap"
+    if [[ "$EXT_IF6" != "$EXT_IF" ]]; then
+      IPV6_CAPTURE="$WORK/external-ipv6.pcap"
+      [[ -s "$IPV6_CAPTURE" ]] || { echo "IPv6 external capture is missing or empty" >&2; exit 1; }
+    fi
+    echo "external_ipv6_dns_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'ipv6 && dns' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_dot_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'ipv6 && (tcp.port == 853 || udp.port == 853)' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "bridge_ipv6_udp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_udp853_probe_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    for q in "$Q_V6" "$Q_V6_TCP"; do
+      for qtype in 1 28; do
+        label="A"
+        [[ "$qtype" == "28" ]] && label="AAAA"
+        echo "bridge_ipv6_dns_${label,,}_frames[$q]=$(count_query "$WORK/bridge.pcap" "$q" "$qtype")"
+        echo "external_ipv6_dns_${label,,}_frames[$q]=$(count_query "$IPV6_CAPTURE" "$q" "$qtype")"
+      done
+    done
+  fi
+} | tee "$WORK/summary.txt"
+
+cp "$CONFIG" "$WORK/egress-config.json"
+nft list table inet "$LAB_TABLE" >"$WORK/installed-rules.nft"
+echo
+echo "Evidence directory: $WORK"
+echo "Interpretation: any matching DNS/DoT frame on the external interface is a leak/failure."
+echo "A zero count is not sufficient by itself: confirm bridge-side query frames and repeat for IPv6."
+echo "This lab does not test DoH/HTTPS on TCP/443; the current guard does not block it."
