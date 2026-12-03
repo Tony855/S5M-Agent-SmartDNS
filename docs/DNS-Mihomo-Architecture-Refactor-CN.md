@@ -277,7 +277,7 @@ Validator 应返回稳定的错误码、JSON path、风险等级和修复提示�
 
 新增测试覆盖 dangling member、重复名称、group cycle、SmartDNS 直接/间接 DIRECT、缺失 SmartDNS route、无代理 REJECT、provider 引用、错误 MATCH target 和 malformed group collection。
 
-当前 HEAD：`adc98222a64af4b38e2a522b974085587b1b5838`。六组 Actions 已完成且均成功：DNS bootstrap template validation、Installer Validation、SmartDNS routing plan validation、SmartDNS per-client Agent validation、SmartDNS + RouterOS multi-arch image/runtime smoke、No-SmartDNS multi-arch runtime smoke。GHCR publication 按 PR 流程跳过。
+代理图校验阶段的代码验证提交：`adc98222a64af4b38e2a522b974085587b1b5838`。随后 GeoIP fail-closed 修复与回归测试提交：`ba16269e032fe3d1002177ddda2408a5a3c29af5`。六组 Actions 在该代码提交上均完成且成功：DNS bootstrap template validation、Installer Validation、SmartDNS routing plan validation、SmartDNS per-client Agent validation、SmartDNS + RouterOS multi-arch image/runtime smoke、No-SmartDNS multi-arch runtime smoke。GHCR publication 按 PR 流程跳过。
 
 ### 9.10 第二阶段审计确认的边界与未完成项
 
@@ -295,3 +295,16 @@ Validator 应返回稳定的错误码、JSON path、风险等级和修复提示�
 3. DNS bootstrap：明确批准的 DoT bootstrap 例外及第三方解析器可见性；不能把加密传输等同于零信息披露。
 4. packet-level negative tests：验证 UDP/TCP 53、UDP/TCP 853、IPv4/IPv6、Mihomo/TUN 故障、SmartDNS process route 缺失等场景均不能从未授权接口直连；DoH/DoQ 需要按目的端点/代理出口 ACL 处理，不能只封端口。
 5. GeoIP/MMDB：独立安全 bootstrap、校验 hash、原子安装和保留旧数据库仍未实现。
+
+
+### 9.11 GeoIP/MMDB 校验失败不再绕过（当前代码已修复，独立引导仍待实现）
+
+Agent 之前存在一条 validation-only workaround：当 Mihomo `-t` 因 MMDB 下载失败时，临时把内存中的 `fallback-filter.geoip` 改为 false，再用不同策略重试校验；成功后恢复原始 YAML 再写盘。这意味着候选配置最终写入的策略并没有以原样通过校验，可能掩盖真实 MMDB bootstrap 故障。
+
+本分支已删除该 workaround：
+- MMDB 下载/GeoIP 初始化失败时，候选配置校验直接失败；
+- 不会临时关闭 GeoIP fallback，也不会用不同 YAML 证明原 YAML 可用；
+- 失败时删除临时候选文件并保留当前运行配置；
+- 新增 fake-Mihomo 回归测试，模拟 `can't initial GeoIP: can't download MMDB: EOF`，验证配置不被覆盖且候选文件被清理。
+
+这只是恢复“校验对象必须等于提交对象”的 fail-closed 语义，不代表 MMDB 下载问题已解决。独立的、固定可信来源并验证完整性、原子安装且保留旧数据库的 bootstrap 仍是后续必做项；在该路径完成前，MMDB 不可用时配置应用会明确失败，而不是假装成功。
