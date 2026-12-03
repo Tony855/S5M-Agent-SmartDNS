@@ -77,6 +77,12 @@ class EgressPlanTests(unittest.TestCase):
         with self.assertRaises(planmod.PlanError):
             planmod.validate_plan(item, now=NOW)
 
+    def test_rejects_provider_download_as_proxy_node_allowlist(self):
+        item = valid_plan()
+        item["proxy_endpoints"][0]["purpose"] = "proxy-provider"
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+
     def test_rejects_missing_resolution_evidence_and_short_dns_ttl(self):
         item = valid_plan()
         del item["controller"]["resolved_addresses"]
