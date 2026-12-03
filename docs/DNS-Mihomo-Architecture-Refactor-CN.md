@@ -314,7 +314,7 @@ Agent 之前存在一条 validation-only workaround：当 Mihomo `-t` 因 MMDB �
 
 ## 10. Phase 2 — 宿主机 DNS 出口防护第一层（新增，尚未接入部署）
 
-新增 `scripts/host-egress/controller.py`，与既有 `scripts/host-ingress/controller.py` 分离。它根据 Docker 实时 inspect 读取指定 Agent 容器的 bridge IPv4/IPv6 地址，并创建独立、带所有权标记的 nftables `inet` 表及 `forward` base chain。
+新增 `scripts/host-egress/controller.py`，与既有 `scripts/host-ingress/controller.py` 分离。它根据 Docker 实时 inspect 读取指定 Agent 容器的 bridge IPv4/IPv6 地址，并创建独立、带所有权标记的 nftables `inet` 表及 `input` / `forward` 两个 base chain，覆盖容器访问宿主机本地 resolver 和经宿主机转发的外部 DNS 流量。
 
 当前策略仅覆盖以下流量：
 - Agent 容器直接 UDP/53、TCP/53：DROP；
@@ -324,7 +324,7 @@ Agent 之前存在一条 validation-only workaround：当 Mihomo `-t` 因 MMDB �
 - 拒绝 host-network、privileged、非运行态或没有 bridge IP 的容器；
 - 配置文件拒绝重复 JSON key、未知字段、hostname bootstrap、重复 IP、错误地址族、非安全权限和符号链接。
 
-新增 `scripts/host-egress/test_controller.py` 覆盖配置校验、双栈规则渲染、53/853 阻断、TCP/853 精确 bootstrap 例外、无 bootstrap 时拒绝 DoT 例外、容器身份与网络模式拒绝路径。Installer Validation workflow 已纳入该目录的 Python 编译和单元测试。
+新增 `scripts/host-egress/test_controller.py` 覆盖配置校验、双栈 input/forward 规则渲染、53/853 阻断、TCP/853 精确 bootstrap 例外、无 bootstrap 时拒绝 DoT 例外、容器身份与网络模式拒绝路径。Apply/remove 使用 root-owned、O_NOFOLLOW 的 flock 锁串行化。Installer Validation workflow 已纳入该目录的 Python 编译和单元测试。
 
 **严格边界：这只是 DNS 端口的第一层负向约束，不是完整 DNS 零泄露实现。**
 - TCP/443 上的任意 DoH/HTTPS 尚未被该 guard 阻断；
