@@ -103,7 +103,7 @@ dns_listener="$(awk '
   in_dns && /^[^[:space:]]/ { in_dns=0 }
   in_dns && /^[[:space:]]*listen:[[:space:]]*/ {
     sub(/^[[:space:]]*listen:[[:space:]]*/, "")
-    gsub(/\"/, "")
+      gsub(/"/, "")
     print
     exit
   }
