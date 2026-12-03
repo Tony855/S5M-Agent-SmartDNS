@@ -523,6 +523,9 @@ func TestValidateAgentWSStatusRejectsInvalidValues(t *testing.T) {
 	}{
 		{name: "valid", mutate: func(map[string]any) {}},
 		{name: "empty hash allowed", mutate: func(s map[string]any) { s["config_sha256"] = "" }},
+		{name: "runtime rules verified true", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = true }},
+		{name: "runtime rules verified false", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = false }},
+		{name: "runtime rules verification wrong type", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = "yes" }, wantErr: true},
 		{name: "healthy without version", mutate: func(s map[string]any) { s["mihomo_version"] = "" }, wantErr: true},
 		{name: "wrong healthy type", mutate: func(s map[string]any) { s["mihomo_healthy"] = "true" }, wantErr: true},
 		{name: "negative counter", mutate: func(s map[string]any) { s["upload_total"] = float64(-1) }, wantErr: true},

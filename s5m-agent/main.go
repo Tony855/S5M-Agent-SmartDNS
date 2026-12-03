@@ -1293,6 +1293,7 @@ func collectMihomoStatus() map[string]any {
 		"upload_total": int64(0), "download_total": int64(0),
 		"upload_speed": float64(0), "download_speed": float64(0),
 		"connections": 0, "config_sha256": "", "last_error": "",
+		"mihomo_runtime_rules_verified": false,
 	}
 	collectSmartDNSStatus(status)
 	status["mihomo_process_running"] = exec.Command("pidof", "mihomo").Run() == nil
@@ -1357,6 +1358,14 @@ func collectMihomoStatus() map[string]any {
 	status["mihomo_version"] = versionText
 	status["mihomo_healthy"] = true // Backward-compatible alias for API health.
 	status["mihomo_api_healthy"] = true
+	// /version proves API reachability only. Independently compare the live
+	// Mihomo rule table with the current runtime YAML before reporting this
+	// narrower runtime-policy verification signal.
+	if err := verifyMihomoRuntimeRules(client, "http://127.0.0.1:8088", secret, data); err != nil {
+		status["last_error"] = "Mihomo 运行规则回读校验失败: " + err.Error()
+		return status
+	}
+	status["mihomo_runtime_rules_verified"] = true
 	// The dedicated telemetry poller is the sole owner of /connections;
 	// the heartbeat reuses its cached sample instead of issuing a duplicate request.
 	return status
