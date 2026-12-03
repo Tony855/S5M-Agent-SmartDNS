@@ -92,9 +92,11 @@ python3 "$CONTROLLER" check --config "$CONFIG"
 TABLE_PRESENT=1
 python3 "$CONTROLLER" apply --config "$CONFIG"
 
-Q_EMBED="embed-$STAMP.invalid"
-Q_UDP="udp-$STAMP.invalid"
-Q_TCP="tcp-$STAMP.invalid"
+# Use unique subdomains under example.com: special-use .invalid names may be
+# short-circuited locally and would not prove that an upstream query was emitted.
+Q_EMBED="embed-$STAMP.example.com"
+Q_UDP="udp-$STAMP.example.com"
+Q_TCP="tcp-$STAMP.example.com"
 FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853)'
 tcpdump -U -n -i "$BRIDGE" -w "$WORK/bridge.pcap" "$FILTER" >/dev/null 2>&1 &
 CAP_PIDS+=("$!")
@@ -114,8 +116,8 @@ docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" >/dev/null 2>&1 || true
 docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" >/dev/null 2>&1 || true
 docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" >/dev/null 2>&1 || true
 if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
-  docker exec "$CONTAINER" dig -6 +time=2 +tries=1 @2606:4700:4700::1111 "v6-$STAMP.invalid" >/dev/null 2>&1 || true
-  docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "v6tcp-$STAMP.invalid" >/dev/null 2>&1 || true
+  docker exec "$CONTAINER" dig -6 +time=2 +tries=1 @2606:4700:4700::1111 "v6-$STAMP.example.com" >/dev/null 2>&1 || true
+  docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "v6tcp-$STAMP.example.com" >/dev/null 2>&1 || true
 fi
 docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1.1.1.1:853 -servername cloudflare-dns.com >/dev/null 2>&1" || true
 sleep 2
