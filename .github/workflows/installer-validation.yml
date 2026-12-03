@@ -25,6 +25,7 @@ on:
       - "scripts/tests/deploy-agent-dns-ingress-guard.sh"
       - "scripts/deploy-s5m-agent.sh"
       - "scripts/host-ingress/**"
+      - "scripts/host-egress/**"
       - "scripts/s5m-deploy.sh"
       - "scripts/tests/s5m-deploy-access-message.sh"
       - "scripts/tests/s5m-deploy-image-identity.sh"
@@ -361,6 +362,11 @@ jobs:
 
       - name: Test offline deployment image identity
         run: bash scripts/tests/s5m-deploy-image-identity.sh
+
+      - name: Validate Agent DNS egress guard policy
+        run: |
+          python3 -m py_compile scripts/host-egress/controller.py
+          python3 -m unittest discover -s scripts/host-egress -p 'test_*.py'
 
       - name: Validate routed DNS ingress host installer and lifecycle
         run: |
