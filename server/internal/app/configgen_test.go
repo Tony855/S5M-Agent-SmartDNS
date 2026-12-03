@@ -2907,8 +2907,9 @@ func TestBaseTemplateRoutesEncryptedDNSByRules(t *testing.T) {
 			if !ok { t.Fatalf("dns.%s must be an array", key) }
 			for i, item := range items {
 				endpoint, ok := item.(string)
-				if !ok || !isEncryptedMihomoDNSEndpoint(endpoint) {
-					t.Fatalf("dns.%s[%d] is not encrypted: %#v", key, i, item)
+				localSmartDNS := endpoint == "127.0.0.1:6053" || endpoint == "127.0.0.1:6054"
+				if !ok || (!isEncryptedMihomoDNSEndpoint(endpoint) && !(key == "nameserver" && localSmartDNS)) {
+					t.Fatalf("dns.%s[%d] is neither encrypted nor an approved loopback SmartDNS listener: %#v", key, i, item)
 				}
 			}
 		}
