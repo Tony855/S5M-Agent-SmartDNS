@@ -349,11 +349,16 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			}
 		}
 	}
-	for _, key := range []string{"nameserver", "fallback", "direct-nameserver"} {
+	for _, key := range []string{"nameserver", "fallback"} {
 		if value, exists := dns[key]; exists {
 			if err := collectDNSEndpoints(&out, value, "dns."+key); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if value, exists := dns["direct-nameserver"]; exists {
+		if err := collectDirectDNSEndpoints(&out, value, "dns.direct-nameserver"); err != nil {
+			return nil, err
 		}
 	}
 	if policies, ok := dns["nameserver-policy"].(map[string]any); ok {
@@ -445,6 +450,42 @@ func collectBootstrapDNSEndpoints(out *[]MihomoEgressCandidate, value any, sourc
 	case []any:
 		for i, item := range v {
 			if err := collectBootstrapDNSEndpoints(out, item, fmt.Sprintf("%s[%d]", source, i)); err != nil {
+				return err
+			}
+		}
+	case nil:
+		return nil
+	default:
+		return fmt.Errorf("%s must be a string or sequence of strings", source)
+	}
+	return nil
+}
+
+// collectDirectDNSEndpoints inventories resolvers used when Mihomo re-resolves
+// destinations selected for DIRECT. They are not proxy-routed DNS upstreams.
+// Mihomo's direct-nameserver accepts literal-IP resolver endpoints; hostnames
+// and OS-dependent resolver aliases cannot be safely represented in an exact
+// egress plan and are rejected until their resolution is explicitly modeled.
+func collectDirectDNSEndpoints(out *[]MihomoEgressCandidate, value any, source string) error {
+	switch v := value.(type) {
+	case string:
+		host, port, transport, err := candidateHostPort(v, 53)
+		if err != nil {
+			return fmt.Errorf("%s: %w", source, err)
+		}
+		if net.ParseIP(host) == nil {
+			return fmt.Errorf("%s entries must use literal-IP resolver endpoints", source)
+		}
+		switch transport {
+		case "udp", "tcp", "tls", "quic", "https":
+		default:
+			return fmt.Errorf("%s uses unsupported DNS transport %q", source, transport)
+		}
+		*out = append(*out, MihomoEgressCandidate{Host: host, Port: port, Transport: transport,
+			Purpose: "dns-direct-upstream", Source: source, DirectAllowlist: false})
+	case []any:
+		for i, item := range v {
+			if err := collectDirectDNSEndpoints(out, item, fmt.Sprintf("%s[%d]", source, i)); err != nil {
 				return err
 			}
 		}

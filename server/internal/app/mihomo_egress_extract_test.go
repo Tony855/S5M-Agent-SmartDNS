@@ -323,8 +323,8 @@ func TestExtractMihomoEgressCandidatesFromRepositoryTemplates(t *testing.T) {
 }
 
 
-func TestExtractMihomoEgressInventoriesDirectNameserver(t *testing.T) {
-	config := "dns:\n  direct-nameserver:\n    - https://resolver.example.net/dns-query\n"
+func TestExtractMihomoEgressInventoriesDirectNameserverSeparately(t *testing.T) {
+	config := "dns:\n  direct-nameserver:\n    - https://1.1.1.1/dns-query\n"
 	got, err := ExtractMihomoEgressCandidates(config)
 	if err != nil {
 		t.Fatalf("extract direct-nameserver endpoint: %v", err)
@@ -333,9 +333,18 @@ func TestExtractMihomoEgressInventoriesDirectNameserver(t *testing.T) {
 		t.Fatalf("expected one direct-nameserver endpoint, got %+v", got)
 	}
 	candidate := got[0]
-	if candidate.Host != "resolver.example.net" || candidate.Port != 443 ||
-		candidate.Transport != "https" || candidate.Purpose != "dns-upstream-routed" ||
+	if candidate.Host != "1.1.1.1" || candidate.Port != 443 ||
+		candidate.Transport != "https" || candidate.Purpose != "dns-direct-upstream" ||
 		candidate.Source != "dns.direct-nameserver[0]" || candidate.DirectAllowlist {
-		t.Fatalf("direct-nameserver must remain routed-only inventory: %+v", candidate)
+		t.Fatalf("direct-nameserver must be inventoried as a separate direct-exit resolver without granting allowlist authorization: %+v", candidate)
+	}
+}
+
+func TestExtractMihomoEgressRejectsHostnameDirectNameserver(t *testing.T) {
+	for _, resolver := range []string{"https://resolver.example.net/dns-query", "system"} {
+		config := "dns:\n  direct-nameserver:\n    - " + resolver + "\n"
+		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+			t.Errorf("expected non-literal direct-nameserver %q to be rejected", resolver)
+		}
 	}
 }
