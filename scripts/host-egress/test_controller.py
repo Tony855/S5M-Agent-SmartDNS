@@ -177,10 +177,10 @@ class ReconciliationTests(unittest.TestCase):
 
     def test_apply_never_mutates_firewall_when_container_inspection_fails(self):
         cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
-        with patch.object(guard, "controller_lock", return_value=nullcontext()), \\
-             patch.object(guard, "load_config", return_value=cfg), \\
-             patch.object(guard, "inspect_container", side_effect=guard.GuardError("docker inspect failed")), \\
-             patch.object(guard, "owned_table_exists") as owned, \\
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \
+             patch.object(guard, "load_config", return_value=cfg), \
+             patch.object(guard, "inspect_container", side_effect=guard.GuardError("docker inspect failed")), \
+             patch.object(guard, "owned_table_exists") as owned, \
              patch.object(guard, "run_nft") as run:
             with self.assertRaisesRegex(guard.GuardError, "docker inspect failed"):
                 guard.apply(Path("/unused/config.json"))
@@ -189,10 +189,10 @@ class ReconciliationTests(unittest.TestCase):
 
     def test_apply_never_mutates_unowned_table_when_ownership_check_fails(self):
         cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
-        with patch.object(guard, "controller_lock", return_value=nullcontext()), \\
-             patch.object(guard, "load_config", return_value=cfg), \\
-             patch.object(guard, "inspect_container", return_value=[ipaddress.ip_address("172.19.0.9")]), \\
-             patch.object(guard, "owned_table_exists", side_effect=guard.GuardError("table not owned")) as owned, \\
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \
+             patch.object(guard, "load_config", return_value=cfg), \
+             patch.object(guard, "inspect_container", return_value=[ipaddress.ip_address("172.19.0.9")]), \
+             patch.object(guard, "owned_table_exists", side_effect=guard.GuardError("table not owned")) as owned, \
              patch.object(guard, "run_nft") as run:
             with self.assertRaisesRegex(guard.GuardError, "table not owned"):
                 guard.apply(Path("/unused/config.json"))
