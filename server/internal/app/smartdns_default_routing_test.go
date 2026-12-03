@@ -68,17 +68,29 @@ func TestBuildConfigForMachineEnabledSmartDNSWithoutProxyFailsClosed(t *testing.
 	}
 }
 
-func TestBuildConfigForMachineExplicitEmptySmartDNSRoutingPreservesLegacy(t *testing.T) {
+func TestBuildConfigForMachineEmptySmartDNSRoutingDefaultsToSharedProxyRoute(t *testing.T) {
 	app := newSmartDNSRoutingTestApp(t, map[string]string{
 		"smartdns_enabled_node-a": "true",
 		"smartdns_routing_config_node-a": "",
 	})
+	if err := app.store.CreateProxy(&Proxy{
+		Name: "node-a-out", Mode: "rule", Type: "socks5",
+		Server: "192.0.2.10", Port: 1080, MachineCode: "node-a",
+		SourceCIDR: "0.0.0.0/0", Enabled: true,
+	}); err != nil {
+		t.Fatalf("CreateProxy: %v", err)
+	}
 	got, err := app.BuildConfigForMachine("node-a")
 	if err != nil {
 		t.Fatalf("BuildConfigForMachine: %v", err)
 	}
-	if strings.Contains(got, "PROCESS-NAME,smartdns,") {
-		t.Fatalf("explicit empty routing setting must preserve legacy routing:\n%s", got)
+	for _, want := range []string{"name: SMARTDNS-PROXY", "PROCESS-NAME,smartdns,SMARTDNS-PROXY"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("empty routing state must default to an explicit shared DNS proxy route; missing %q:\\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "PROCESS-NAME,smartdns,DIRECT") {
+		t.Fatalf("empty routing state must never fall back to DIRECT:\\n%s", got)
 	}
 }
 
