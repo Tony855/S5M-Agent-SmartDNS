@@ -54,6 +54,10 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
     # Embedded resolver may not expose the original loopback query on bridge;
     # correlate its unique name at the external interface as the leak detector.
     for label in ("a", "aaaa"):
+        local_key = f"container_loopback_dns_{label}_frames[{names['embed']}]"
+        local_observed = count(values, local_key)
+        check(f"embedded_dns_{label}_loopback_positive", local_observed > 0, local_observed,
+              "the unique query must be observed inside the container network namespace")
         key = f"external_dns_{label}_frames[{names['embed']}]"
         observed = count(values, key)
         check(f"embedded_dns_{label}_external_negative", observed == 0, observed,

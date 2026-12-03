@@ -15,7 +15,7 @@ umask 077
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 CONTROLLER="$ROOT/scripts/host-egress/controller.py"
-for cmd in docker nft tcpdump tshark ip python3; do
+for cmd in docker nft tcpdump tshark ip nsenter python3; do
   command -v "$cmd" >/dev/null || { echo "Missing required command: $cmd" >&2; exit 2; }
 done
 [[ -f "$CONTROLLER" ]] || { echo "Missing controller: $CONTROLLER" >&2; exit 2; }
@@ -118,6 +118,10 @@ if [[ -n "$EXT_IF6" && "$EXT_IF6" != "$EXT_IF" ]]; then
   tcpdump -U -n -i "$EXT_IF6" -w "$WORK/external-ipv6.pcap" "$FILTER" >/dev/null 2>&1 &
   CAP_PIDS+=("$!")
 fi
+CONTAINER_PID="$(docker inspect -f '{{.State.Pid}}' "$CONTAINER")"
+[[ "$CONTAINER_PID" =~ ^[1-9][0-9]*$ ]] || { echo "Cannot determine live container PID for loopback capture" >&2; exit 1; }
+nsenter -t "$CONTAINER_PID" -n tcpdump -U -n -i lo -w "$WORK/container-loopback.pcap" '(udp port 53 or tcp port 53)' >/dev/null 2>&1 &
+CAP_PIDS+=("$!")
 sleep 2
 for pid in "${CAP_PIDS[@]}"; do
   kill -0 "$pid" 2>/dev/null || { echo "Packet capture failed to start (pid=$pid)" >&2; exit 1; }
@@ -146,6 +150,10 @@ fi
 sleep 2
 for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
 CAP_PIDS=()
+[[ -s "$WORK/container-loopback.pcap" ]] || {
+  echo "Container network-namespace loopback capture is missing or empty" >&2
+  exit 1
+}
 [[ -s "$WORK/bridge.pcap" && -s "$WORK/external.pcap" ]] || {
   echo "Packet capture output is missing or empty; refusing to report a pass" >&2
   exit 1
@@ -174,6 +182,11 @@ count_external_query() {
   echo "container_resolv_conf:"
   docker exec "$CONTAINER" cat /etc/resolv.conf
   echo
+  for qtype in 1 28; do
+    label="A"
+    [[ "$qtype" == "28" ]] && label="AAAA"
+    echo "container_loopback_dns_${label,,}_frames[$Q_EMBED]=$(count_query "$WORK/container-loopback.pcap" "$Q_EMBED" "$qtype")"
+  done
   for q in "$Q_EMBED" "$Q_UDP" "$Q_TCP"; do
     for qtype in 1 28; do
       label="A"

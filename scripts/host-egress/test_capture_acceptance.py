@@ -15,6 +15,7 @@ def metrics(ipv6=False):
             values[f"bridge_dns_{label}_frames[{name}]"] = "1"
             values[f"external_dns_{label}_frames[{name}]"] = "0"
     for label in ("a", "aaaa"):
+        values[f"container_loopback_dns_{label}_frames[e.example.com]"] = "1"
         values[f"external_dns_{label}_frames[e.example.com]"] = "0"
     for transport in ("udp", "tcp"):
         values[f"bridge_{transport}853_probe_frames"] = "1"
@@ -72,6 +73,12 @@ class CaptureAcceptanceTests(unittest.TestCase):
     def test_absent_bridge_positive_control_fails(self):
         values = metrics()
         values["bridge_dns_a_frames[u.example.com]"] = "0"
+        report = verify(values, self.names, False)
+        self.assertEqual(report["status"], "fail")
+
+    def test_embedded_dns_without_loopback_positive_control_is_insufficient(self):
+        values = metrics()
+        values["container_loopback_dns_a_frames[e.example.com]"] = "0"
         report = verify(values, self.names, False)
         self.assertEqual(report["status"], "fail")
 

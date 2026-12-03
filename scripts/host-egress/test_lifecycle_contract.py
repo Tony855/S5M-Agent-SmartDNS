@@ -44,6 +44,8 @@ class LifecycleUnitContractTests(unittest.TestCase):
         self.assertIn("bridge_positive", verifier)
         self.assertIn('capture-acceptance.json', lab)
         self.assertIn('capture_acceptance.py', lab)
+        self.assertIn('nsenter -t "$CONTAINER_PID" -n tcpdump', lab)
+        self.assertIn('container-loopback.pcap', lab)
         self.assertIn('--tcp "$Q_TCP"', lab)
         self.assertIn('--v6tcp "$Q_V6_TCP"', lab)
 

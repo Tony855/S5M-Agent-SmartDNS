@@ -63,7 +63,7 @@ container's bridge IP appears in the nftables rules.
 A repeatable diagnostic harness is available at
 `scripts/host-egress/docker-dns-capture-lab.sh`. It creates a uniquely named
 temporary bridge network and container, installs only this controller's owned
-nftables table, captures the Docker bridge and external interface, and records
+nftables table, captures the container network-namespace loopback, Docker bridge and external interface, and records
 Docker inspect/resolver/rule evidence under `/var/tmp`. It refuses to run
 unless `S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST` is set and refuses to replace
 an existing per-run lab table or config. It never replaces the production default egress table. It removes only resources it
@@ -93,7 +93,7 @@ from IPv4, it requires a non-empty dedicated IPv6 capture; when they are the
 same, it counts IPv6 DNS/DoT frames in the shared capture. The dual-stack probe
 also sends a UDP/853 datagram to the IPv6 test resolver and reports bridge-side
 and external-interface counts separately. The harness now runs `capture_acceptance.py` against those counters and writes
-`capture-acceptance.json`. The report fails closed when a required bridge-side
+`capture-acceptance.json`. The report fails closed when a required container-loopback or bridge-side
 positive-control query is absent, when a matching DNS query or TCP/UDP 853
 probe appears on the external interface, or when a required counter is missing.
 The report distinguishes a passing capture contract from an untested protocol:
