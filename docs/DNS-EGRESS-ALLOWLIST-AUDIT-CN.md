@@ -264,6 +264,6 @@ Dockerfile 通过 HTTPS Git fetch 固定提交 SHA，并在 checkout 后比较 `
 
 ## 15. GeoX 与远程 Rule Provider 端点盘点
 
-端点提取器继续扩展，现会显式盘点 Mihomo `geox-url` 中的 `geoip`、`geosite`、`mmdb`、`asn` 四类来源，以及 `rule-providers` 中远程 `type: http` 的 URL。远程 GeoX / Rule Provider URL 必须使用 HTTPS，端口限制为 443 或 8443；未知 GeoX 数据源键、未知 Rule Provider 类型和缺少 URL 的远程 Provider 均 fail-closed。file / inline Rule Provider 不产生外部下载候选。
+端点提取器继续扩展，现会显式盘点 Mihomo `geox-url` 中的 `geoip`、`geosite`、`mmdb`、`asn` 四类来源，以及 `rule-providers` 中远程 `type: http` 的 URL。远程 GeoX / Rule Provider URL 必须使用 HTTPS，端口限制为 443 或 8443；未知 GeoX 数据源键、未知 Rule Provider 类型和缺少 URL 的远程 Provider 均 fail-closed。file / inline Proxy Provider 和 Rule Provider 不产生外部下载候选。
 
 所有这些候选均为 **routed-only / inventory-only**，`direct_allowlist=false`。当前只识别并分类实际声明的下载目的地，不代表已接管 Mihomo 的下载请求，不代表 URL 内容具备摘要或签名验证，也不代表已完成下载失败回滚。Plan 的受控数据源清单与运行时内核下载仍未打通；在受控预取和完整性校验落地前，不得将 GeoX 或 Rule Provider 主机加入直连出口白名单。
