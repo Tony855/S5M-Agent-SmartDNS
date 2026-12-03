@@ -324,7 +324,7 @@ func TestExtractMihomoEgressCandidatesFromRepositoryTemplates(t *testing.T) {
 
 
 func TestExtractMihomoEgressInventoriesDirectNameserver(t *testing.T) {
-	config := "dns:\\n  direct-nameserver:\\n    - https://resolver.example.net/dns-query\\n"
+	config := "dns:\n  direct-nameserver:\n    - https://resolver.example.net/dns-query\n"
 	got, err := ExtractMihomoEgressCandidates(config)
 	if err != nil {
 		t.Fatalf("extract direct-nameserver endpoint: %v", err)

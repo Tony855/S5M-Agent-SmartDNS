@@ -451,7 +451,14 @@ rules:
             if observed.get("error"):
                 raise RuntimeError(f"fake SOCKS5 upstream failed during {observed.get('stage', 'unknown stage')}: {observed['error']}")
             if "atyp" not in observed:
-                raise RuntimeError(f"fake SOCKS5 upstream did not observe the IPv6 ATYP exchange within 20 seconds: {observed!r}")
+                logs = subprocess.run(
+                    ["docker", "logs", name], check=False, capture_output=True, text=True,
+                )
+                diagnostic = (logs.stdout + "\n" + logs.stderr)[-12000:]
+                raise RuntimeError(
+                    "fake SOCKS5 upstream did not observe the IPv6 ATYP exchange "
+                    f"within 45 seconds: {observed!r}; Mihomo logs: {diagnostic}"
+                )
             server_thread.join(timeout=0.5)
             expected = {"atyp": 4, "address": "2606:4700:4700::1111", "port": 853, "payload": b"S5M-IPv6-ATYP-PROBE"}
             if observed != expected:
