@@ -46,9 +46,9 @@ dns:
 
 1. SmartDNS 只监听 loopback（示例为 `127.0.0.1:6053`），不直接暴露到公网或不可信 LAN。
 2. SmartDNS 只配置可信的 DoH/DoT 上游；不要加入普通明文 DNS `server x.x.x.x` 项。
-3. **加密不等于经过代理。** SmartDNS 进程通常会自行建立上游连接；Mihomo 的 `respect-rules` 不会自动把 SmartDNS 进程发出的连接转入代理。因此，必须通过主机策略路由/防火墙/受控网络命名空间，验证上游连接确实按预期出口发送。
+3. **加密不等于经过代理。** SmartDNS 进程自行建立 DoT 上游连接；Mihomo 的 `respect-rules` 只约束 Mihomo 自己发起的 DNS 上游连接，不会自动代理 SmartDNS 进程。在 S5M 共享出口模式中，主控显式生成 `PROCESS-NAME,smartdns,SMARTDNS-PROXY` 规则，并启用 `find-process-mode: strict`，将 SmartDNS 上游连接交给独立代理组。自定义配置或非 S5M 部署必须另行配置并验证进程路由/策略路由；不能仅凭 `respect-rules: true` 判断已代理。
 4. 禁止客户端绕过 Mihomo 直接访问外部 TCP/UDP 53；按实际平台测试 TCP DNS、IPv6 DNS 和应用内置 DoH 的绕过情况。
-5. 不要把 `MATCH,DIRECT` 误认为全局代理。共享模式可通过进程规则将 SmartDNS 的连接统一交给一个代理，但代理不可用时仍可能直连，除非另有网络层 fail-closed 限制。按客户端独立出口不能使用单一进程规则，必须依靠 SmartDNS 的客户端 IP 分组与各组命名代理，并在运行时验证。
+5. 不要把 `MATCH,DIRECT` 误认为全局代理。S5M 生成的共享出口组只包含当前节点已启用的代理，不包含 `DIRECT`；没有可用代理时，生成 `PROCESS-NAME,smartdns,REJECT`，避免把 SmartDNS 上游连接降级为直连。该规则证明的是 Mihomo 配置层的 fail-closed 设计，不等于已经通过真实网卡抓包证明没有其他 DNS/DoH 绕行。按客户端独立出口不能使用单一进程规则，必须依靠 SmartDNS 的客户端 IP 分组与各组命名代理，并在运行时验证。
 6. `default-nameserver` / `proxy-server-nameserver` 是 Mihomo 启动和解析代理节点域名所需的 Bootstrap DNS。当前默认配置使用 IPv4 字面地址的 `tls://` DoT 端点；它们必须从 Agent 容器的基础网络可达，不能依赖尚未启动的 SOCKS5 代理或 SmartDNS。
 7. SmartDNS 的 DoT 上游则由 Mihomo 进程规则交给选定 SOCKS5 节点；当该节点出口仅支持 IPv6 时，应由 IPv6 DoT 端点完成查询，IPv4 DoT 端点会失败。两条链路不要混为一谈，也不要把 Bootstrap DNS 指向 SmartDNS，否则可能形成启动循环。
 8. 先在测试节点运行 DNS 泄漏测试、抓包并检查上游连接出口，再逐步推广。仅靠 YAML 无法保证零泄露。
