@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 TABLE = "s5m_agent_dns_egress"
+TABLE_RE = re.compile(r"^s5m_agent_dns_egress(?:_lab_[A-Za-z0-9_-]{1,64})?$")
 LOCK = Path("/run/s5m-agent-egress/controller.lock")
 OWNER = 'comment "managed-by:s5m-agent-dns-egress-v1"'
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -64,11 +65,15 @@ def load_config(path: Path, *, require_root: bool = True) -> dict:
     finally:
         os.close(fd)
     cfg = strict_json(raw)
-    if set(cfg) != {"version", "container", "bootstrap_ipv4", "bootstrap_ipv6"} or type(cfg["version"]) is not int or cfg["version"] != 1:
+    required = {"version", "container", "bootstrap_ipv4", "bootstrap_ipv6"}
+    if not required.issubset(cfg) or set(cfg) - (required | {"table"}) or type(cfg["version"]) is not int or cfg["version"] != 1:
         raise GuardError("unsupported config schema/version")
     if not isinstance(cfg["container"], str) or not NAME_RE.fullmatch(cfg["container"]):
         raise GuardError("invalid container name")
-    result = {"container": cfg["container"], "bootstrap": {4: [], 6: []}}
+    table = cfg.get("table", TABLE)
+    if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
+        raise GuardError("invalid or unsupported nftables table name")
+    result = {"container": cfg["container"], "table": table, "bootstrap": {4: [], 6: []}}
     for key, family in (("bootstrap_ipv4", 4), ("bootstrap_ipv6", 6)):
         values = cfg[key]
         if not isinstance(values, list) or len(values) > 16:
@@ -120,8 +125,10 @@ def inspect_container(name: str, runner=subprocess.run) -> list:
     return addresses
 
 
-def render_nft(addresses: list, bootstrap: dict) -> str:
-    lines = [f"table inet {TABLE} {{", f"  {OWNER};"]
+def render_nft(addresses: list, bootstrap: dict, table: str = TABLE) -> str:
+    if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
+        raise GuardError("invalid or unsupported nftables table name")
+    lines = [f"table inet {table} {{", f"  {OWNER};"]
     # Container-originated DNS must be blocked both when routed out through
     # the host (forward) and when addressed to a host-local resolver (input).
     for chain_name, hook in (("input_guard", "input"), ("forward_guard", "forward")):
@@ -148,8 +155,10 @@ def run_nft(script: str, *, check_only: bool = False) -> None:
         raise GuardError(f"nft {'check' if check_only else 'apply'} failed: {proc.stderr.strip()}")
 
 
-def owned_table_exists() -> bool:
-    proc = subprocess.run(["nft", "list", "table", "inet", TABLE], text=True, capture_output=True)
+def owned_table_exists(table: str = TABLE) -> bool:
+    if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
+        raise GuardError("invalid or unsupported nftables table name")
+    proc = subprocess.run(["nft", "list", "table", "inet", table], text=True, capture_output=True)
     if proc.returncode:
         return False
     lines = [re.sub(r"\\s+# handle [0-9]+$", "", x.strip()) for x in proc.stdout.splitlines() if x.strip()]
@@ -186,17 +195,19 @@ def apply(config_path: Path) -> None:
     with controller_lock():
         cfg = load_config(config_path)
         addresses = inspect_container(cfg["container"])
-        rules = render_nft(addresses, cfg["bootstrap"])
-        exists = owned_table_exists()
-        transaction = (f"delete table inet {TABLE}\n" if exists else "") + rules
+        rules = render_nft(addresses, cfg["bootstrap"], cfg["table"])
+        exists = owned_table_exists(cfg["table"])
+        transaction = (f"delete table inet {cfg['table']}\n" if exists else "") + rules
         run_nft(transaction, check_only=True)
         run_nft(transaction)
 
 
-def remove() -> None:
+def remove(config_path: Path) -> None:
     with controller_lock():
-        if owned_table_exists():
-            proc = subprocess.run(["nft", "delete", "table", "inet", TABLE], text=True, capture_output=True)
+        cfg = load_config(config_path)
+        table = cfg["table"]
+        if owned_table_exists(table):
+            proc = subprocess.run(["nft", "delete", "table", "inet", table], text=True, capture_output=True)
             if proc.returncode:
                 raise GuardError(f"nft table removal failed: {proc.stderr.strip()}")
 
@@ -212,7 +223,7 @@ def main(argv=None) -> int:
         if args.command in ("check", "render"):
             cfg = load_config(args.config)
             addresses = inspect_container(cfg["container"])
-            rules = render_nft(addresses, cfg["bootstrap"])
+            rules = render_nft(addresses, cfg["bootstrap"], cfg["table"])
             if args.command == "render":
                 sys.stdout.write(rules)
             else:
@@ -222,7 +233,7 @@ def main(argv=None) -> int:
             print("direct DNS 53 and UDP/853 egress blocked; TCP/853 limited to configured bootstrap IPs")
             print("WARNING: TCP/443 DoH and other HTTPS egress are not blocked by this narrow guard")
         else:
-            remove()
+            remove(args.config)
             print("owned DNS egress guard removed")
         return 0
     except (GuardError, OSError, subprocess.SubprocessError, ValueError) as exc:
