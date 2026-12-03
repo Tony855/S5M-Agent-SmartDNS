@@ -257,6 +257,10 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 				"proxy-providers."+name+".url", false); err != nil {
 				return nil, err
 			}
+			providerEndpoint := out[len(out)-1]
+			if providerEndpoint.Transport != "https" || (providerEndpoint.Port != 443 && providerEndpoint.Port != 8443) {
+				return nil, fmt.Errorf("remote proxy-provider %q URL must use HTTPS on port 443 or 8443", name)
+			}
 		}
 	}
 	dns, _ := root["dns"].(map[string]any)
