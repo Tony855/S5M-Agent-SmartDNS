@@ -484,58 +484,59 @@ func writeManagedRouteCIDRs(values []string) error {
 
 // ensureV2NetDirectRule keeps the S5M controller domain family out of proxy-node routing.
 // TUN route-exclude-address is IP/CIDR-only; controller host IPs are separately excluded below.
-func ensureV2NetDirectRule(cfg map[string]interface{}) bool {
+func controllerHostFromMihomoRules(cfg map[string]interface{}) string {
+	if cfg == nil { return "" }
+	rules, _ := cfg["rules"].([]interface{})
+	for _, raw := range rules {
+		value, ok := raw.(string); if !ok { continue }
+		parts := strings.Split(strings.TrimSpace(value), ",")
+		if len(parts) != 3 || !strings.EqualFold(strings.TrimSpace(parts[0]), "DOMAIN") ||
+			!strings.EqualFold(strings.TrimSpace(parts[2]), "DIRECT") { continue }
+		host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(parts[1])), ".")
+		if host != "" && !strings.ContainsAny(host, " \\t\\r\\n/*+") { return host }
+	}
+	return "bind.v2net.cc"
+}
+
+func ensureV2NetDirectRule(cfg map[string]interface{}, controllerHosts ...string) bool {
+	if cfg == nil { return false }
+	host := ""
+	if len(controllerHosts) > 0 { host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(controllerHosts[0])), ".") }
+	if host == "" { host = controllerHostFromMihomoRules(cfg) }
+	if host == "" || net.ParseIP(host) != nil || strings.ContainsAny(host, ", \\t\\r\\n/*+") { return false }
 	raw, ok := cfg["rules"].([]interface{})
-	if !ok {
-		raw = []interface{}{}
-	}
-	const rule = "DOMAIN-SUFFIX,v2net.cc,DIRECT"
-
-	firstRuleAt := -1
-	ruleCount := 0
-	for i, item := range raw {
-		if value, ok := item.(string); ok && strings.EqualFold(strings.TrimSpace(value), rule) {
-			if firstRuleAt == -1 {
-				firstRuleAt = i
-			}
-			ruleCount++
-		}
-	}
-
-	// Remove existing copies first so a stale rule after MATCH cannot silently
-	// leave controller traffic routed through the proxy.
+	if !ok { raw = []interface{}{} }
+	rule := "DOMAIN," + host + ",DIRECT"
+	changed := false
 	next := make([]interface{}, 0, len(raw)+1)
+	count, firstAt := 0, -1
 	for _, item := range raw {
-		if value, ok := item.(string); ok && strings.EqualFold(strings.TrimSpace(value), rule) {
-			continue
+		value, isString := item.(string)
+		if isString {
+			trimmed := strings.TrimSpace(value)
+			if strings.EqualFold(trimmed, "DOMAIN-SUFFIX,v2net.cc,DIRECT") {
+				changed = true
+				continue
+			}
+			if strings.EqualFold(trimmed, rule) {
+				if firstAt < 0 { firstAt = len(next) }
+				count++
+				continue
+			}
 		}
 		next = append(next, item)
 	}
-
+	if count != 1 { changed = true }
 	insertAt := len(next)
 	for i, item := range next {
 		if value, ok := item.(string); ok {
 			parts := strings.Split(strings.TrimSpace(value), ",")
-			if len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") {
-				insertAt = i
-				break
-			}
+			if len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") { insertAt = i; break }
 		}
 	}
-	if ruleCount == 1 && firstRuleAt >= 0 {
-		matchBeforeRule := false
-		for i := 0; i < firstRuleAt && i < len(raw); i++ {
-			if value, ok := raw[i].(string); ok {
-				parts := strings.Split(strings.TrimSpace(value), ",")
-				if len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") {
-					matchBeforeRule = true
-					break
-				}
-			}
-		}
-		if !matchBeforeRule {
-			return false
-		}
+	if count == 1 && firstAt >= 0 && firstAt <= insertAt && !changed {
+		cfg["rules"] = raw
+		return false
 	}
 	next = append(next, nil)
 	copy(next[insertAt+1:], next[insertAt:])
@@ -544,139 +545,90 @@ func ensureV2NetDirectRule(cfg map[string]interface{}) bool {
 	return true
 }
 
-func ensureV2NetDNSBootstrap(cfg map[string]interface{}) (bool, error) {
-	if cfg == nil {
-		return false, fmt.Errorf("Mihomo 配置为空")
-	}
+func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...string) (bool, error) {
+	if cfg == nil { return false, fmt.Errorf("Mihomo 配置为空") }
 	changed := false
+	host := ""
+	if len(controllerHosts) > 0 { host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(controllerHosts[0])), ".") }
+	if host == "" { host = controllerHostFromMihomoRules(cfg) }
+	if host == "" || net.ParseIP(host) != nil || strings.ContainsAny(host, ", \\t\\r\\n/*+") { host = "" }
 	dns, ok := cfg["dns"].(map[string]interface{})
 	if !ok {
-		if _, exists := cfg["dns"]; exists {
-			return false, fmt.Errorf("Mihomo dns 配置必须是对象")
-		}
-		dns = map[string]interface{}{}
-		cfg["dns"] = dns
-		changed = true
+		if _, exists := cfg["dns"]; exists { return false, fmt.Errorf("Mihomo dns 配置必须是对象") }
+		dns = map[string]interface{}{}; cfg["dns"] = dns; changed = true
 	}
 	policy, ok := dns["nameserver-policy"].(map[string]interface{})
 	if !ok {
-		if _, exists := dns["nameserver-policy"]; exists {
-			return false, fmt.Errorf("Mihomo dns.nameserver-policy 必须是对象")
-		}
-		policy = map[string]interface{}{}
-		dns["nameserver-policy"] = policy
-		changed = true
+		if _, exists := dns["nameserver-policy"]; exists { return false, fmt.Errorf("Mihomo dns.nameserver-policy 必须是对象") }
+		policy = map[string]interface{}{}; dns["nameserver-policy"] = policy; changed = true
 	}
+	if _, exists := policy["+.v2net.cc"]; exists { delete(policy, "+.v2net.cc"); changed = true }
 	if !strings.EqualFold(strings.TrimSpace(fmt.Sprint(dns["fake-ip-filter-mode"])), "blacklist") {
-		dns["fake-ip-filter-mode"] = "blacklist"
-		changed = true
+		dns["fake-ip-filter-mode"] = "blacklist"; changed = true
 	}
 	fakeIPFilter, ok := dns["fake-ip-filter"].([]interface{})
 	if !ok {
 		switch existing := dns["fake-ip-filter"].(type) {
-		case nil:
-			fakeIPFilter = []interface{}{}
-		case string:
-			fakeIPFilter = []interface{}{existing}
-		default:
-			return false, fmt.Errorf("Mihomo dns.fake-ip-filter 必须是字符串数组")
+		case nil: fakeIPFilter = []interface{}{}
+		case string: fakeIPFilter = []interface{}{existing}
+		default: return false, fmt.Errorf("Mihomo dns.fake-ip-filter 必须是字符串数组")
 		}
 	}
 	for _, pattern := range []string{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
 		found := false
-		for _, raw := range fakeIPFilter {
-			if value, ok := raw.(string); ok && strings.EqualFold(strings.TrimSpace(value), pattern) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			fakeIPFilter = append(fakeIPFilter, pattern)
-			changed = true
-		}
+		for _, raw := range fakeIPFilter { if value, ok := raw.(string); ok && strings.EqualFold(strings.TrimSpace(value), pattern) { found = true; break } }
+		if !found { fakeIPFilter = append(fakeIPFilter, pattern); changed = true }
 	}
 	dns["fake-ip-filter"] = fakeIPFilter
-	requiredResolvers := []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}
-	currentResolvers, _ := policy["+.v2net.cc"].([]interface{})
-	if len(currentResolvers) != len(requiredResolvers) ||
-		fmt.Sprint(currentResolvers) != fmt.Sprint(requiredResolvers) {
-		policy["+.v2net.cc"] = requiredResolvers
-		changed = true
+	if host != "" {
+		requiredResolvers := []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}
+		currentResolvers, _ := policy[host].([]interface{})
+		if len(currentResolvers) != len(requiredResolvers) || fmt.Sprint(currentResolvers) != fmt.Sprint(requiredResolvers) {
+			policy[host] = requiredResolvers; changed = true
+		}
 	}
-
 	rawRules, ok := cfg["rules"].([]interface{})
 	if !ok {
-		if _, exists := cfg["rules"]; exists {
-			return false, fmt.Errorf("Mihomo rules 必须是数组")
-		}
+		if _, exists := cfg["rules"]; exists { return false, fmt.Errorf("Mihomo rules 必须是数组") }
 		rawRules = []interface{}{}
 	}
-	requiredRules := []string{
-		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
-		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
-	}
+	requiredRules := []string{"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve","IP-CIDR,223.6.6.6/32,DIRECT,no-resolve"}
 	next := make([]interface{}, 0, len(rawRules)+len(requiredRules))
 	smartDNSRouteEnd := -1
 	for _, raw := range rawRules {
 		value, isString := raw.(string)
 		if isString {
-			trimmed := strings.TrimSpace(value)
-			parts := strings.Split(trimmed, ",")
+			parts := strings.Split(strings.TrimSpace(value), ",")
 			if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "IP-CIDR") {
-				cidr := strings.TrimSpace(parts[1])
-				if cidr == "223.5.5.5/32" || cidr == "223.6.6.6/32" {
-					continue
-				}
+				cidr := strings.TrimSpace(parts[1]); if cidr == "223.5.5.5/32" || cidr == "223.6.6.6/32" { continue }
 			}
 		}
 		next = append(next, raw)
 		if isString {
 			parts := strings.Split(strings.TrimSpace(value), ",")
-			if len(parts) >= 3 &&
-				strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") &&
-				strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") {
-				smartDNSRouteEnd = len(next)
-			}
+			if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") { smartDNSRouteEnd = len(next) }
 		}
 	}
 	insertAt := smartDNSRouteEnd
 	if insertAt < 0 {
 		insertAt = len(next)
-		for i, raw := range next {
-			if value, ok := raw.(string); ok {
-				parts := strings.Split(strings.TrimSpace(value), ",")
-				if len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") {
-					insertAt = i
-					break
-				}
-			}
-		}
+		for i, raw := range next { if value, ok := raw.(string); ok { parts := strings.Split(strings.TrimSpace(value), ","); if len(parts)>0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") { insertAt=i; break } } }
 	} else {
-		for i := 0; i < insertAt; i++ {
-			if value, ok := next[i].(string); ok {
-				parts := strings.Split(strings.TrimSpace(value), ",")
-				if len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") {
-					insertAt = i
-					break
-				}
-			}
-		}
+		for i:=0; i<insertAt; i++ { if value,ok:=next[i].(string); ok { parts:=strings.Split(strings.TrimSpace(value),","); if len(parts)>0 && strings.EqualFold(strings.TrimSpace(parts[0]),"MATCH") { insertAt=i; break } } }
 	}
 	next = append(next, make([]interface{}, len(requiredRules))...)
 	copy(next[insertAt+len(requiredRules):], next[insertAt:len(next)-len(requiredRules)])
-	for i, rule := range requiredRules {
-		next[insertAt+i] = rule
-	}
-	if len(next) != len(rawRules) || fmt.Sprint(next) != fmt.Sprint(rawRules) {
-		changed = true
-	}
+	for i, rule := range requiredRules { next[insertAt+i] = rule }
+	if len(next) != len(rawRules) || fmt.Sprint(next) != fmt.Sprint(rawRules) { changed = true }
 	cfg["rules"] = next
 	return changed, nil
 }
 
 func setCentralRouteExclusions(cfg map[string]interface{}, centralURL string) ([]string, bool, error) {
-	domainRuleChanged := ensureV2NetDirectRule(cfg)
-	dnsBootstrapChanged, bootstrapErr := ensureV2NetDNSBootstrap(cfg)
+	controllerHost := ""
+	if parsed, err := url.Parse(strings.TrimSpace(centralURL)); err == nil { controllerHost = parsed.Hostname() }
+	domainRuleChanged := ensureV2NetDirectRule(cfg, controllerHost)
+	dnsBootstrapChanged, bootstrapErr := ensureV2NetDNSBootstrap(cfg, controllerHost)
 	if bootstrapErr != nil {
 		return nil, domainRuleChanged, bootstrapErr
 	}
@@ -3207,8 +3159,9 @@ func main() {
 			fmt.Fprintf(os.Stderr, "解析 Mihomo 配置失败: %v\n", err)
 			os.Exit(1)
 		}
-		changed := ensureV2NetDirectRule(cfg)
-		dnsChanged, err := ensureV2NetDNSBootstrap(cfg)
+		controllerHost := controllerHostFromMihomoRules(cfg)
+		changed := ensureV2NetDirectRule(cfg, controllerHost)
+		dnsChanged, err := ensureV2NetDNSBootstrap(cfg, controllerHost)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "设置 v2net.cc DNS 引导失败: %v\n", err)
 			os.Exit(1)
