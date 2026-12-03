@@ -41,8 +41,23 @@ func candidateHostPort(raw string, defaultPort int) (string, int, string, error)
 	port := defaultPort
 	if strings.Contains(raw, "://") {
 		u, err := url.Parse(raw)
-		if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil || u.Fragment != "" {
 			return "", 0, "", fmt.Errorf("invalid endpoint URL")
+		}
+		// Mihomo DoH supports h3=true to force HTTP/3 over QUIC. Model that
+		// as a distinct UDP transport; never collapse it into ordinary HTTPS/TCP.
+		// Other URL parameters remain rejected until their routing and security
+		// semantics can be represented by the egress-plan schema.
+		query := u.Query()
+		h3 := false
+		if len(query) > 0 {
+			if len(query) != 1 || len(query["h3"]) != 1 || !strings.EqualFold(query.Get("h3"), "true") {
+				return "", 0, "", fmt.Errorf("unsupported endpoint URL query parameters")
+			}
+			if !strings.EqualFold(u.Scheme, "https") {
+				return "", 0, "", fmt.Errorf("h3=true is supported only for HTTPS DNS endpoints")
+			}
+			h3 = true
 		}
 		switch strings.ToLower(u.Scheme) {
 		case "https":
@@ -63,6 +78,9 @@ func candidateHostPort(raw string, defaultPort int) (string, int, string, error)
 			transport, port = "wss", 443
 		default:
 			return "", 0, "", fmt.Errorf("unsupported endpoint scheme %q", u.Scheme)
+		}
+		if h3 {
+			transport = "quic"
 		}
 		host = u.Hostname()
 		if explicit := u.Port(); explicit != "" {

@@ -72,6 +72,33 @@ proxy-providers:
 	}
 }
 
+func TestExtractMihomoDoHHTTP3UsesQUICTransport(t *testing.T) {
+	got, err := ExtractMihomoEgressCandidates("dns:\n  nameserver:\n    - https://dns.example.net/dns-query?h3=true\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Purpose != "dns-upstream-routed" ||
+		got[0].Transport != "quic" || got[0].Port != 443 || got[0].DirectAllowlist {
+		t.Fatalf("DoH HTTP/3 must be inventoried as routed QUIC/UDP 443: %+v", got)
+	}
+}
+
+func TestExtractMihomoDNSRejectsUnmodeledURLParameters(t *testing.T) {
+	for _, endpoint := range []string{
+		"https://dns.example.net/dns-query?ecs=1.2.3.0/24",
+		"https://dns.example.net/dns-query?h3=false",
+		"http://dns.example.net/dns-query?h3=true",
+		"https://dns.example.net/dns-query?h3=true&ecs=1.2.3.0/24",
+		"https://dns.example.net/dns-query#proxy",
+		"https://dns.example.net/dns-query#RULES",
+	} {
+		config := "dns:\n  nameserver:\n    - " + endpoint + "\n"
+		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+			t.Errorf("expected unmodeled DNS URL option to fail closed: %s", endpoint)
+		}
+	}
+}
+
 func TestExtractMihomoEgressRejectsSpecialPurposeDoTBootstrapIPs(t *testing.T) {
 	for _, endpoint := range []string{
 		"tls://192.0.2.53",
