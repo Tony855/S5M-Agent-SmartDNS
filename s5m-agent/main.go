@@ -527,20 +527,15 @@ func ensureV2NetDirectRule(cfg map[string]interface{}, controllerHosts ...string
 		next = append(next, item)
 	}
 	if count != 1 { changed = true }
-	insertAt := len(next)
-	for i, item := range next {
-		if value, ok := item.(string); ok {
-			parts := strings.Split(strings.TrimSpace(value), ",")
-			if len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") { insertAt = i; break }
-		}
-	}
-	if count == 1 && firstAt >= 0 && firstAt <= insertAt && !changed {
+	// Controller bypass must precede every user or generated routing rule,
+	// not merely the terminal MATCH; otherwise a broader rule can shadow it.
+	if count == 1 && firstAt == 0 && !changed {
 		cfg["rules"] = raw
 		return false
 	}
 	next = append(next, nil)
-	copy(next[insertAt+1:], next[insertAt:])
-	next[insertAt] = rule
+	copy(next[1:], next)
+	next[0] = rule
 	cfg["rules"] = next
 	return true
 }
