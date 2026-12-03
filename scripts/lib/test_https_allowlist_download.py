@@ -44,6 +44,20 @@ class Opener:
 class DownloadPolicyTests(unittest.TestCase):
     hosts = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
+    def test_all_agent_dockerfiles_use_allowlisted_s6_overlay_downloads(self):
+        root = Path(__file__).resolve().parents[2]
+        for name in ("Dockerfile", "Dockerfile.smartdns", "Dockerfile.routeros"):
+            with self.subTest(dockerfile=name):
+                content = (root / "s5m-agent" / name).read_text(encoding="utf-8")
+                self.assertIn("COPY scripts/lib/https-allowlist-download.py", content)
+                self.assertIn('python3 /usr/local/bin/https-allowlist-download.py', content)
+                self.assertIn('--url "${base}/s6-overlay-noarch.tar.xz"', content)
+                self.assertIn('--sha256 "${S6_OVERLAY_NOARCH_SHA256}"', content)
+                self.assertIn('--url "${base}/s6-overlay-${s6_arch}.tar.xz"', content)
+                self.assertIn('--sha256 "${expected_s6_sha256}"', content)
+                self.assertIn("--allowed-host release-assets.githubusercontent.com", content)
+                self.assertNotIn('curl --fail --show-error --silent --location "${base}/s6-overlay-', content)
+
     def test_accepts_only_allowlisted_https_urls(self):
         for url in (
             "https://github.com/MetaCubeX/mihomo/releases/download/v1.2.3/asset.gz",
