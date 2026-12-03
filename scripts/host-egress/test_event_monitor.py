@@ -64,12 +64,12 @@ class EventFilterTests(unittest.TestCase):
 
     def test_malformed_json_line_forces_reconcile_and_monitor_continues(self):
         valid=json.dumps({"Type":"container","Action":"start",
-                          "Actor":{"Attributes":{"name":"s5m-agent"}}})+"\\n"
+                          "Actor":{"Attributes":{"name":"s5m-agent"}}})+"\n"
         class FakeProcess:
-            stdout=io.StringIO("{not-json}\\n"+valid)
+            stdout=io.StringIO("{not-json}\n"+valid)
             def wait(self): return 0
             def poll(self): return 0
-        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \\
+        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \
              patch.object(events,"reconcile",return_value=True) as rec:
             self.assertEqual(events.monitor(Path("/unused"),popen=lambda *a,**k: FakeProcess(),
                                             stop_after_disconnect=True),0)
