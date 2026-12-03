@@ -1,0 +1,53 @@
+# DNS 全出口白名单实施前审计（PR #371）
+
+> 状态：审计基线，不是已启用的防火墙策略。本文只记录当前代码/配置可确认的出站类别和实施约束；不代表已经实现全出口隔离，也不构成零泄漏证明。
+
+## 1. 已确认的出站类别
+
+| 类别 | 目的地来源 | 协议/端口 | 当前路径与约束 | 全出口策略要求 |
+|---|---|---|---|---|
+| Agent 控制面 | 绑定配置中的 central_url（当前默认入口为 bind.v2net.cc，允许管理员配置） | HTTPS / WSS，通常 TCP 443；端口由 URL 决定 | Agent 使用控制面专用 Dialer；Linux 使用系统解析，RouterOS 使用 Mihomo 本地 bootstrap DNS；控制面主机 IP 被动态写入 Mihomo TUN route-exclude | 必须从实际 central_url 解析主机、端口和 A/AAAA；IP 变化需原子刷新；禁止把整个域名后缀或整个 CDN 网段作为 DIRECT 例外 |
+| Mihomo bootstrap DNS | default-nameserver / proxy-server-nameserver | DoT TCP 853 | 默认使用字面 IP 223.5.5.5、223.6.6.6；用于解析代理节点域名及启动阶段 DNS | 仅允许当前配置中经过验证的字面 IP；必须与 Mihomo 运行配置及宿主机 guard 配置一致；不得放行 UDP 853 |
+| Mihomo / SmartDNS 普通 DNS 上游 | 控制面下发的 DNS 配置、SmartDNS 配置 | DoH TCP 443、DoT TCP 853；具体取决于运行模式 | Mihomo DNS 应 respect-rules；SmartDNS 共享模式通过 PROCESS-NAME 路由至选定代理，无可用代理时 REJECT。bootstrap DNS 与普通 DNS 不是同一条链路 | 不能仅按端口放行。普通上游必须经选定代理；DoH 目标地址必须纳入代理/策略模型，不得因 TCP 443 一律放行而旁路 |
+| 代理节点连接 | 控制面下发的 proxies / proxy-providers | 节点自定义协议和端口 | 节点可能是 IP，也可能是域名；可能存在 provider 更新、节点切换及地址变化 | 需要从已验证的有效配置提取 endpoint、端口、传输类型；域名解析、DNS bootstrap、IP 轮换必须有版本化快照和失效策略 |
+| Mihomo 内核更新 | Agent 固定构造的 MetaCubeX GitHub Release URL | HTTPS TCP 443，可能涉及重定向/CDN | 下载后校验 SHA-256；不能假定只连接 github.com 单一 IP | 必须明确 GitHub Release/CDN 重定向的可信域名/目的地模型；若无法安全限定，更新应走受控代理而不是放宽任意 443 |
+| Mihomo GeoIP / GeoSite 数据 | Mihomo 内核及其配置引用的数据源 | 通常 HTTPS TCP 443，源地址取决于内核版本/配置 | 当前 MMDB 初始化失败会使候选配置失败并保留活动配置；可信来源、完整性校验、原子安装和回滚仍未完成 | 在完成来源盘点、固定/验证哈希或签名、下载器审计前，不得把未知数据源加入永久直连白名单 |
+| 本机 Agent ↔ Mihomo API | 127.0.0.1 | HTTP loopback | 8088 API 仅绑定 loopback，容器端口不得发布；健康检查与配置重载走本机回环 | 保持 loopback-only，不应进入外部出口白名单 |
+| SmartDNS ↔ 本地 Mihomo / 本地服务 | 127.0.0.1 | DNS UDP/TCP 6053、6054；Mihomo DNS listener | SmartDNS 进程上游连接应被 Mihomo 规则接管；CI fixture 中的 loopback DIRECT 仅用于隔离测试 | 不能将 CI 的 PROCESS-NAME,smartdns,DIRECT 复制到生产；必须分别证明进程路由和物理出口 |
+| Docker embedded DNS | 容器内通常为 127.0.0.11 | 容器内 UDP/TCP 53，之后由 Docker 代发 | 容器发往 loopback 的首包不一定经过宿主机 input/forward；Docker 可能以 bridge gateway 地址转发上游请求 | 必须以 bridge + 外网接口双点抓包确认真实路径；仅按容器源 IP 的 nft 规则不能预先宣称覆盖 |
+| 安装/首次引导 | 安装脚本、镜像构建和初始化依赖 | HTTPS TCP 443 等 | 主要发生在宿主机/构建阶段，不应与运行中 Agent 容器的持续出站需求混为一谈 | 分开定义 host、build runner、Agent container 三个信任域；运行容器不应继承宿主机安装阶段的宽泛访问权限 |
+
+## 2. 不能直接采用的简化方案
+
+1. **不能“允许 TCP 443”**：这会同时放行任意 DoH、任意 HTTPS 隧道和未知数据出口，不能解决 DNS 泄漏。
+2. **不能只允许 GitHub 域名**：Release 下载可能跳转到 CDN；必须观察并约束完整重定向链，且校验资产哈希。
+3. **不能只允许控制面域名后缀**：这会扩大 DIRECT 范围；控制面例外应按精确 hostname 和动态解析得到的 /32、/128 管理。
+4. **不能把所有代理节点地址写成永久静态白名单**：节点更新、域名轮换和 provider 刷新会导致过期或错误放行。
+5. **不能把 DoT bootstrap 与 SmartDNS 普通上游混为一谈**：前者是 Mihomo 启动/代理域名解析依赖，后者必须服从选定代理出口。
+6. **不能以容器源 IP 规则替代 Docker DNS 抓包**：127.0.0.11 后续转发路径必须通过双接口捕获确认。
+7. **不能用 CI 成功或 respect-rules=true 作为零泄漏证明**：需要独立网络命名空间/隔离主机上的负向抓包证据。
+
+## 3. 实施全出口策略前必须补齐的数据契约
+
+- 从活动 Mihomo 配置生成版本化 Egress Plan：控制面精确主机/端口、bootstrap literal IP、代理节点 endpoint/端口/协议、允许的更新/数据源类别。
+- 每条规则记录来源字段、配置哈希、解析时间、TTL、地址族、端口、用途和过期时间；拒绝未知字段、宽网段、默认路由和空 allowlist。
+- 动态地址变更必须先验证候选计划，再原子替换 nftables；失败时保留上一份仍有效的计划，且不能把 DNS 解析失败解释为“允许全部”。
+- 容器重建、IP 改变、控制面 DNS 更新、节点/provider 更新后必须触发 reconcile；旧规则清理必须严格限制在本组件拥有的 table/set。
+- 运行态 attestation 必须包含计划版本/哈希、容器 ID 与 IP、nftables read-back 哈希、最后成功 reconcile 时间；状态缺失或过期时 DNS readiness 必须 fail-closed。
+- Linux nftables 与 RouterOS firewall 分别实现，不能共享平台特定规则渲染逻辑。
+
+## 4. 下一批实施顺序
+
+1. 完成代理节点、provider、控制面、GeoIP/GeoSite 下载源的代码级 endpoint 清单，并为每类增加可测试的提取器。
+2. 定义 Egress Plan schema 和严格校验器；先做纯单元测试，不应用真实防火墙。
+3. 实现候选计划 dry-run、nft transaction check、read-back 和原子替换测试。
+4. 在一次性 Linux Docker 主机上完成 IPv4/IPv6 双接口抓包，覆盖 UDP/TCP 53、UDP/TCP 853、DoH/任意 TCP 443、代理允许路径及容器重建。
+5. 再接入 systemd 生命周期 reconcile 和签名/新鲜度 attestation；Readiness 在证据不完整时保持未就绪。
+6. 单独完成 RouterOS 对等策略和物理抓包验收。
+
+## 5. 当前明确状态
+
+- 已有 host DNS guard 仅拦截容器 UDP/TCP 53、UDP 853，并将 TCP 853 限制到显式 bootstrap literal IP。
+- 当前 guard **不限制任意 TCP 443**，不自动处理容器重建，不接入 DNS readiness，也没有完整的运行态 attestation。
+- 当前 CI 的 SmartDNS/Mihomo AMD64、ARM64 运行冒烟测试通过，但不等于完成宿主机物理出口抓包。
+- 本审计不修改生产配置、不应用防火墙、不部署、不发布镜像、不合并 PR。
