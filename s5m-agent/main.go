@@ -1810,6 +1810,22 @@ func mihomoRetryAfter(header string, now time.Time) time.Duration {
 // downloadMihomoAsset retries the complete request+body read. A partial body is
 // discarded and fetched again; callers only receive bytes from a complete read.
 // Integrity verification remains a separate mandatory step before installation.
+func mihomoReleaseRedirectPolicy(request *http.Request, via []*http.Request) error {
+	if request == nil || request.URL == nil || len(via) >= 5 {
+		return fmt.Errorf("Mihomo 下载重定向无效或超过限制")
+	}
+	host := strings.ToLower(request.URL.Hostname())
+	allowedHost := host == "github.com" ||
+		host == "release-assets.githubusercontent.com" ||
+		host == "objects.githubusercontent.com"
+	if request.URL.Scheme != "https" || !allowedHost ||
+		request.URL.User != nil || (request.URL.Port() != "" && request.URL.Port() != "443") ||
+		request.URL.Fragment != "" {
+		return fmt.Errorf("Mihomo 下载重定向超出 HTTPS GitHub 资产主机白名单")
+	}
+	return nil
+}
+
 func downloadMihomoAsset(client *http.Client, request *http.Request, attempts int, wait func(time.Duration)) ([]byte, error) {
 	if client == nil || request == nil || attempts < 1 {
 		return nil, fmt.Errorf("Mihomo 下载参数无效")
@@ -1952,6 +1968,7 @@ func updateMihomoKernel(cmd agentCommand) (result string, retErr error) {
 		return "", err
 	}
 	client := newAgentHTTPClient(3 * time.Minute)
+	client.CheckRedirect = mihomoReleaseRedirectPolicy
 	stage = "download"
 	compressed, err := downloadMihomoAsset(client, request, 4, time.Sleep)
 	if err != nil {
