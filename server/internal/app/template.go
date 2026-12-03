@@ -128,6 +128,18 @@ CREATE INDEX IF NOT EXISTS idx_node_template_history_machine ON node_template_hi
 	return err
 }
 
+// normalizeTemplateHistorySource canonicalizes provenance when writing a new
+// history row. Empty legacy binding values retain the historical independent
+// meaning; unknown non-empty values remain unknown so rollback still rejects
+// them rather than silently upgrading their trust level.
+func normalizeTemplateHistorySource(source string) string {
+	source = strings.ToLower(strings.TrimSpace(source))
+	if source == "" {
+		return "independent"
+	}
+	return source
+}
+
 func validateMihomoTemplate(yml string) error {
 	if strings.TrimSpace(yml) == "" {
 		return fmt.Errorf("模板 YAML 不能为空")
@@ -720,9 +732,7 @@ func (a *App) handleApplyMihomoTemplate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, "读取原节点模板版本信息失败")
 		return
 	}
-	if oldSource == "" {
-		oldSource = "independent"
-	}
+	oldSource = normalizeTemplateHistorySource(oldSource)
 	if strings.TrimSpace(oldYAML) != "" {
 		if _, err = tx.Exec("INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)", code, oldYAML, oldVersion, oldSource, time.Now().UTC().Format(time.RFC3339)); err != nil {
 			writeErr(w, 500, "备份原节点配置失败")
@@ -830,9 +840,7 @@ func (a *App) handleRollbackNodeTemplate(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, "读取节点模板版本信息失败")
 		return
 	}
-	if strings.TrimSpace(currentSource) == "" {
-		currentSource = "independent"
-	}
+	currentSource = normalizeTemplateHistorySource(currentSource)
 	now := time.Now().UTC().Format(time.RFC3339)
 	if strings.TrimSpace(currentYAML) != "" {
 		if _, err := tx.Exec("INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)", code, currentYAML, currentVersion, currentSource, now); err != nil {

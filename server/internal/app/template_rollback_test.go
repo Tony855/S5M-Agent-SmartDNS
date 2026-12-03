@@ -270,3 +270,24 @@ func TestApplyMihomoTemplateRejectsDeletedVersionWithoutMutation(t *testing.T) {
 		t.Fatalf("unexpected binding created: %d", bindings)
 	}
 }
+
+func TestNormalizeTemplateHistorySource(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty defaults to independent", in: "", want: "independent"},
+		{name: "whitespace defaults to independent", in: " \t ", want: "independent"},
+		{name: "canonicalizes template", in: " TEMPLATE ", want: "template"},
+		{name: "canonicalizes independent", in: " Independent ", want: "independent"},
+		{name: "preserves unknown provenance", in: " Legacy-Unknown ", want: "legacy-unknown"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := normalizeTemplateHistorySource(tc.in); got != tc.want {
+				t.Fatalf("normalizeTemplateHistorySource(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
