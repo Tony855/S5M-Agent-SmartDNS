@@ -65,7 +65,8 @@ class MihomoReleaseTests(unittest.TestCase):
             "http://release-assets.githubusercontent.com/asset",
             "https://evil.example/asset",
             "https://user@release-assets.githubusercontent.com/asset",
-            "https://release-assets.githubusercontent.com:444/asset",\n            "https://release-assets.githubusercontent.com:notaport/asset",
+"https://release-assets.githubusercontent.com:444/asset",
+            "https://release-assets.githubusercontent.com:notaport/asset",
         ):
             with self.subTest(target=target), self.assertRaises(mihomo_release.ReleaseError):
                 handler.redirect_request(request, None, 302, "Found", {}, target)
