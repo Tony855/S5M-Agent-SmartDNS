@@ -137,6 +137,18 @@ class EgressPlanTests(unittest.TestCase):
         with self.assertRaises(planmod.PlanError):
             json.loads(raw, object_pairs_hook=planmod._unique_object)
 
+    def test_rejects_plan_bound_to_different_active_config(self):
+        item = valid_plan()
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW, expected_config_sha256="c" * 64)
+        parsed = planmod.validate_plan(
+            item, now=NOW, expected_config_sha256=item["config_sha256"])
+        self.assertEqual(parsed["config_sha256"], item["config_sha256"])
+
+    def test_rejects_malformed_expected_active_config_digest(self):
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(valid_plan(), now=NOW, expected_config_sha256="not-a-digest")
+
     def test_canonical_hash_is_stable(self):
         item = valid_plan()
         first = planmod.canonical_plan_hash(item, now=NOW)
