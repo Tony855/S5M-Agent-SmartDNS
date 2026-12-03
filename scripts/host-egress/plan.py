@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Strict, side-effect-free validator for versioned S5M Agent egress plans.
+
+This module deliberately does not resolve names, install firewall rules, or
+infer destinations. It validates an explicit plan emitted from a separately
+verified runtime configuration. A valid plan is not proof of network isolation.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import ipaddress
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+HOST_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+PLAN_KEYS = {"schema_version", "generation", "generated_at", "expires_at", "config_sha256",
+             "controller", "bootstrap", "proxy_endpoints", "data_sources"}
+ENDPOINT_KEYS = {"host", "port", "transport", "purpose", "source"}
+DATA_SOURCE_KEYS = {"host", "port", "transport", "purpose", "source", "sha256"}
+
+
+class PlanError(ValueError):
+    pass
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise PlanError(f"duplicate JSON member: {key}")
+        result[key] = value
+    return result
+
+
+def _exact_keys(value: dict, expected: set[str], label: str) -> None:
+    if not isinstance(value, dict) or set(value) != expected:
+        raise PlanError(f"{label} must contain exactly: {', '.join(sorted(expected))}")
+
+
+def _timestamp(value: Any, label: str) -> datetime:
+    if not isinstance(value, str) or not value.endswith("Z"):
+        raise PlanError(f"{label} must be an RFC3339 UTC timestamp ending in Z")
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError as exc:
+        raise PlanError(f"{label} is not a valid RFC3339 timestamp") from exc
+    if parsed.tzinfo != timezone.utc:
+        raise PlanError(f"{label} must use UTC")
+    return parsed
+
+
+def _host(value: Any, label: str) -> str:
+    if not isinstance(value, str) or value != value.strip() or not value or value.endswith("."):
+        raise PlanError(f"{label} must be one exact canonical hostname or literal IP")
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        host = value.lower()
+        if value != host or not HOST_RE.fullmatch(host):
+            raise PlanError(f"{label} must be a lowercase exact hostname; wildcards, suffixes and URLs are forbidden")
+        return host
+    if str(ip) != value or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+        raise PlanError(f"{label} must be a canonical unicast IP literal")
+    return str(ip)
+
+
+def _port(value: Any, label: str) -> int:
+    if type(value) is not int or not 1 <= value <= 65535:
+        raise PlanError(f"{label} must be an integer TCP/UDP port from 1 to 65535")
+    return value
+
+
+def _endpoint(value: Any, label: str, *, transports: set[str], purposes: set[str]) -> dict:
+    _exact_keys(value, ENDPOINT_KEYS, label)
+    host = _host(value["host"], f"{label}.host")
+    port = _port(value["port"], f"{label}.port")
+    transport = value["transport"]
+    purpose = value["purpose"]
+    source = value["source"]
+    if transport not in transports:
+        raise PlanError(f"{label}.transport is not allowed")
+    if purpose not in purposes:
+        raise PlanError(f"{label}.purpose is not allowed")
+    if not isinstance(source, str) or not source or len(source) > 160 or source.strip() != source:
+        raise PlanError(f"{label}.source must identify a bounded provenance")
+    return {"host": host, "port": port, "transport": transport, "purpose": purpose, "source": source}
+
+
+def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
+    _exact_keys(plan, PLAN_KEYS, "plan")
+    if type(plan["schema_version"]) is not int or plan["schema_version"] != 1:
+        raise PlanError("unsupported egress plan schema_version")
+    if type(plan["generation"]) is not int or plan["generation"] < 1:
+        raise PlanError("generation must be a positive integer")
+    generated = _timestamp(plan["generated_at"], "generated_at")
+    expires = _timestamp(plan["expires_at"], "expires_at")
+    current = now or datetime.now(timezone.utc)
+    if generated > current.replace(microsecond=0):
+        raise PlanError("generated_at cannot be in the future")
+    if expires <= generated or (expires - generated).total_seconds() > 86400:
+        raise PlanError("plan validity must be positive and no longer than 24 hours")
+    if expires <= current:
+        raise PlanError("egress plan is expired")
+    digest = plan["config_sha256"]
+    if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
+        raise PlanError("config_sha256 must be a lowercase SHA-256 digest")
+
+    controller = _endpoint(plan["controller"], "controller",
+        transports={"https", "wss"}, purposes={"control-plane"})
+    if controller["port"] not in (443, 8443):
+        raise PlanError("controller port must be an explicitly supported TLS port (443 or 8443)")
+
+    bootstrap = plan["bootstrap"]
+    _exact_keys(bootstrap, {"dot_ipv4", "dot_ipv6"}, "bootstrap")
+    parsed_bootstrap = {"dot_ipv4": [], "dot_ipv6": []}
+    for key, version in (("dot_ipv4", 4), ("dot_ipv6", 6)):
+        values = bootstrap[key]
+        if not isinstance(values, list) or len(values) > 16:
+            raise PlanError(f"bootstrap.{key} must be a list of at most 16 IP literals")
+        for raw in values:
+            host = _host(raw, f"bootstrap.{key} entry")
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError as exc:
+                raise PlanError("bootstrap resolvers must be literal IP addresses, never hostnames") from exc
+            if address.version != version or not address.is_global or str(address) != raw:
+                raise PlanError(f"bootstrap.{key} entries must be canonical global IPv{version} addresses")
+            if raw in parsed_bootstrap[key]:
+                raise PlanError(f"bootstrap.{key} contains a duplicate address")
+            parsed_bootstrap[key].append(raw)
+
+    proxies = plan["proxy_endpoints"]
+    if not isinstance(proxies, list) or len(proxies) > 256:
+        raise PlanError("proxy_endpoints must be a list of at most 256 explicit endpoints")
+    parsed_proxies = []
+    seen = set()
+    for index, item in enumerate(proxies):
+        endpoint = _endpoint(item, f"proxy_endpoints[{index}]",
+            transports={"tcp", "udp", "quic", "ws", "wss", "tls"},
+            purposes={"proxy-node", "proxy-provider"})
+        key = (endpoint["host"], endpoint["port"], endpoint["transport"])
+        if key in seen:
+            raise PlanError("proxy_endpoints contains a duplicate endpoint")
+        seen.add(key)
+        parsed_proxies.append(endpoint)
+
+    sources = plan["data_sources"]
+    if not isinstance(sources, list) or len(sources) > 64:
+        raise PlanError("data_sources must be a list of at most 64 explicitly pinned sources")
+    parsed_sources = []
+    for index, item in enumerate(sources):
+        _exact_keys(item, DATA_SOURCE_KEYS, f"data_sources[{index}]")
+        endpoint = _endpoint({k: item[k] for k in ENDPOINT_KEYS},
+            f"data_sources[{index}]", transports={"https"},
+            purposes={"mihomo-release", "geoip-mmdb", "geosite"})
+        checksum = item["sha256"]
+        if not isinstance(checksum, str) or not SHA256_RE.fullmatch(checksum):
+            raise PlanError(f"data_sources[{index}].sha256 must be a pinned SHA-256 digest")
+        parsed_sources.append({**endpoint, "sha256": checksum})
+
+    return {
+        "schema_version": 1,
+        "generation": plan["generation"],
+        "generated_at": generated.isoformat().replace("+00:00", "Z"),
+        "expires_at": expires.isoformat().replace("+00:00", "Z"),
+        "config_sha256": digest,
+        "controller": controller,
+        "bootstrap": parsed_bootstrap,
+        "proxy_endpoints": parsed_proxies,
+        "data_sources": parsed_sources,
+    }
+
+
+def load_plan(path: Path, *, now: datetime | None = None) -> dict:
+    raw = path.read_bytes()
+    if len(raw) > 256 * 1024:
+        raise PlanError("egress plan exceeds 256 KiB")
+    try:
+        value = json.loads(raw, object_pairs_hook=_unique_object)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PlanError(f"invalid egress plan JSON: {exc}") from exc
+    return validate_plan(value, now=now)
+
+
+def canonical_plan_hash(plan: dict) -> str:
+    validated = validate_plan(plan)
+    payload = json.dumps(validated, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("plan", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        validated = load_plan(args.plan)
+        print(json.dumps({"valid": True, "generation": validated["generation"],
+                          "plan_sha256": canonical_plan_hash(validated)}, sort_keys=True))
+        return 0
+    except (OSError, PlanError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
