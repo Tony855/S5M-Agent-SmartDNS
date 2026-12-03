@@ -124,6 +124,27 @@ class PlanGeneratorTests(unittest.TestCase):
         with self.assertRaises(generator.GeneratorError):
             generator._ensure_distinct_paths(args)
 
+    def test_rejects_evidence_aliasing_output_state_and_config(self):
+        args = SimpleNamespace(
+            manifest=self.root / "manifest.json",
+            trust_store=self.root / "trust.json",
+            config_file=self.root / "active.yaml",
+            generation_state=self.root / "generation.json",
+            output=self.root / "plan.json",
+        )
+        manifest = self.manifest()
+        manifest["controller"]["evidence"] = ["plan.json"]
+        with self.assertRaises(generator.GeneratorError):
+            generator._ensure_evidence_paths_distinct(manifest, args)
+        manifest["controller"]["evidence"] = ["generation.json"]
+        with self.assertRaises(generator.GeneratorError):
+            generator._ensure_evidence_paths_distinct(manifest, args)
+        manifest["controller"]["evidence"] = ["active.yaml"]
+        with self.assertRaises(generator.GeneratorError):
+            generator._ensure_evidence_paths_distinct(manifest, args)
+        manifest["controller"]["evidence"] = ["safe-evidence.json"]
+        generator._ensure_evidence_paths_distinct(manifest, args)
+
     def test_rejects_manifest_evidence_path_traversal(self):
         with self.assertRaises(generator.GeneratorError):
             generator._evidence_paths(["../outside.json"], self.root)
