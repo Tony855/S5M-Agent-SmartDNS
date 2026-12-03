@@ -16,7 +16,7 @@ class EventFilterTests(unittest.TestCase):
         self.assertFalse(events.event_requires_reconcile({"Type":"image","Action":"pull"},"s5m-agent"))
         self.assertFalse(events.event_requires_reconcile({},"s5m-agent"))
 
-    def test_malformed_actor_shapes_are_ignored_without_crashing_monitor(self):
+    def test_malformed_actor_shapes_are_ignored_by_event_filter(self):
         for actor in ("not-an-object", [], 7, {"Attributes": "not-an-object"},
                       {"Attributes": []}, {"Attributes": {"name": []}}):
             event={"Type":"container","Action":"start","Actor":actor}
@@ -42,7 +42,7 @@ class EventFilterTests(unittest.TestCase):
                 raise subprocess.SubprocessError("docker events failed")
             self.assertEqual(events.monitor(Path("/unused"),popen=fail_popen,
                                             stop_after_disconnect=True),1)
-    def test_monitor_subscribes_to_container_and_network_events_without_and_filter(self):
+    def test_monitor_subscribes_without_and_filter_and_discards_stderr(self):
         with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \
              patch.object(events,"reconcile",return_value=True):
             class EmptyProcess:
@@ -50,14 +50,17 @@ class EventFilterTests(unittest.TestCase):
                 def wait(self): return 0
                 def poll(self): return 0
             commands=[]
+            popen_kwargs=[]
             def fake_popen(command, **kwargs):
                 commands.append(command)
+                popen_kwargs.append(kwargs)
                 return EmptyProcess()
             events.monitor(Path("/unused"),popen=fake_popen,stop_after_disconnect=True)
             command=commands[0]
         self.assertIn("type=container",command)
         self.assertIn("type=network",command)
         self.assertNotIn("container=s5m-agent",command)
+        self.assertIs(popen_kwargs[0]["stderr"],subprocess.DEVNULL)
 
     def test_monitor_reconciles_on_start_and_matching_event(self):
         event=json.dumps({"Type":"container","Action":"start","Actor":{"Attributes":{"name":"s5m-agent"}}})+"\n"

@@ -51,7 +51,7 @@ def monitor(config_path: Path, *, popen=subprocess.Popen, sleep=time.sleep, max_
         try:
             proc = popen(["docker","events","--filter","type=container","--filter","type=network",
                           "--format","{{json .}}"],
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
             reconcile(config_path)
             if proc.stdout is None: raise OSError("Docker event stream has no stdout")
             for line in proc.stdout:
