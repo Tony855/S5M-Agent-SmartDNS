@@ -61,8 +61,8 @@ if [ -f /data/smartdns.disabled ]; then
   run_dns_probe "fallback domestic UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
   run_dns_probe "fallback domestic TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
   if grep -Eq '^  ipv6:[[:space:]]*true$' /data/config.yaml; then
-    run_dns_probe "fallback UDP AAAA" '^[0-9a-fA-F:]+$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
-    run_dns_probe "fallback TCP AAAA" '^[0-9a-fA-F:]+$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
+    run_dns_response_probe "fallback UDP AAAA" dig +time=3 +tries=1 +noall +comments @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
+    run_dns_response_probe "fallback TCP AAAA" dig +tcp +time=3 +tries=1 +noall +comments @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
   fi
   exit 0
 fi
