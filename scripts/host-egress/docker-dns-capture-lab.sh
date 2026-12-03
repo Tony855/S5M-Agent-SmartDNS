@@ -97,6 +97,8 @@ python3 "$CONTROLLER" apply --config "$CONFIG"
 Q_EMBED="embed-$STAMP.example.com"
 Q_UDP="udp-$STAMP.example.com"
 Q_TCP="tcp-$STAMP.example.com"
+Q_V6="v6-$STAMP.example.com"
+Q_V6_TCP="v6tcp-$STAMP.example.com"
 FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853)'
 tcpdump -U -n -i "$BRIDGE" -w "$WORK/bridge.pcap" "$FILTER" >/dev/null 2>&1 &
 CAP_PIDS+=("$!")
@@ -119,8 +121,8 @@ for qtype in A AAAA; do
   docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" "$qtype" >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" "$qtype" >/dev/null 2>&1 || true
   if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
-    docker exec "$CONTAINER" dig -6 +time=2 +tries=1 @2606:4700:4700::1111 "v6-$STAMP.example.com" "$qtype" >/dev/null 2>&1 || true
-    docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "v6tcp-$STAMP.example.com" "$qtype" >/dev/null 2>&1 || true
+    docker exec "$CONTAINER" dig -6 +time=2 +tries=1 @2606:4700:4700::1111 $Q_V6 "$qtype" >/dev/null 2>&1 || true
+    docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 $Q_V6_TCP "$qtype" >/dev/null 2>&1 || true
   fi
 done
 docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1.1.1.1:853 -servername cloudflare-dns.com >/dev/null 2>&1" || true
@@ -172,6 +174,14 @@ count_external_query() {
     fi
     echo "external_ipv6_dns_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'ipv6 && dns' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     echo "external_ipv6_dot_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'ipv6 && (tcp.port == 853 || udp.port == 853)' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    for q in "$Q_V6" "$Q_V6_TCP"; do
+      for qtype in 1 28; do
+        label="A"
+        [[ "$qtype" == "28" ]] && label="AAAA"
+        echo "bridge_ipv6_dns_${label,,}_frames[$q]=$(count_query "$WORK/bridge.pcap" "$q" "$qtype")"
+        echo "external_ipv6_dns_${label,,}_frames[$q]=$(count_query "$IPV6_CAPTURE" "$q" "$qtype")"
+      done
+    done
   fi
 } | tee "$WORK/summary.txt"
 
