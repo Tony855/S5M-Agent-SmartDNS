@@ -463,9 +463,9 @@ func collectBootstrapDNSEndpoints(out *[]MihomoEgressCandidate, value any, sourc
 
 // collectDirectDNSEndpoints inventories resolvers used when Mihomo re-resolves
 // destinations selected for DIRECT. They are not proxy-routed DNS upstreams.
-// Mihomo's direct-nameserver accepts literal-IP resolver endpoints; hostnames
-// and OS-dependent resolver aliases cannot be safely represented in an exact
-// egress plan and are rejected until their resolution is explicitly modeled.
+// Hostname endpoints remain inventory-only so a later signed-evidence step can
+// bind them to addresses. OS/DHCP resolver aliases are rejected because they
+// do not identify a stable remote endpoint for an exact egress plan.
 func collectDirectDNSEndpoints(out *[]MihomoEgressCandidate, value any, source string) error {
 	switch v := value.(type) {
 	case string:
@@ -478,8 +478,8 @@ func collectDirectDNSEndpoints(out *[]MihomoEgressCandidate, value any, source s
 		if !strings.Contains(v, "://") {
 			transport = "udp"
 		}
-		if net.ParseIP(host) == nil {
-			return fmt.Errorf("%s entries must use literal-IP resolver endpoints", source)
+		if strings.EqualFold(host, "system") || strings.HasPrefix(strings.ToLower(v), "dhcp://") {
+			return fmt.Errorf("%s uses an OS/DHCP resolver alias that cannot be represented as an exact egress endpoint", source)
 		}
 		switch transport {
 		case "udp", "tcp", "tls", "quic", "https":

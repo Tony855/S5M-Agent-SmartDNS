@@ -340,12 +340,22 @@ func TestExtractMihomoEgressInventoriesDirectNameserverSeparately(t *testing.T) 
 	}
 }
 
-func TestExtractMihomoEgressRejectsHostnameDirectNameserver(t *testing.T) {
-	for _, resolver := range []string{"https://resolver.example.net/dns-query", "system"} {
-		config := "dns:\n  direct-nameserver:\n    - " + resolver + "\n"
-		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
-			t.Errorf("expected non-literal direct-nameserver %q to be rejected", resolver)
-		}
+func TestExtractMihomoEgressAllowsHostnameDirectNameserverAsInventory(t *testing.T) {
+	config := "dns:\n  direct-nameserver:\n    - https://resolver.example.net/dns-query\n"
+	got, err := ExtractMihomoEgressCandidates(config)
+	if err != nil {
+		t.Fatalf("hostname direct-nameserver should remain inventory-only: %v", err)
+	}
+	if len(got) != 1 || got[0].Host != "resolver.example.net" ||
+		got[0].Purpose != "dns-direct-upstream" || got[0].DirectAllowlist {
+		t.Fatalf("unexpected direct-nameserver inventory: %+v", got)
+	}
+}
+
+func TestExtractMihomoEgressRejectsSystemDirectNameserverAlias(t *testing.T) {
+	config := "dns:\n  direct-nameserver:\n    - system\n"
+	if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+		t.Fatal("expected OS resolver alias to be rejected because it cannot be pinned to an exact egress endpoint")
 	}
 }
 
