@@ -3,8 +3,8 @@ package app
 import (
 	"fmt"
 	"net"
-	"net/url"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -318,7 +318,7 @@ func numericPort(value any) (int, bool) {
 }
 
 // isPublicUnicastAddress is intentionally stricter than net.IP.IsGlobalUnicast,
- // which also returns true for private and several special-purpose ranges.
+// which also returns true for private and several special-purpose ranges.
 func isPublicUnicastAddress(address netip.Addr) bool {
 	if !address.IsValid() || !address.IsGlobalUnicast() || address.IsPrivate() ||
 		address.IsLoopback() || address.IsLinkLocalUnicast() || address.IsMulticast() ||
