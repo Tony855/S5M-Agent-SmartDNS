@@ -92,7 +92,7 @@ class EventFilterTests(unittest.TestCase):
             sleeps.append(delay)
             if len(sleeps)==2:
                 raise StopAfterSecondDisconnect()
-        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \\
+        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \
              patch.object(events,"reconcile",return_value=True) as rec:
             with self.assertRaises(StopAfterSecondDisconnect):
                 events.monitor(Path("/unused"),popen=fake_popen,sleep=fake_sleep)
