@@ -1,0 +1,77 @@
+# S5M Agent host DNS egress guard
+
+This is an **opt-in, narrow first enforcement layer** for a bridge-networked
+Agent container. It is separate from `scripts/host-ingress`, which controls
+client-to-Agent DNS ingress.
+
+## What it enforces
+
+For the live IP addresses discovered from the named, running, unprivileged
+Docker container, the controller installs one owned nftables table in the
+host `inet` family and a `forward` base chain:
+
+- Drop direct UDP/53 and TCP/53 from the Agent container.
+- Drop UDP/853 (including direct DoQ) from the Agent container.
+- Drop TCP/853 except to the literal IPv4/IPv6 bootstrap resolver addresses
+  explicitly listed in the root-owned configuration.
+- It does not change Docker networks, routes, NAT, or any other nftables table.
+
+The chain is scoped to the Agent container's current bridge IP addresses.
+Re-run `apply` after container recreation or network-address changes.
+
+## What it does not enforce
+
+This guard does **not** block arbitrary DoH or other HTTPS over TCP/443.
+It does not prove that SmartDNS traffic uses a particular proxy, does not
+attest the Mihomo TUN path, does not cover host-network containers, and does
+not implement RouterOS firewall rules. A resolver listed as a TCP/853
+bootstrap exception can see queries sent directly to that resolver; TLS
+protects the transport, not the resolver from seeing query contents.
+
+Therefore this guard is not a complete zero-leak guarantee and is not yet
+wired into deployment or readiness. Do not mark DNS ready based only on
+successful application of this table. Full egress allowlisting (including
+proxy/controller destinations and DoH threat model), packet-capture negative
+tests, RouterOS parity, and a signed/fresh runtime attestation remain required.
+
+## Configuration
+
+Create `/etc/s5m-agent-egress/config.json` as root:root mode 0600, with
+root-owned, non-group/world-writable parent directories:
+
+```json
+{
+  "version": 1,
+  "container": "s5m-agent",
+  "bootstrap_ipv4": ["223.5.5.5", "223.6.6.6"],
+  "bootstrap_ipv6": []
+}
+```
+
+Only literal, canonical, global unicast IP addresses are accepted. Hostnames,
+duplicate addresses, unknown keys, and unsupported schema versions are
+rejected. The allowlist must exactly match the bootstrap IP exceptions used by
+the active Mihomo configuration; do not add SmartDNS's ordinary upstream
+resolvers here.
+
+## Commands
+
+Run on the Docker host as root, after installing Python 3 and nftables:
+
+```sh
+python3 scripts/host-egress/controller.py check
+python3 scripts/host-egress/controller.py render
+python3 scripts/host-egress/controller.py apply
+python3 scripts/host-egress/controller.py remove
+```
+
+- `check` validates the protected config and live container identity without
+  changing host state.
+- `render` prints the proposed rules without changing host state.
+- `apply` syntax-checks the complete nft transaction before applying it.
+- `remove` removes only the table carrying this controller's exact ownership
+  comment. It refuses to delete a table with a different owner.
+
+This controller is deliberately not auto-installed or auto-applied yet.
+Test it on a disposable staging host and capture both IPv4 and IPv6 traffic
+before considering integration with the deployment lifecycle.
