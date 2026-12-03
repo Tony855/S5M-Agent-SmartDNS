@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Narrow host-side DNS egress guard for a bridge-networked S5M Agent.
+
+This guard blocks direct UDP/TCP 53 and UDP 853 from the selected container.
+TCP 853 is allowed only to explicitly configured literal-IP bootstrap
+resolvers. It does NOT block arbitrary DoH/HTTPS on TCP 443 and therefore is
+not, by itself, a complete DNS leak-prevention or readiness attestation.
+"""
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+TABLE = "s5m_agent_dns_egress"
+OWNER = 'comment "managed-by:s5m-agent-dns-egress-v1"'
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+
+
+class GuardError(ValueError):
+    pass
+
+
+def strict_json(data: bytes) -> dict:
+    def unique(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError(f"duplicate JSON member: {key}")
+            out[key] = value
+        return out
+    value = json.loads(data, object_pairs_hook=unique)
+    if not isinstance(value, dict):
+        raise GuardError("configuration must be a JSON object")
+    return value
+
+
+def load_config(path: Path) -> dict:
+    st = path.lstat()
+    if not path.is_file() or path.is_symlink() or st.st_uid != 0 or st.st_mode & 0o077 or st.st_size > 8192:
+        raise GuardError("config must be a root-owned regular file, mode 0600 or stricter, <= 8192 bytes")
+    cfg = strict_json(path.read_bytes())
+    if set(cfg) != {"version", "container", "bootstrap_ipv4", "bootstrap_ipv6"} or type(cfg["version"]) is not int or cfg["version"] != 1:
+        raise GuardError("unsupported config schema/version")
+    if not isinstance(cfg["container"], str) or not NAME_RE.fullmatch(cfg["container"]):
+        raise GuardError("invalid container name")
+    result = {"container": cfg["container"], "bootstrap": {4: [], 6: []}}
+    for key, family in (("bootstrap_ipv4", 4), ("bootstrap_ipv6", 6)):
+        values = cfg[key]
+        if not isinstance(values, list) or len(values) > 16:
+            raise GuardError(f"{key} must be a list of at most 16 literal IPs")
+        for value in values:
+            if not isinstance(value, str):
+                raise GuardError(f"{key} entries must be strings")
+            try:
+                address = ipaddress.ip_address(value)
+            except ValueError as exc:
+                raise GuardError(f"invalid bootstrap IP in {key}") from exc
+            if address.version != family or not address.is_global or str(address) != value:
+                raise GuardError(f"{key} entries must be canonical global IPv{family} addresses")
+            if address in result["bootstrap"][family]:
+                raise GuardError(f"duplicate bootstrap address in {key}")
+            result["bootstrap"][family].append(address)
+    return result
+
+
+def inspect_container(name: str, runner=subprocess.run) -> list:
+    proc = runner(["docker", "inspect", name], text=True, capture_output=True)
+    if proc.returncode:
+        raise GuardError(f"docker inspect failed: {proc.stderr.strip()}")
+    try:
+        data = json.loads(proc.stdout)
+        item = data[0]
+        state = item["State"]
+        host = item["HostConfig"]
+        networks = item["NetworkSettings"]["Networks"]
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise GuardError("docker inspect returned an invalid container record") from exc
+    if not state.get("Running") or host.get("Privileged") or host.get("NetworkMode") == "host":
+        raise GuardError("container must be running, unprivileged and not use host networking")
+    addresses = []
+    for network in networks.values():
+        for key in ("IPAddress", "GlobalIPv6Address"):
+            value = network.get(key, "")
+            if value:
+                try:
+                    address = ipaddress.ip_address(value)
+                except ValueError as exc:
+                    raise GuardError("container has an invalid network address") from exc
+                if not address.is_global and not address.is_private:
+                    raise GuardError("container network address must be unicast")
+                if address not in addresses:
+                    addresses.append(address)
+    if not addresses:
+        raise GuardError("container has no bridge-network address; refusing to install a forward-chain guard")
+    return addresses
+
+
+def render_nft(addresses: list, bootstrap: dict) -> str:
+    lines = [f"table inet {TABLE} {{", f"  {OWNER};",
+             "  chain forward_guard {",
+             "    type filter hook forward priority -5; policy accept;"]
+    for address in sorted(addresses, key=lambda x: (x.version, int(x))):
+        family = "ip" if address.version == 4 else "ip6"
+        lines.append(f"    {family} saddr {address} udp dport {{ 53, 853 }} drop")
+        lines.append(f"    {family} saddr {address} tcp dport 53 drop")
+        allowed = bootstrap[address.version]
+        if allowed:
+            members = ", ".join(str(x) for x in sorted(allowed, key=int))
+            lines.append(f"    {family} saddr {address} tcp dport 853 ip daddr {{ {members} }} accept")
+        lines.append(f"    {family} saddr {address} tcp dport 853 drop")
+    lines += ["  }", "}"]
+    return "\n".join(lines) + "\n"
+
+
+def run_nft(script: str, *, check_only: bool = False) -> None:
+    args = ["nft", "-c" if check_only else "-f", "-"]
+    proc = subprocess.run(args, input=script, text=True, capture_output=True)
+    if proc.returncode:
+        raise GuardError(f"nft {'check' if check_only else 'apply'} failed: {proc.stderr.strip()}")
+
+
+def owned_table_exists() -> bool:
+    proc = subprocess.run(["nft", "list", "table", "inet", TABLE], text=True, capture_output=True)
+    if proc.returncode:
+        return False
+    lines = [re.sub(r"\\s+# handle [0-9]+$", "", x.strip()) for x in proc.stdout.splitlines() if x.strip()]
+    if not lines or lines[0] != f"table inet {TABLE} {{":
+        raise GuardError("refusing to replace a table without the expected table header")
+    if len(lines) < 2 or lines[1].rstrip(";") != OWNER:
+        raise GuardError("refusing to replace a table not owned by this controller")
+    return True
+
+
+def apply(config_path: Path) -> None:
+    cfg = load_config(config_path)
+    addresses = inspect_container(cfg["container"])
+    rules = render_nft(addresses, cfg["bootstrap"])
+    exists = owned_table_exists()
+    transaction = (f"delete table inet {TABLE}\n" if exists else "") + rules
+    run_nft(transaction, check_only=True)
+    run_nft(transaction)
+
+
+def remove() -> None:
+    if owned_table_exists():
+        proc = subprocess.run(["nft", "delete", "table", "inet", TABLE], text=True, capture_output=True)
+        if proc.returncode:
+            raise GuardError(f"nft table removal failed: {proc.stderr.strip()}")
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("check", "render", "apply", "remove"))
+    parser.add_argument("--config", type=Path, default=Path("/etc/s5m-agent-egress/config.json"))
+    args = parser.parse_args(argv)
+    try:
+        if os.geteuid() != 0:
+            raise GuardError("must run as root")
+        if args.command in ("check", "render"):
+            cfg = load_config(args.config)
+            addresses = inspect_container(cfg["container"])
+            rules = render_nft(addresses, cfg["bootstrap"])
+            if args.command == "render":
+                sys.stdout.write(rules)
+            else:
+                print("configuration and live bridge-container identity valid; no host state changed")
+        elif args.command == "apply":
+            apply(args.config)
+            print("direct DNS 53 and UDP/853 egress blocked; TCP/853 limited to configured bootstrap IPs")
+            print("WARNING: TCP/443 DoH and other HTTPS egress are not blocked by this narrow guard")
+        else:
+            remove()
+            print("owned DNS egress guard removed")
+        return 0
+    except (GuardError, OSError, subprocess.SubprocessError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
