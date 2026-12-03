@@ -29,6 +29,27 @@ upstream packet path and source address depend on Docker's network driver and
 must be observed on the actual host. Do not infer coverage merely because the
 container's bridge IP appears in the nftables rules.
 
+A repeatable diagnostic harness is available at
+`scripts/host-egress/docker-dns-capture-lab.sh`. It creates a uniquely named
+temporary bridge network and container, installs only this controller's owned
+nftables table, captures the Docker bridge and external interface, and records
+Docker inspect/resolver/rule evidence under `/var/tmp`. It refuses to run
+unless `S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST` is set and refuses to replace
+an existing managed egress table or config. It removes only resources it
+created. Run it only on a disposable Linux Docker host with `tcpdump`,
+`tshark`, `nft`, `iproute2`, Python 3 and Docker installed:
+
+```sh
+sudo env S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST \
+  bash scripts/host-egress/docker-dns-capture-lab.sh
+```
+
+The first harness pass exercises IPv4 embedded DNS, direct UDP/TCP DNS and a
+direct TCP/853 connection. It is diagnostic, not a complete acceptance test:
+repeat with IPv6 enabled on the Docker network and inspect the captured
+pcaps. A zero external DNS count is meaningful only when the matching query
+was observed on the bridge-side capture. The lab does not test DoH on TCP/443.
+
 Before enabling this guard in production, use a disposable Docker host to:
 
 1. Record `docker inspect` network mode, network driver, container PID and
