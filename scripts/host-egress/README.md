@@ -156,7 +156,9 @@ python3 scripts/host-egress/plan.py /etc/s5m-agent-egress/plan.json \
 ```
 
 The path above is an example and must be replaced with the actual active
-merged-config artifact supplied by the Agent runtime. Do not substitute a
+merged-config artifact supplied by the Agent runtime. The plan and config
+artifacts are opened as regular files without following symlinks and are
+size-bounded. Do not substitute a
 template, source fragment, or an unmerged provider file. The plan validator
 does not discover the active file, resolve DNS, authenticate the plan issuer,
 or prove that the artifact is the one currently loaded by Mihomo. Those
