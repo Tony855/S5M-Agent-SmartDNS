@@ -128,7 +128,7 @@ def render_nft(addresses: list, bootstrap: dict) -> str:
         allowed = bootstrap[address.version]
         if allowed:
             members = ", ".join(str(x) for x in sorted(allowed, key=int))
-            lines.append(f"    {family} saddr {address} tcp dport 853 ip daddr {{ {members} }} accept")
+            lines.append(f"    {family} saddr {address} tcp dport 853 {family} daddr {{ {members} }} accept")
         lines.append(f"    {family} saddr {address} tcp dport 853 drop")
     lines += ["  }", "}"]
     return "\n".join(lines) + "\n"
