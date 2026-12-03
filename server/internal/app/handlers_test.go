@@ -926,7 +926,7 @@ func TestDecodeLimitedRejectsTrailingJSONAndOversizedBodies(t *testing.T) {
 	}
 }
 
-func TestRemoteAgentMihomoHealthyRequiresRuntimeRuleVerificationWhenReported(t *testing.T) {
+func TestRemoteAgentMihomoHealthyRequiresRuntimeRuleVerification(t *testing.T) {
 	cases := []struct {
 		name       string
 		online     bool
@@ -934,7 +934,7 @@ func TestRemoteAgentMihomoHealthyRequiresRuntimeRuleVerificationWhenReported(t *
 		status     map[string]any
 		want       bool
 	}{
-		{name: "legacy API-only Agent", online: true, apiHealthy: true, status: map[string]any{}, want: true},
+		{name: "legacy API-only Agent remains unverified", online: true, apiHealthy: true, status: map[string]any{}, want: false},
 		{name: "verified runtime rules", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true}, want: true},
 		{name: "runtime rules mismatch", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": false}, want: false},
 		{name: "malformed runtime verification", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": "true"}, want: false},
@@ -999,10 +999,10 @@ func TestHandleOverviewUsesDashboardRemoteAgentFieldNames(t *testing.T) {
 	for key, want := range map[string]float64{
 		"remote_node_total":     1,
 		"remote_online":         1,
-		"remote_mihomo_healthy": 1,
+		"remote_mihomo_healthy": 0,
 		"agent_total":           1,
 		"agent_online":          1,
-		"mihomo_healthy":        1,
+		"mihomo_healthy":        0,
 	} {
 		if got, ok := payload[key].(float64); !ok || got != want {
 			t.Errorf("%s = %#v, want %v", key, payload[key], want)
@@ -1018,6 +1018,9 @@ func TestHandleOverviewUsesDashboardRemoteAgentFieldNames(t *testing.T) {
 	}
 	if node["mihomo_version"] != "v1.19.3" || node["updated_at"] == "" {
 		t.Fatalf("node telemetry missing version or update timestamp: %#v", node)
+	}
+	if node["online"] != true || node["mihomo_api_online"] != true || node["healthy"] != false {
+		t.Fatalf("legacy Agent must remain online/API-visible but not DNS-healthy without runtime rule proof: %#v", node)
 	}
 }
 

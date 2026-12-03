@@ -822,18 +822,15 @@ func countRemoteAgentOnline(nodes []map[string]any) int {
 	return count
 }
 
-// remoteAgentMihomoHealthy keeps API reachability distinct from active rule
-// verification. Legacy Agents that do not report the new field retain the
-// previous API-only health behavior; new Agents must pass the rule read-back.
+// remoteAgentMihomoHealthy is a DNS-safety signal, not merely API liveness.
+// Agents that do not report runtime rule verification remain online but are
+// deliberately not counted healthy until their active rules have been read back.
 func remoteAgentMihomoHealthy(online, apiHealthy bool, status map[string]any) bool {
 	if !online || !apiHealthy {
 		return false
 	}
-	if value, exists := status["mihomo_runtime_rules_verified"]; exists {
-		verified, ok := value.(bool)
-		return ok && verified
-	}
-	return true
+	verified, ok := status["mihomo_runtime_rules_verified"].(bool)
+	return ok && verified
 }
 
 func countRemoteMihomoHealthy(nodes []map[string]any) int {
