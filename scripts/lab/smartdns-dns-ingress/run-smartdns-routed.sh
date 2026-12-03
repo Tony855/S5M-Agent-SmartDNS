@@ -171,10 +171,40 @@ wait_for_quiet() {
   cat "$LOG_DIR/proxy-b.log" 2>/dev/null >&2 || true
   return 1
 }
+assert_upstream_route() {
+  local ns="$1" domain="$2" expected="$3" expected_log="$4" other_log="$5"
+  local a_before b_before
+  a_before="$(log_count "$LOG_DIR/proxy-a.log")"
+  b_before="$(log_count "$LOG_DIR/proxy-b.log")"
+  ip netns exec "$ns" python3 "$ROOT/client-probe.py" "$domain" "$transport"
+  wait_for_log_increase "$expected_log" "$([[ "$expected_log" == "$LOG_DIR/proxy-a.log" ]] && echo "$a_before" || echo "$b_before")" || {
+    echo "query $domain did not reach expected per-client SOCKS listener" >&2
+    cat "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log" 2>/dev/null || true
+    exit 1
+  }
+  wait_for_quiet
+  grep -Fq "CONNECT $expected:853" "$expected_log" || {
+    echo "query $domain did not select expected DoT upstream $expected:853" >&2
+    cat "$expected_log" 2>/dev/null || true
+    exit 1
+  }
+  if [[ "$other_log" == "$LOG_DIR/proxy-a.log" ]]; then
+    [[ "$(log_count "$other_log")" == "$a_before" ]] || { echo "query $domain leaked to the other client's SOCKS listener" >&2; exit 1; }
+  else
+    [[ "$(log_count "$other_log")" == "$b_before" ]] || { echo "query $domain leaked to the other client's SOCKS listener" >&2; exit 1; }
+  fi
+}
 for transport in udp tcp; do
   ip netns exec "$NS_A" python3 "$ROOT/client-query.py" probe-a.test 192.0.2.10 "$transport"
   ip netns exec "$NS_B" python3 "$ROOT/client-query.py" probe-b.test 192.0.2.20 "$transport"
   ip netns exec "$NS_C" python3 "$ROOT/client-query.py" probe-a.test NONE "$transport"
+
+  # Four-way proof: each client must use its own SOCKS listener for both
+  # domain classes, and each class must select its own DoT upstream group.
+  assert_upstream_route "$NS_A" domestic-a.s5m-lab.test 223.5.5.5 "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
+  assert_upstream_route "$NS_A" international-a.s5m-lab.test 1.1.1.1 "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
+  assert_upstream_route "$NS_B" domestic-b.s5m-lab.test 223.6.6.6 "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
+  assert_upstream_route "$NS_B" international-b.s5m-lab.test 8.8.8.8 "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
 
   a_before="$(log_count "$LOG_DIR/proxy-a.log")"
   b_before="$(log_count "$LOG_DIR/proxy-b.log")"
