@@ -73,6 +73,7 @@ on:
       - "scripts/tests/deploy-agent-dns-ingress-guard.sh"
       - "scripts/deploy-s5m-agent.sh"
       - "scripts/host-ingress/**"
+      - "scripts/host-egress/**"
       - "scripts/s5m-deploy.sh"
       - "scripts/tests/s5m-deploy-image-identity.sh"
       - "s5m-agent/docker-compose.yml"
