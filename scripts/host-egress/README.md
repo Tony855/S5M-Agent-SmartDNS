@@ -44,11 +44,12 @@ sudo env S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST \
   bash scripts/host-egress/docker-dns-capture-lab.sh
 ```
 
-The first harness pass exercises IPv4 embedded DNS, direct UDP/TCP DNS and a
-direct TCP/853 connection. It is diagnostic, not a complete acceptance test:
-repeat with IPv6 enabled on the Docker network and inspect the captured
-pcaps. A zero external DNS count is meaningful only when the matching query
-was observed on the bridge-side capture. The lab does not test DoH on TCP/443.
+The default harness pass exercises IPv4 embedded resolver, direct UDP/TCP DNS
+and a direct TCP/853 connection. Set `S5M_EGRESS_LAB_IPV6=1` to request a
+dual-stack Docker network and test IPv6 DNS; the host must have a working IPv6
+route. This remains diagnostic, not a complete acceptance test. A zero
+external DNS count is meaningful only when the matching query was observed
+on the bridge-side capture. The lab does not test DoH on TCP/443.
 
 Before enabling this guard in production, use a disposable Docker host to:
 
