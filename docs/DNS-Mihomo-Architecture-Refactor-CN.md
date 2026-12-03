@@ -310,3 +310,28 @@ Agent 之前存在一条 validation-only workaround：当 Mihomo `-t` 因 MMDB �
 - 新增 fake-Mihomo 回归测试，模拟 `can't initial GeoIP: can't download MMDB: EOF`，验证配置不被覆盖且候选文件被清理。
 
 这只是恢复“校验对象必须等于提交对象”的 fail-closed 语义，不代表 MMDB 下载问题已解决。独立的、固定可信来源并验证完整性、原子安装且保留旧数据库的 bootstrap 仍是后续必做项；在该路径完成前，MMDB 不可用时配置应用会明确失败，而不是假装成功。
+
+
+## 10. Phase 2 — 宿主机 DNS 出口防护第一层（新增，尚未接入部署）
+
+新增 `scripts/host-egress/controller.py`，与既有 `scripts/host-ingress/controller.py` 分离。它根据 Docker 实时 inspect 读取指定 Agent 容器的 bridge IPv4/IPv6 地址，并创建独立、带所有权标记的 nftables `inet` 表及 `forward` base chain。
+
+当前策略仅覆盖以下流量：
+- Agent 容器直接 UDP/53、TCP/53：DROP；
+- Agent 容器直接 UDP/853（包含 DoQ）：DROP；
+- Agent 容器 TCP/853：仅允许配置文件列出的字面 IPv4/IPv6 bootstrap resolver，其余 DROP；
+- 只管理 `s5m_agent_dns_egress` 自己的 nftables 表；替换/删除前校验 table-level ownership comment；应用前先执行 nft transaction check；
+- 拒绝 host-network、privileged、非运行态或没有 bridge IP 的容器；
+- 配置文件拒绝重复 JSON key、未知字段、hostname bootstrap、重复 IP、错误地址族、非安全权限和符号链接。
+
+新增 `scripts/host-egress/test_controller.py` 覆盖配置校验、双栈规则渲染、53/853 阻断、TCP/853 精确 bootstrap 例外、无 bootstrap 时拒绝 DoT 例外、容器身份与网络模式拒绝路径。Installer Validation workflow 已纳入该目录的 Python 编译和单元测试。
+
+**严格边界：这只是 DNS 端口的第一层负向约束，不是完整 DNS 零泄露实现。**
+- TCP/443 上的任意 DoH/HTTPS 尚未被该 guard 阻断；
+- 该 guard 尚未接入安装器、systemd 自动重应用或 Agent readiness/ACK；
+- 容器重建或 IP 变化后需要重新 apply，尚无自动生命周期同步；
+- 还没有实际主机上的双栈抓包验收；
+- RouterOS 没有使用这套 nftables 控制器；
+- TCP/853 bootstrap allowlist 本身仍是有意的第三方解析器披露例外。
+
+因此当前不得仅凭 `apply` 成功标记 DNS ready，也不能把本阶段报告为“出口隔离完成”。下一步必须完成受控出站目的地 allowlist（含节点/主控动态 IP 与 DoH 威胁模型）、容器重建同步、signed egress attestation、抓包负向验收以及 RouterOS 等价策略。
