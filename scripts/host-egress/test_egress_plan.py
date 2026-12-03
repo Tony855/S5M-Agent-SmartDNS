@@ -163,7 +163,7 @@ class EgressPlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             config = root / "active.yaml"
-            config_raw = b"proxies: []\\ndns: {}\\n"
+            config_raw = b"proxies: []\ndns: {}\n"
             config.write_bytes(config_raw)
             item = valid_plan()
             item["config_sha256"] = hashlib.sha256(config_raw).hexdigest()
