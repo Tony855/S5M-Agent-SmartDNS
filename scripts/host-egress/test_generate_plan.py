@@ -71,9 +71,10 @@ class PlanGeneratorTests(unittest.TestCase):
 
     def build(self, manifest=None, trust=None, docs=None, **kwargs):
         evidence_docs = docs or [self.signed()]
+        generation = kwargs.pop("generation", 4)
         with patch.object(generator, "_evidence_paths", return_value=evidence_docs):
             return generator.build_plan(manifest or self.manifest(), trust or self.trust(),
-                config_digest=DIGEST, generation=4, evidence_base=self.root, now=NOW, **kwargs)
+                config_digest=DIGEST, generation=generation, evidence_base=self.root, now=NOW, **kwargs)
 
     def test_generates_plan_from_verified_dns_evidence(self):
         result = self.build()
