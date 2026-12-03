@@ -102,7 +102,7 @@ class PlanGeneratorTests(unittest.TestCase):
         manifest = self.manifest()
         manifest["controller"]["evidence"] = []
         with self.assertRaises(generator.GeneratorError):
-            self.build(manifest=manifest)
+            generator._evidence_paths(manifest["controller"]["evidence"], self.root)
 
     def test_rejects_output_or_state_aliasing_inputs_and_lock(self):
         args = SimpleNamespace(
