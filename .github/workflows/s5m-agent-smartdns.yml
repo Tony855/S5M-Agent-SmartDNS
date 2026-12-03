@@ -489,6 +489,9 @@ jobs:
           # CI-only fixture routes SmartDNS directly while keeping all other
           # traffic fail-closed. Production configs still require a selected proxy.
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" "$data_dir/config.yaml"
+          # CI-only verbose SmartDNS logs expose per-upstream TLS failures; production defaults remain unchanged.
+          install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/smartdns.conf" "$data_dir/smartdns.conf"
+          sed -i "s/^log-level info$/log-level debug/" "$data_dir/smartdns.conf"
 
           # This runtime smoke test models an Agent that has completed Master binding.
           # The separate empty-volume acceptance test above intentionally does not seed this file.
@@ -810,6 +813,9 @@ jobs:
 
           # Use the same isolated, test-only SmartDNS egress fixture as AMD64.
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" "$data_dir/config.yaml"
+          # CI-only verbose SmartDNS logs expose per-upstream TLS failures; production defaults remain unchanged.
+          install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/smartdns.conf" "$data_dir/smartdns.conf"
+          sed -i "s/^log-level info$/log-level debug/" "$data_dir/smartdns.conf"
 
           # This runtime smoke test models an Agent that has completed Master binding.
           # The separate empty-volume acceptance test above intentionally does not seed this file.
