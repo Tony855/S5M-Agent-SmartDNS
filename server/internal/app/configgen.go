@@ -1483,7 +1483,7 @@ func buildConfigFromProxiesWithMode(proxies []Proxy, machineCode, secret, routin
 		proxyGroupsYAML = "\n" + indent(string(groupBytes), "    ")
 	}
 
-	rules := []string{"DOMAIN-SUFFIX,v2net.cc,DIRECT"}
+	rules := make([]string, 0, 8)
 	// Keep Agent-to-controller HTTPS/WebSocket traffic direct under TUN strict-route.
 	if controllerHost != "" {
 		if ip := net.ParseIP(controllerHost); ip != nil {
