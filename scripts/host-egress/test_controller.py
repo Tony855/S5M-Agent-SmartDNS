@@ -59,6 +59,17 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(guard.GuardError):
             guard.load_config(self.write(cfg), require_root=False)
 
+    def test_rejects_world_readable_config_and_symlink(self):
+        path = self.write(self.valid())
+        path.chmod(0o644)
+        with self.assertRaises(guard.GuardError):
+            guard.load_config(path, require_root=False)
+        target = self.write(self.valid())
+        link = target.with_name("config-link.json")
+        link.symlink_to(target)
+        with self.assertRaises(OSError):
+            guard.load_config(link, require_root=False)
+
 
 class FirewallPolicyTests(unittest.TestCase):
     def test_dual_stack_blocks_direct_dns_and_only_allows_tcp_dot_to_bootstrap(self):
