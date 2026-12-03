@@ -57,6 +57,13 @@ def _time(value, label):
 
 def _read_regular(path: Path, limit: int, label: str, *, require_root: bool):
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    if require_root:
+        current = Path("/")
+        for part in path.absolute().parts[1:-1]:
+            current = current / part
+            parent_st = current.lstat()
+            if not stat.S_ISDIR(parent_st.st_mode) or parent_st.st_uid != 0 or parent_st.st_mode & 0o022:
+                raise EvidenceError(f"{label} parent directory must be root-owned and not group/world writable")
     fd = os.open(path, flags)
     try:
         st = os.fstat(fd)
