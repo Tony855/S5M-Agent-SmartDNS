@@ -23,7 +23,7 @@ type MihomoEgressCandidate struct {
 
 func candidateHostPort(raw string, defaultPort int) (string, int, string, error) {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.ContainsAny(raw, "*+/ ") {
+	if raw == "" || (!strings.Contains(raw, "://") && strings.ContainsAny(raw, "*+/ ")) {
 		return "", 0, "", fmt.Errorf("endpoint must be one exact host")
 	}
 	transport := "tcp"
