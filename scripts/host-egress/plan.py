@@ -142,6 +142,7 @@ def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
         transports={"https", "wss"}, purposes={"control-plane"})
     if controller["port"] not in (443, 8443):
         raise PlanError("controller port must be an explicitly supported TLS port (443 or 8443)")
+    endpoints_for_ttl = [controller]
 
     bootstrap = plan["bootstrap"]
     _exact_keys(bootstrap, {"dot_ipv4", "dot_ipv6"}, "bootstrap")
@@ -190,6 +191,10 @@ def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
         if not isinstance(checksum, str) or not SHA256_RE.fullmatch(checksum):
             raise PlanError(f"data_sources[{index}].sha256 must be a pinned SHA-256 digest")
         parsed_sources.append({**endpoint, "sha256": checksum})\n        endpoints_for_ttl.append(endpoint)
+
+    plan_lifetime = (expires - generated).total_seconds()
+    if any(plan_lifetime > endpoint["resolution_ttl_seconds"] for endpoint in endpoints_for_ttl):
+        raise PlanError("plan expiry exceeds an endpoint DNS resolution TTL")
 
     return {
         "schema_version": 1,
