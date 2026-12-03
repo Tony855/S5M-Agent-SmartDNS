@@ -112,6 +112,11 @@ rejected. The allowlist must exactly match the bootstrap IP exceptions used by
 the active Mihomo configuration; do not add SmartDNS's ordinary upstream
 resolvers here.
 
+The optional `table` field is reserved for isolated disposable tests. Production
+configuration should omit it and use the default `s5m_agent_dns_egress` table.
+The controller rejects arbitrary table names and permits only the production
+name or the dedicated `s5m_agent_dns_egress_lab_*` test namespace.
+
 ## Commands
 
 Run on the Docker host as root, after installing Python 3 and nftables:
