@@ -143,3 +143,30 @@ rules:
 		t.Fatalf("declared provider should be accepted: %v", err)
 	}
 }
+
+func TestValidateMihomoProxyGraphRejectsSmartDNSRouteToDirectReachableGroup(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups:
+  - name: dns-egress
+    type: select
+    proxies: [node-a, DIRECT]
+rules:
+  - PROCESS-NAME,smartdns,dns-egress
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err == nil {
+		t.Fatal("expected SmartDNS route to a DIRECT-reachable group to be rejected")
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsMalformedGroupCollection(t *testing.T) {
+	input := `proxies: []
+proxy-groups: not-a-list
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("expected malformed proxy-groups collection to be rejected")
+	}
+}
