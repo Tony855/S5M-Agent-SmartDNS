@@ -231,3 +231,16 @@ SHA-256，校验通过后才以原子替换方式发布临时文件。noarch 与
 构建阶段的静态回归测试检查三种 Dockerfile 均使用同一下载器；实际多架构构建仍需 CI
 完成验证。SmartDNS 源码仍通过固定 commit SHA 获取；这与 Release 归档下载是不同的
 供应链路径，后续还需补充源码来源/提交身份验证策略。
+
+## 12. SmartDNS 源码固定版本的来源证明边界
+
+本轮核对了 Agent + SmartDNS 镜像构建使用的上游提交：
+
+- 仓库：`https://github.com/pymumu/smartdns`
+- 固定提交：`21c940edc65520849ba03544c5cf8d9cf326e680`
+- GitHub 返回的 tree：`b19c62bfd76c814f5706562a7cbb1a9b2049f63c`
+- GitHub Commit Verification：`verified=false`，原因为 `unsigned`，没有提交签名。
+
+Dockerfile 通过 HTTPS Git fetch 固定提交 SHA，并在 checkout 后比较 `HEAD` 与预期 SHA；镜像内同时保存 `SOURCE_COMMIT`、`SOURCE_URL` 和许可证。这能避免分支/tag 漂移，并验证取回的 Git commit 对象与预期标识一致，但**不等于上游作者签名认证，也不能单独证明仓库账号/发布过程未被攻陷**。由于该上游提交未签名，不得在发布说明中将其描述为“已验证签名”或“可信签名来源”。
+
+后续供应链验收应优先推动上游提供可验证签名或官方发布校验材料；若上游持续不提供签名，则保留固定 commit、审查 diff、记录源码 tree、构建 provenance/SBOM，并明确标注 unsigned upstream commit 的剩余风险。不得自行生成或伪造上游签名。
