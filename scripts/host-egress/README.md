@@ -35,7 +35,7 @@ temporary bridge network and container, installs only this controller's owned
 nftables table, captures the Docker bridge and external interface, and records
 Docker inspect/resolver/rule evidence under `/var/tmp`. It refuses to run
 unless `S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST` is set and refuses to replace
-an existing managed egress table or config. It removes only resources it
+an existing per-run lab table or config. It never replaces the production default egress table. It removes only resources it
 created. Run it only on a disposable Linux Docker host with `tcpdump`,
 `tshark`, `nft`, `iproute2`, Python 3 and Docker installed:
 
