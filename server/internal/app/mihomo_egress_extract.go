@@ -120,6 +120,58 @@ func appendMihomoCandidate(out *[]MihomoEgressCandidate, raw string, defaultPort
 	return nil
 }
 
+// ExtractControllerEgressCandidate converts the Agent's configured central_url
+// into one exact TLS control-plane candidate. It deliberately rejects HTTP,
+// suffixes, credentials, query/fragment data and unsupported ports.
+func ExtractControllerEgressCandidate(centralURL string) (MihomoEgressCandidate, error) {
+	raw := strings.TrimSpace(centralURL)
+	if raw == "" || strings.ContainsAny(raw, "\\r\\n") {
+		return MihomoEgressCandidate{}, fmt.Errorf("controller URL is empty or malformed")
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return MihomoEgressCandidate{}, fmt.Errorf("controller URL is malformed")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "wss" {
+		return MihomoEgressCandidate{}, fmt.Errorf("controller URL must use HTTPS or WSS")
+	}
+	port := 443
+	if explicit := u.Port(); explicit != "" {
+		port, err = strconv.Atoi(explicit)
+		if err != nil || (port != 443 && port != 8443) {
+			return MihomoEgressCandidate{}, fmt.Errorf("controller port must be 443 or 8443")
+		}
+	}
+	host := u.Hostname()
+	if host == "" {
+		return MihomoEgressCandidate{}, fmt.Errorf("controller hostname is required")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		host = ip.String()
+	} else {
+		host = strings.ToLower(host)
+		if strings.ContainsAny(host, "*+/ ") || strings.HasSuffix(host, ".") {
+			return MihomoEgressCandidate{}, fmt.Errorf("controller must be one exact hostname")
+		}
+		for _, label := range strings.Split(host, ".") {
+			if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+				return MihomoEgressCandidate{}, fmt.Errorf("controller hostname is invalid")
+			}
+			for _, r := range label {
+				if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+					return MihomoEgressCandidate{}, fmt.Errorf("controller hostname is invalid")
+				}
+			}
+		}
+	}
+	return MihomoEgressCandidate{Host: host, Port: port, Transport: scheme,
+		Purpose: "control-plane", Source: "agent.central_url", DirectAllowlist: true}, nil
+}
+
 // ExtractMihomoEgressCandidates inventories concrete proxy, provider and DNS
 // endpoint declarations from a fully merged Mihomo YAML document. It does not
 // resolve DNS, follow redirects, infer controller URLs, or render firewall
