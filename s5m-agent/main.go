@@ -2830,7 +2830,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				if currentSmartDNS, readErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10); readErr == nil && len(currentSmartDNS) > 0 {
 					smartDNSAppliedHash = controllerConfigHash(currentSmartDNS)
 				}
-				if err := sendConfigACK("failed", appliedHash, smartDNSAppliedHash, "not_reported", safeMihomoValidationDiagnostic([]byte(applyErr.Error()))); err != nil {
+				if err := sendConfigACK("failed", appliedHash, smartDNSAppliedHash, configTransactionRollbackState(applyErr), safeMihomoValidationDiagnostic([]byte(applyErr.Error()))); err != nil {
 					return recordAgentConfigSyncFailure(err)
 				}
 				break
