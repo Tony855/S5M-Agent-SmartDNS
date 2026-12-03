@@ -146,6 +146,29 @@ func TestExtractMihomoEgressAllowsHTTPSProxyProviderOnSupportedPort(t *testing.T
 }
 
 
+
+func TestExtractMihomoEgressSkipsLocalAndInlineProxyProviders(t *testing.T) {
+	config := `proxy-providers:
+  local:
+    type: file
+    path: ./providers/local.yaml
+  embedded:
+    type: inline
+    payload:
+      - name: node-a
+        type: socks5
+        server: 127.0.0.1
+        port: 1080
+`
+	got, err := ExtractMihomoEgressCandidates(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("file and inline providers must not create remote egress candidates: %+v", got)
+	}
+}
+
 func TestExtractMihomoEgressInventoriesGeodataAndRuleProviders(t *testing.T) {
 	config := `geox-url:
   geoip: https://data.example.net/geoip.dat
