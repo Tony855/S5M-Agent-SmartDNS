@@ -37,9 +37,12 @@ RUN set -eux; \
       arm64) asset="mihomo-linux-arm64-${MIHOMO_VERSION}.gz"; expected_sha256="${MIHOMO_ARM64_SHA256}" ;; \
       *) echo "Unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    curl --fail --show-error --silent --location --retry 3 --retry-all-errors \
-      "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/${asset}" -o /tmp/mihomo.gz; \
-    echo "${expected_sha256}  /tmp/mihomo.gz" | sha256sum -c -; \
+    python3 /usr/local/bin/https-allowlist-download.py \
+      --url "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/${asset}" \
+      --output /tmp/mihomo.gz --sha256 "${expected_sha256}" \
+      --allowed-host github.com \
+      --allowed-host release-assets.githubusercontent.com \
+      --allowed-host objects.githubusercontent.com; \
     gzip -dc /tmp/mihomo.gz > /usr/local/bin/mihomo; \
     chmod 0755 /usr/local/bin/mihomo; \
     /usr/local/bin/mihomo -v
