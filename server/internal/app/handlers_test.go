@@ -935,11 +935,13 @@ func TestRemoteAgentMihomoHealthyRequiresRuntimeRuleVerification(t *testing.T) {
 		want       bool
 	}{
 		{name: "legacy API-only Agent remains unverified", online: true, apiHealthy: true, status: map[string]any{}, want: false},
-		{name: "verified runtime rules", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true}, want: true},
-		{name: "runtime rules mismatch", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": false}, want: false},
-		{name: "malformed runtime verification", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": "true"}, want: false},
-		{name: "API unavailable", online: true, apiHealthy: false, status: map[string]any{"mihomo_runtime_rules_verified": true}, want: false},
-		{name: "Agent offline", online: false, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true}, want: false},
+		{name: "verified runtime rules with config snapshot", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64)}, want: true},
+		{name: "runtime rules verified without config snapshot", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true}, want: false},
+		{name: "runtime config snapshot malformed", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": "bad"}, want: false},
+		{name: "runtime rules mismatch", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": false, "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
+		{name: "malformed runtime verification", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": "true", "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
+		{name: "API unavailable", online: true, apiHealthy: false, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
+		{name: "Agent offline", online: false, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

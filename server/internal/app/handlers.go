@@ -831,7 +831,18 @@ func remoteAgentMihomoHealthy(online, apiHealthy bool, status map[string]any) bo
 		return false
 	}
 	verified, ok := status["mihomo_runtime_rules_verified"].(bool)
-	return ok && verified
+	if !ok || !verified {
+		return false
+	}
+	// Runtime rule verification is only accepted when it is bound to the
+	// exact on-disk config snapshot reported by the Agent. Older Agents and
+	// partial heartbeats remain online but are not DNS-healthy.
+	hash, ok := status["runtime_config_sha256"].(string)
+	if !ok || len(hash) != 64 {
+		return false
+	}
+	decoded, err := hex.DecodeString(hash)
+	return err == nil && len(decoded) == 32
 }
 
 func countRemoteMihomoHealthy(nodes []map[string]any) int {
