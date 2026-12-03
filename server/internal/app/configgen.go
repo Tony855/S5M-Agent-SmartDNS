@@ -51,6 +51,8 @@ dns:
     proxy-server-nameserver:
         - tls://223.5.5.5
         - tls://223.6.6.6
+    # Mihomo DoH/DoT requests must obey the generated proxy rules.
+    respect-rules: true
     nameserver:
         - 127.0.0.1:6053
     nameserver-policy:
