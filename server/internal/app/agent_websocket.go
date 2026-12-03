@@ -1759,7 +1759,7 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration {
 		return fmt.Errorf("配置事务 ACK 已过期或不匹配")
 	}
-	if transaction.State == "acknowledged" {
+	if transaction.State == "applied" || transaction.State == "failed" {
 		if transaction.ApplyState == msg.ApplyState && transaction.RollbackState == msg.RollbackState &&
 			transaction.AppliedSHA256 == msg.AppliedSHA256 && transaction.SmartDNSAppliedSHA256 == msg.SmartDNSAppliedSHA256 {
 			return nil
@@ -1769,14 +1769,25 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	if transaction.State != "pending" {
 		return fmt.Errorf("配置事务不处于待确认状态")
 	}
-	if msg.ApplyState != "failed" && msg.AppliedSHA256 != transaction.DesiredSHA256 {
-		return fmt.Errorf("Agent 已应用摘要与主控期望摘要不一致")
+	if msg.ApplyState == "failed" {
+		if msg.RollbackState == "none" {
+			return fmt.Errorf("配置应用失败时必须明确报告回滚结果")
+		}
+	} else {
+		if msg.RollbackState != "none" {
+			return fmt.Errorf("配置应用成功时回滚状态必须为 none")
+		}
+		if msg.AppliedSHA256 != transaction.DesiredSHA256 {
+			return fmt.Errorf("Agent 已应用摘要与主控期望摘要不一致")
+		}
+		if transaction.SmartDNSSHA256 != msg.SmartDNSAppliedSHA256 {
+			return fmt.Errorf("Agent SmartDNS 应用摘要与主控期望摘要不一致")
+		}
 	}
-	if msg.ApplyState != "failed" && transaction.SmartDNSSHA256 != "" &&
-		msg.SmartDNSAppliedSHA256 != transaction.SmartDNSSHA256 {
-		return fmt.Errorf("Agent SmartDNS 应用摘要与主控期望摘要不一致")
+	transaction.State = "applied"
+	if msg.ApplyState == "failed" {
+		transaction.State = "failed"
 	}
-	transaction.State = "acknowledged"
 	transaction.ApplyState = msg.ApplyState
 	transaction.RollbackState = msg.RollbackState
 	transaction.AppliedSHA256 = msg.AppliedSHA256
