@@ -83,7 +83,7 @@ func TestExtractMihomoEgressRejectsSpecialPurposeDoTBootstrapIPs(t *testing.T) {
 		"tls://2001:20::1",
 		"tls://240.0.0.1",
 	} {
-		config := "dns:\\n  default-nameserver:\\n    - " + endpoint + "\\n"
+		config := "dns:\n  default-nameserver:\n    - " + endpoint + "\n"
 		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
 			t.Errorf("expected special-purpose DoT address rejection: %s", endpoint)
 		}
@@ -141,7 +141,7 @@ func TestExtractControllerEgressCandidateAllowsOrdinaryHostCharacters(t *testing
 			t.Errorf("valid hostname %q rejected: %v", host, err)
 		}
 	}
-	for _, raw := range []string{"https://bind.v2net.cc\\r", "https://bind.v2net.cc\\n"} {
+	for _, raw := range []string{"https://bind.v2net.cc\\r", "https://bind.v2net.cc\n"} {
 		if _, err := ExtractControllerEgressCandidate(raw); err == nil {
 			t.Errorf("expected control character rejection: %q", raw)
 		}
