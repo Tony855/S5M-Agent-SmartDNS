@@ -181,6 +181,18 @@ class EgressPlanTests(unittest.TestCase):
                 self.assertEqual(planmod.main([str(plan_path), "--config-file", str(config)]), 1)
             self.assertIn("does not match the active config artifact", stderr.getvalue())
 
+    def test_bounded_artifact_reader_rejects_symlinks_and_directories(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            target = root / "target"
+            target.write_bytes(b"safe")
+            link = root / "link"
+            link.symlink_to(target)
+            with self.assertRaises(OSError):
+                planmod._read_bounded_regular_file(link, 1024, "test artifact")
+            with self.assertRaises(planmod.PlanError):
+                planmod._read_bounded_regular_file(root, 1024, "test artifact")
+
     def test_load_plan_size_limit(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "plan.json"
