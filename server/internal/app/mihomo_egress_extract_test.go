@@ -72,6 +72,24 @@ proxy-providers:
 	}
 }
 
+func TestExtractMihomoEgressRejectsSpecialPurposeDoTBootstrapIPs(t *testing.T) {
+	for _, endpoint := range []string{
+		"tls://192.0.2.53",
+		"tls://198.51.100.53",
+		"tls://203.0.113.53",
+		"tls://198.18.0.1",
+		"tls://100.64.0.1",
+		"tls://2001:db8::53",
+		"tls://2001:20::1",
+		"tls://240.0.0.1",
+	} {
+		config := "dns:\\n  default-nameserver:\\n    - " + endpoint + "\\n"
+		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+			t.Errorf("expected special-purpose DoT address rejection: %s", endpoint)
+		}
+	}
+}
+
 func TestExtractMihomoEgressRejectsMalformedProxy(t *testing.T) {
 	for _, config := range []string{
 		"proxies: {}\n",
