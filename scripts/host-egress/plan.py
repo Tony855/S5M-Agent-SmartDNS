@@ -11,7 +11,9 @@ import argparse
 import hashlib
 import ipaddress
 import json
+import os
 import re
+import stat
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -217,11 +219,33 @@ def validate_plan(plan: Any, *, now: datetime | None = None,
     }
 
 
+def _read_bounded_regular_file(path: Path, limit: int, label: str) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(path, flags)
+    try:
+        metadata = os.fstat(fd)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise PlanError(f"{label} must be a regular file")
+        if metadata.st_size > limit:
+            raise PlanError(f"{label} exceeds {limit} bytes")
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, min(65536, limit + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > limit:
+                raise PlanError(f"{label} exceeds {limit} bytes")
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 def load_plan(path: Path, *, now: datetime | None = None,
               expected_config_sha256: str | None = None) -> dict:
-    raw = path.read_bytes()
-    if len(raw) > 256 * 1024:
-        raise PlanError("egress plan exceeds 256 KiB")
+    raw = _read_bounded_regular_file(path, 256 * 1024, "egress plan")
     try:
         value = json.loads(raw, object_pairs_hook=_unique_object)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -243,9 +267,8 @@ def main(argv=None) -> int:
                         help="exact active merged Mihomo config artifact bound to this plan")
     args = parser.parse_args(argv)
     try:
-        config_raw = args.config_file.read_bytes()
-        if len(config_raw) > 16 * 1024 * 1024:
-            raise PlanError("active config artifact exceeds 16 MiB")
+        config_raw = _read_bounded_regular_file(args.config_file, 16 * 1024 * 1024,
+                                                "active config artifact")
         config_digest = hashlib.sha256(config_raw).hexdigest()
         validated = load_plan(args.plan, expected_config_sha256=config_digest)
         print(json.dumps({"valid": True, "generation": validated["generation"],
