@@ -121,20 +121,24 @@ def inspect_container(name: str, runner=subprocess.run) -> list:
 
 
 def render_nft(addresses: list, bootstrap: dict) -> str:
-    lines = [f"table inet {TABLE} {{", f"  {OWNER};",
-             "  chain forward_guard {",
-             "    type filter hook forward priority -5; policy accept;"]
-    for address in sorted(addresses, key=lambda x: (x.version, int(x))):
-        family = "ip" if address.version == 4 else "ip6"
-        lines.append(f"    {family} saddr {address} udp dport {{ 53, 853 }} drop")
-        lines.append(f"    {family} saddr {address} tcp dport 53 drop")
-        allowed = bootstrap[address.version]
-        if allowed:
-            members = ", ".join(str(x) for x in sorted(allowed, key=int))
-            lines.append(f"    {family} saddr {address} tcp dport 853 {family} daddr {{ {members} }} accept")
-        lines.append(f"    {family} saddr {address} tcp dport 853 drop")
-    lines += ["  }", "}"]
-    return "\n".join(lines) + "\n"
+    lines = [f"table inet {TABLE} {{", f"  {OWNER};"]
+    # Container-originated DNS must be blocked both when routed out through
+    # the host (forward) and when addressed to a host-local resolver (input).
+    for chain_name, hook in (("input_guard", "input"), ("forward_guard", "forward")):
+        lines += [f"  chain {chain_name} {{",
+                  f"    type filter hook {hook} priority -5; policy accept;"]
+        for address in sorted(addresses, key=lambda x: (x.version, int(x))):
+            family = "ip" if address.version == 4 else "ip6"
+            lines.append(f"    {family} saddr {address} udp dport {{ 53, 853 }} drop")
+            lines.append(f"    {family} saddr {address} tcp dport 53 drop")
+            allowed = bootstrap[address.version]
+            if allowed:
+                members = ", ".join(str(x) for x in sorted(allowed, key=int))
+                lines.append(f"    {family} saddr {address} tcp dport 853 {family} daddr {{ {members} }} accept")
+            lines.append(f"    {family} saddr {address} tcp dport 853 drop")
+        lines.append("  }")
+    lines.append("}")
+    return "\\n".join(lines) + "\\n"
 
 
 def run_nft(script: str, *, check_only: bool = False) -> None:
