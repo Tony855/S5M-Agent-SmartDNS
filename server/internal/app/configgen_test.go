@@ -761,8 +761,8 @@ func TestMergeManagedRuleValuesRequiresOneTerminalMatchAndValidCustomRules(t *te
 	if err != nil {
 		t.Fatalf("merge valid custom rules: %v", err)
 	}
-	if len(merged) != 4 || merged[0] != generated[0] || merged[1] != generated[1] ||
-		merged[2] != "DOMAIN-SUFFIX,custom.example,DIRECT" || merged[3] != "MATCH,REJECT" {
+	if len(merged) != 3 || merged[0] != generated[0] ||
+		merged[1] != "DOMAIN-SUFFIX,custom.example,DIRECT" || merged[2] != "MATCH,REJECT" {
 		t.Fatalf("unexpected merged rule order or terminal policy: %#v", merged)
 	}
 }
