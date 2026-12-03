@@ -523,7 +523,8 @@ func TestValidateAgentWSStatusRejectsInvalidValues(t *testing.T) {
 	}{
 		{name: "valid", mutate: func(map[string]any) {}},
 		{name: "empty hash allowed", mutate: func(s map[string]any) { s["config_sha256"] = "" }},
-		{name: "runtime rules verified true", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = true }},
+		{name: "runtime rules verified true without digest", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = true }, wantErr: true},
+		{name: "runtime rules verified true with digest", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = true; s["runtime_config_sha256"] = strings.Repeat("b", 64) }},
 		{name: "runtime rules verified false", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = false }},
 		{name: "runtime rules verification wrong type", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = "yes" }, wantErr: true},
 		{name: "runtime config hash valid", mutate: func(s map[string]any) { s["runtime_config_sha256"] = strings.Repeat("b", 64) }},
