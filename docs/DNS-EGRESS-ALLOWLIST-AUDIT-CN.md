@@ -49,7 +49,7 @@
 - 严格拒绝重复 JSON key、未知字段、超限列表和非预期类型。
 - 所有 endpoint 的 literal host 和 resolved_addresses 都必须是 canonical public global-unicast IP；拒绝 RFC1918、CGNAT、loopback、link-local、文档、基准测试、ULA 和其他非公网地址。
 
-CI 结果：DNS Bootstrap 既有工作流中的 Egress Plan 专项 12 项单元测试全部通过（包含 Python 编译检查）。
+测试由 `scripts/host-egress/test_egress_plan.py` 维护；CI 状态必须以当前 PR HEAD 对应的 Actions 结果为准，不能用旧提交的通过记录代替最新提交验证。
 
 **重要限制：** 当前校验器只验证输入计划及其声明的 DNS 解析证据，不会自行执行 DNS 解析或验证该解析结果确实来自受信任 resolver；不会生成 nftables 规则，不会应用任何防火墙状态，也没有对计划签名。不能把“计划有效”当成“网络已隔离”。
 
@@ -89,3 +89,30 @@ multicast, unspecified and selected special-purpose/reserved address ranges
 This is stricter than a generic global-unicast predicate. The extractor still
 does not resolve endpoint hostnames or verify resolver provenance, and these
 tests do not constitute a firewall or packet-capture acceptance test.
+
+
+## 6. 可信 DNS 解析证据接口（下一阶段契约）
+
+Egress Plan 中的 `resolved_addresses` 和 `resolution_ttl_seconds` 目前只是输入声明；
+校验器尚未证明这些值来自可信解析器。后续生成器不得直接把
+`socket.getaddrinfo()`、宿主机默认 DNS 或任意 Mihomo DNS 日志当成可信证据。
+
+可信解析证据至少应绑定以下字段：
+
+- `schema_version`：独立的证据格式版本。
+- `resolver_id`：受信任解析器的稳定身份，不接受调用方任意自报字符串。
+- `qname`、`qtype`：规范化的精确查询名及 A/AAAA 查询类型。
+- `answers`：带地址族、规范化 IP、记录 TTL 的实际答案；拒绝 CNAME 链未展开、重复、非公网及超出上限的答案。
+- `observed_at`、`expires_at`：UTC 观察时间与证据到期时间；不得晚于最短 RR TTL。
+- `config_sha256`、`generation`：绑定活动合并配置摘要和单调递增计划代次。
+- `signature`、`key_id`：对规范化证据载荷的 Ed25519 签名和密钥标识。
+
+验证顺序必须是：解析严格 JSON → 拒绝重复/未知字段 → 校验时间与 TTL →
+校验查询名/地址族/答案 → 根据 root-owned 信任库选择密钥 →
+验证签名 → 比对活动配置摘要和 generation → 才允许计划生成器消费证据。
+密钥轮换必须支持明确的有效期与撤销状态；签名缺失、未知 key、过期、
+配置摘要不符、代次回退或解析答案不完整时一律 fail-closed。
+
+该契约是下一阶段实现要求，不代表当前代码已经具备签名验证或可信 resolver。
+在证据验证器、计划生成器和运行态加载身份尚未接通前，Egress Plan 仍只能
+作为静态结构校验结果，不能授权防火墙变更。
