@@ -2883,3 +2883,30 @@ func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
 		if !dnsOK || gotDNS != want.dns { t.Errorf("%s DNS enable=%#v, want %v", code, gotDNS, want.dns) }
 	}
 }
+
+
+func TestBaseTemplateRoutesEncryptedDNSByRules(t *testing.T) {
+	var root map[string]any
+	if err := yaml.Unmarshal([]byte(baseTemplate), &root); err != nil {
+		t.Fatalf("decode base Mihomo template: %v", err)
+	}
+	dns, ok := root["dns"].(map[string]any)
+	if !ok {
+		t.Fatal("base template dns block missing")
+	}
+	if enabled, ok := dns["respect-rules"].(bool); !ok || !enabled {
+		t.Fatal("base template must set dns.respect-rules=true")
+	}
+	for _, key := range []string{"nameserver", "fallback", "default-nameserver", "proxy-server-nameserver"} {
+		if raw, exists := dns[key]; exists {
+			items, ok := raw.([]any)
+			if !ok { t.Fatalf("dns.%s must be an array", key) }
+			for i, item := range items {
+				endpoint, ok := item.(string)
+				if !ok || !isEncryptedMihomoDNSEndpoint(endpoint) {
+					t.Fatalf("dns.%s[%d] is not encrypted: %#v", key, i, item)
+				}
+			}
+		}
+	}
+}
