@@ -1127,15 +1127,6 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 		}
 	}
 	// Validate the complete proxy graph only after all managed routing and
-	// Agent-specific DNS transformations have been applied. This catches dangling
-	// references, duplicate names, cycles and DNS egress policy regressions before
-	// the document can be cached or sent over the Agent WebSocket.
-	requireSmartDNSRoute := strings.TrimSpace(machineCode) != "" &&
-		!nodeSmartDNSDisabled && !noSmartDNSAgent && applySharedFallback
-	if err := validateMihomoProxyGraph(yml, requireSmartDNSRoute); err != nil {
-		return "", fmt.Errorf("Mihomo 代理图安全校验失败: %w", err)
-	}
-	// Validate the complete proxy graph only after all managed routing and
 	// Agent-specific DNS transformations have been applied. Shared SmartDNS must
 	// have one explicit non-DIRECT process route; per-client routing is validated
 	// by its separate ingress/listener contract before publication.
