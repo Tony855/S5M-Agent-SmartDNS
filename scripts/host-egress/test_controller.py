@@ -35,6 +35,21 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["container"], "s5m-agent")
         self.assertEqual([str(x) for x in cfg["bootstrap"][4]], ["223.5.5.5", "223.6.6.6"])
 
+    def test_scoped_lab_table_is_validated_and_used(self):
+        cfg = self.valid()
+        cfg["table"] = "s5m_agent_dns_egress_lab_20261203T010203Z_123"
+        parsed = guard.load_config(self.write(cfg), require_root=False)
+        self.assertEqual(parsed["table"], cfg["table"])
+        rules = guard.render_nft(
+            [ipaddress.ip_address("172.18.0.2")],
+            {4: [], 6: []},
+            parsed["table"],
+        )
+        self.assertTrue(rules.startswith(f"table inet {cfg['table']} {{"))
+        cfg["table"] = "production_table"
+        with self.assertRaises(guard.GuardError):
+            guard.load_config(self.write(cfg), require_root=False)
+
     def test_rejects_duplicate_json_members(self):
         with self.assertRaises(ValueError):
             guard.load_config(self.write(b'{"version":1,"version":1,"container":"s5m-agent","bootstrap_ipv4":[],"bootstrap_ipv6":[]}'))
