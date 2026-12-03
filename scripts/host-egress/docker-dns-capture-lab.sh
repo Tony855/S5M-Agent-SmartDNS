@@ -80,6 +80,9 @@ CAP_PIDS+=("$!")
 tcpdump -U -n -i "$EXT_IF" -w "$WORK/external.pcap" "$FILTER" >/dev/null 2>&1 &
 CAP_PIDS+=("$!")
 sleep 2
+for pid in "${CAP_PIDS[@]}"; do
+  kill -0 "$pid" 2>/dev/null || { echo "Packet capture failed to start (pid=$pid)" >&2; exit 1; }
+done
 
 # Capture both the embedded resolver path and explicit direct attempts.
 docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" >/dev/null 2>&1 || true
@@ -89,6 +92,10 @@ docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1
 sleep 2
 for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
 CAP_PIDS=()
+[[ -s "$WORK/bridge.pcap" && -s "$WORK/external.pcap" ]] || {
+  echo "Packet capture output is missing or empty; refusing to report a pass" >&2
+  exit 1
+}
 
 count_query() {
   local file="$1" name="$2"
