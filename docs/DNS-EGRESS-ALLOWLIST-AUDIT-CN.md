@@ -142,3 +142,30 @@ Plan, or attest that Mihomo loaded the hashed config. Those integrations remain
 separate acceptance requirements. OpenSSL availability and the exact Ed25519
 verification behavior are checked by CI; no production trust store or keys
 have been installed.
+
+
+## 8. Egress Plan generation from signed evidence (implemented; CI pending)
+
+`scripts/host-egress/generate_plan.py` consumes a strict, root-owned manifest,
+the root-owned Ed25519 trust store, the exact active merged Mihomo config
+artifact, and one or two signed DNS evidence files per hostname endpoint (A
+and/or AAAA). It performs no DNS lookups and never substitutes the host's
+default resolver. Each evidence document is checked for resolver/key identity,
+signature, time window, TTL, query name/type, config digest, and generation
+before its addresses can enter the generated plan.
+
+The generator supports explicit controller, proxy-node and HTTPS data-source
+entries, literal DoT bootstrap IPs, and pinned data-source SHA-256 values. Plan
+expiry is bounded by the signed evidence expiry, the shortest observed DNS TTL,
+and the 24-hour schema maximum. The completed object is passed through the
+existing strict Plan validator before it is atomically written with restrictive
+file permissions.
+
+The manifest's endpoint evidence paths are relative to the manifest directory;
+absolute paths and parent traversal are rejected. The caller must supply a
+monotonically increasing generation from a trusted external state store. This
+generator does not itself persist or enforce monotonic generation across runs,
+does not parse arbitrary Mihomo YAML to discover endpoints, and does not prove
+that the supplied config artifact is the configuration currently loaded by
+Mihomo. CI tests use generated Ed25519 keys and synthetic signed evidence; no
+production trust keys, evidence or plans have been provisioned.
