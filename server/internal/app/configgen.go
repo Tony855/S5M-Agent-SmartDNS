@@ -56,7 +56,7 @@ dns:
     nameserver:
         - 127.0.0.1:6053
     nameserver-policy:
-        "+.v2net.cc":
+        "bind.v2net.cc":
             - tls://223.5.5.5
             - tls://223.6.6.6
         "geosite:cn": 127.0.0.1:6054
@@ -1618,6 +1618,11 @@ func buildConfigFromProxiesWithMode(proxies []Proxy, machineCode, secret, routin
 		return "", fmt.Errorf("Mihomo API 密钥不能为空")
 	}
 	out := strings.Replace(baseTemplate, "__S5M_MIHOMO_SECRET__", secret, 1)
+	// Only the exact controller hostname needs the independent bootstrap resolver.
+	// A parent-domain policy would disclose every v2net.cc lookup to that resolver.
+	if controllerHost != "" && net.ParseIP(controllerHost) == nil {
+		out = strings.Replace(out, `"bind.v2net.cc":`, fmt.Sprintf("%q:", controllerHost), 1)
+	}
 	out = strings.Replace(out, "__PROXIES__", proxiesYAML, 1)
 	out = strings.Replace(out, "__PROXY_GROUPS__", proxyGroupsYAML, 1)
 	out = strings.Replace(out, "__RULES__", rulesYAML, 1)
