@@ -75,7 +75,10 @@ sudo env S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST \
   bash scripts/host-egress/docker-dns-capture-lab.sh
 ```
 
-The default harness pass exercises IPv4 embedded resolver, direct UDP/TCP DNS,
+The harness refuses mutable image tags and requires `S5M_EGRESS_LAB_IMAGE` to
+be an approved image reference pinned by a full SHA-256 digest. Resolve and
+review that digest from the trusted image registry before running the lab;
+the placeholder above is not a runnable digest. The harness exercises IPv4 embedded resolver, direct UDP/TCP DNS,
 a direct TCP/853 connection, and a UDP/853 port-level datagram probe (the latter
 checks the DoQ transport port policy but is not a QUIC handshake). Each DNS path issues both A and AAAA queries
 and reports bridge-side versus external-interface frame counts by record type.

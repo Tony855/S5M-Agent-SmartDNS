@@ -22,6 +22,13 @@ class LifecycleUnitContractTests(unittest.TestCase):
         self.assertIn("Persistent=true", timer)
         self.assertIn("Unit=s5m-agent-egress.service", timer)
 
+    def test_capture_lab_requires_immutable_image_reference(self):
+        lab = (ROOT / "docker-dns-capture-lab.sh").read_text()
+        self.assertIn("S5M_EGRESS_LAB_IMAGE:?Set S5M_EGRESS_LAB_IMAGE", lab)
+        self.assertIn("@sha256:[a-f0-9]{64}", lab)
+        self.assertIn('"$S5M_EGRESS_LAB_IMAGE" sleep infinity', lab)
+        self.assertNotIn("nicolaka/netshoot:latest", lab)
+
     def test_installer_validates_before_install_and_never_deploys_agent(self):
         installer = (ROOT / "install-host-controller.sh").read_text()
         self.assertLess(installer.index('controller.py" check'), installer.index('install -d'))

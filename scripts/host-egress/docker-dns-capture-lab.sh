@@ -7,6 +7,11 @@ umask 077
 : "${S5M_EGRESS_LAB_CONFIRM:?Set S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST to confirm this is a disposable test host}"
 [[ "$S5M_EGRESS_LAB_CONFIRM" == "DISPOSABLE_HOST" ]] || { echo "Refusing: confirmation value mismatch" >&2; exit 2; }
 [[ $EUID -eq 0 ]] || { echo "Run as root on a disposable Docker host" >&2; exit 2; }
+: "${S5M_EGRESS_LAB_IMAGE:?Set S5M_EGRESS_LAB_IMAGE to an approved image pinned by sha256 digest}"
+[[ "$S5M_EGRESS_LAB_IMAGE" =~ ^[a-z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]] || {
+  echo "Refusing: S5M_EGRESS_LAB_IMAGE must be a lowercase image reference pinned by a 64-character sha256 digest (no mutable tag)" >&2
+  exit 2
+}
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 CONTROLLER="$ROOT/scripts/host-egress/controller.py"
@@ -80,7 +85,7 @@ ip link show dev "$BRIDGE" >/dev/null 2>&1 || {
 }
 # Set cleanup before docker run so a failed client response cannot leave a lab container.
 CONTAINER_CREATED=1
-docker run -d --name "$CONTAINER" --network "$NETWORK" nicolaka/netshoot:latest sleep infinity >/dev/null
+docker run -d --name "$CONTAINER" --network "$NETWORK" "$S5M_EGRESS_LAB_IMAGE" sleep infinity >/dev/null
 docker inspect "$CONTAINER" >"$WORK/container-inspect.json"
 docker exec "$CONTAINER" python3 -c 'import socket' >/dev/null || {
   echo "The netshoot container must provide Python 3 for UDP/853 port-level probes" >&2
