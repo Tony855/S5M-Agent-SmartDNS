@@ -22,9 +22,18 @@ type MihomoEgressCandidate struct {
 	DirectAllowlist  bool   `json:"direct_allowlist"`
 }
 
+func hasASCIIControl(value string) bool {
+	return strings.IndexFunc(value, func(r rune) bool {
+		return r < 0x20 || r == 0x7f
+	}) >= 0
+}
+
 func candidateHostPort(raw string, defaultPort int) (string, int, string, error) {
+	if hasASCIIControl(raw) {
+		return "", 0, "", fmt.Errorf("endpoint contains an ASCII control character")
+	}
 	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.ContainsAny(raw, "\r\n") {
+	if raw == "" {
 		return "", 0, "", fmt.Errorf("endpoint must be one exact host")
 	}
 	transport := "tcp"
@@ -125,8 +134,11 @@ func appendMihomoCandidate(out *[]MihomoEgressCandidate, raw string, defaultPort
 // into one exact TLS control-plane candidate. It deliberately rejects HTTP,
 // suffixes, credentials, query/fragment data and unsupported ports.
 func ExtractControllerEgressCandidate(centralURL string) (MihomoEgressCandidate, error) {
+	if hasASCIIControl(centralURL) {
+		return MihomoEgressCandidate{}, fmt.Errorf("controller URL contains an ASCII control character")
+	}
 	raw := strings.TrimSpace(centralURL)
-	if raw == "" || strings.ContainsAny(raw, "\r\n") {
+	if raw == "" {
 		return MihomoEgressCandidate{}, fmt.Errorf("controller URL is empty or malformed")
 	}
 	if !strings.Contains(raw, "://") {
