@@ -40,10 +40,17 @@ def strict_json(data: bytes) -> dict:
     return value
 
 
-def load_config(path: Path) -> dict:
+def load_config(path: Path, *, require_root: bool = True) -> dict:
+    if require_root:
+        current = Path("/")
+        for part in path.absolute().parts[1:-1]:
+            current = current / part
+            parent_st = current.lstat()
+            if not current.is_dir() or current.is_symlink() or parent_st.st_uid != 0 or parent_st.st_mode & 0o022:
+                raise GuardError(f"config parent {current} must be root-owned and not group/world writable")
     st = path.lstat()
-    if not path.is_file() or path.is_symlink() or st.st_uid != 0 or st.st_mode & 0o077 or st.st_size > 8192:
-        raise GuardError("config must be a root-owned regular file, mode 0600 or stricter, <= 8192 bytes")
+    if not path.is_file() or path.is_symlink() or (require_root and st.st_uid != 0) or st.st_mode & 0o077 or st.st_size > 8192:
+        raise GuardError("config must be an appropriately owned regular file, mode 0600 or stricter, <= 8192 bytes")
     cfg = strict_json(path.read_bytes())
     if set(cfg) != {"version", "container", "bootstrap_ipv4", "bootstrap_ipv6"} or type(cfg["version"]) is not int or cfg["version"] != 1:
         raise GuardError("unsupported config schema/version")
@@ -92,8 +99,8 @@ def inspect_container(name: str, runner=subprocess.run) -> list:
                     address = ipaddress.ip_address(value)
                 except ValueError as exc:
                     raise GuardError("container has an invalid network address") from exc
-                if not address.is_global and not address.is_private:
-                    raise GuardError("container network address must be unicast")
+                if address.is_unspecified or address.is_loopback or address.is_link_local or address.is_multicast or address.is_reserved:
+                    raise GuardError("container network address must be unicast and non-reserved")
                 if address not in addresses:
                     addresses.append(address)
     if not addresses:
