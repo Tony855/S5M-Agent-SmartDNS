@@ -565,6 +565,21 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 		dns["respect-rules"] = true
 		changed = true
 	}
+	// Mihomo requires proxy-server-nameserver when respect-rules is enabled.
+	// Keep proxy-hostname bootstrap independent from the proxy being built by
+	// using the same literal-IP encrypted DoT endpoints as the controller bootstrap.
+	proxyBootstrap, ok := dns["proxy-server-nameserver"].([]interface{})
+	if !ok {
+		if raw, exists := dns["proxy-server-nameserver"]; exists && raw != nil {
+			return false, fmt.Errorf("Mihomo dns.proxy-server-nameserver 必须是字符串数组")
+		}
+		proxyBootstrap = []interface{}{}
+	}
+	if len(proxyBootstrap) == 0 {
+		proxyBootstrap = []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}
+		dns["proxy-server-nameserver"] = proxyBootstrap
+		changed = true
+	}
 	if !strings.EqualFold(strings.TrimSpace(fmt.Sprint(dns["fake-ip-filter-mode"])), "blacklist") {
 		dns["fake-ip-filter-mode"] = "blacklist"; changed = true
 	}
