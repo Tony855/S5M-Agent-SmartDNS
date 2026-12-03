@@ -1004,6 +1004,9 @@ func TestValidateMihomoConfigYAML(t *testing.T) {
 		{name: "tun wrong type", data: []byte("secret: test\ntun: false\ndns: {}\n"), wantErr: true},
 		{name: "missing dns", data: []byte("secret: test\ntun: {}\n"), wantErr: true},
 		{name: "dns wrong type", data: []byte("secret: test\ntun: {}\ndns: true\n"), wantErr: true},
+		{name: "reject insecure remote proxy provider", data: []byte("secret: test\ntun: {}\ndns: {}\nproxy-providers:\n  remote:\n    type: http\n    url: http://provider.example.net/nodes.yaml\n"), wantErr: true},
+		{name: "reject unknown proxy transport", data: []byte("secret: test\ntun: {}\ndns: {}\nproxies:\n  - name: unknown\n    type: unknown-tunnel\n    server: proxy.example.net\n    port: 443\n"), wantErr: true},
+		{name: "accept inline provider without remote endpoint", data: []byte("secret: test\ntun: {}\ndns: {}\nproxy-providers:\n  local:\n    type: inline\n    payload: []\n")},
 		{name: "over size limit", data: append(valid, []byte(strings.Repeat(" ", 2*1024*1024))...), wantErr: true},
 	}
 	for _, tt := range tests {
