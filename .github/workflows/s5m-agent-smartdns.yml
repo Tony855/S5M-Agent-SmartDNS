@@ -541,7 +541,22 @@ jobs:
             set -x
             system_soa="$(dig +short +time=6 +tries=1 v2net.cc SOA)"
             printf "system DNS v2net.cc SOA -> %s\n" "$system_soa"
-            printf "%s\n" "$system_soa" | grep -q .
+            if ! printf "%s\n" "$system_soa" | grep -q .; then
+              echo "System resolver did not return the v2net.cc SOA record; collecting DNS path diagnostics" >&2
+              echo "--- /etc/resolv.conf ---" >&2
+              cat /etc/resolv.conf >&2 || true
+              echo "--- full system SOA response ---" >&2
+              dig +time=6 +tries=1 v2net.cc SOA >&2 || true
+              echo "--- direct Mihomo listener response ---" >&2
+              dig +time=6 +tries=1 @127.0.0.1 -p 5353 v2net.cc SOA >&2 || true
+              echo "--- SmartDNS listener response ---" >&2
+              dig +time=6 +tries=1 @127.0.0.1 -p 6053 v2net.cc SOA >&2 || true
+              echo "--- DNS routes and rules ---" >&2
+              ip rule show >&2 || true
+              ip route show table all >&2 || true
+              echo "--- Agent container logs ---" >&2
+              exit 1
+            fi
             mihomo_soa="$(dig +short +time=6 +tries=1 @127.0.0.1 -p 5353 v2net.cc SOA)"
             printf "Mihomo DNS v2net.cc SOA -> %s\n" "$mihomo_soa"
             printf "%s\n" "$mihomo_soa" | grep -q .
