@@ -66,7 +66,7 @@ fi
 NETWORK_CREATED=1
 docker network inspect "$NETWORK" >"$WORK/network-inspect.json"
 NET_ID="$(docker network inspect -f '{{.Id}}' "$NETWORK")"
-BRIDGE_OPTION="$(docker network inspect -f '{{ index .Options \"com.docker.network.bridge.name\" }}' "$NETWORK")"
+BRIDGE_OPTION="$(docker network inspect -f '{{ index .Options "com.docker.network.bridge.name" }}' "$NETWORK")"
 if [[ -n "$BRIDGE_OPTION" && "$BRIDGE_OPTION" != "<no value>" ]]; then
   BRIDGE="$BRIDGE_OPTION"
 else
