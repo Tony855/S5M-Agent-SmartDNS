@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -264,6 +265,14 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 				strings.EqualFold(target, "DIRECT") && !seenControllerHost {
 				seenControllerHost = true
 				continue
+			}
+			if (kind == "IP-CIDR" || kind == "IP-CIDR6") && len(preRule) == 4 &&
+				strings.EqualFold(target, "DIRECT") && strings.EqualFold(strings.TrimSpace(preRule[3]), "no-resolve") && !seenControllerHost {
+				prefix, parseErr := netip.ParsePrefix(strings.TrimSpace(preRule[1]))
+				if parseErr == nil && prefix.Bits() == prefix.Addr().BitLen() {
+					seenControllerHost = true
+					continue
+				}
 			}
 			return fmt.Errorf("SmartDNS 进程路由之前存在非控制端例外规则 %q，可能覆盖 DNS 出口策略", strings.TrimSpace(rules[i].(string)))
 		}
