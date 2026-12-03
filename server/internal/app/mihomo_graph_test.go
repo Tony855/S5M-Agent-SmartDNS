@@ -1,0 +1,145 @@
+package app
+
+import "testing"
+
+func TestValidateMihomoProxyGraphAcceptsValidFailClosedSmartDNS(t *testing.T) {
+	input := `proxies:
+  - name: node-a
+    type: socks5
+    server: 192.0.2.10
+    port: 1080
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [node-a]
+  - name: SMARTDNS-PROXY
+    type: fallback
+    proxies: [node-a]
+rules:
+  - DOMAIN,bind.example.test,DIRECT
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err != nil {
+		t.Fatalf("valid graph rejected: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDanglingGroupMember(t *testing.T) {
+	input := `proxies: []
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [deleted-node]
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("expected dangling group member to be rejected")
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDuplicateNames(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+  - {name: node-a, type: socks5, server: 192.0.2.11, port: 1080}
+proxy-groups: []
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("expected duplicate proxy names to be rejected")
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsGroupCycle(t *testing.T) {
+	input := `proxies: []
+proxy-groups:
+  - name: group-a
+    type: select
+    proxies: [group-b]
+  - name: group-b
+    type: select
+    proxies: [group-a]
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("expected proxy-group cycle to be rejected")
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsSmartDNSDirectTransitively(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups:
+  - name: nested-egress
+    type: select
+    proxies: [node-a, DIRECT]
+  - name: SMARTDNS-PROXY
+    type: fallback
+    proxies: [nested-egress]
+rules:
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err == nil {
+		t.Fatal("expected indirect DIRECT path in SmartDNS group to be rejected")
+	}
+}
+
+func TestValidateMihomoProxyGraphRequiresSmartDNSRouteWhenEnabled(t *testing.T) {
+	input := `proxies: []
+proxy-groups: []
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err == nil {
+		t.Fatal("expected missing SmartDNS route to be rejected")
+	}
+}
+
+func TestValidateMihomoProxyGraphRequiresSmartDNSRejectWithoutProxy(t *testing.T) {
+	input := `proxies: []
+proxy-groups: []
+rules:
+  - PROCESS-NAME,smartdns,REJECT
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err != nil {
+		t.Fatalf("explicit fail-closed SmartDNS route should pass: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsSmartDNSDirectRoute(t *testing.T) {
+	input := `proxies: []
+proxy-groups: []
+rules:
+  - PROCESS-NAME,smartdns,DIRECT
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err == nil {
+		t.Fatal("expected SmartDNS DIRECT route to be rejected")
+	}
+}
+
+func TestValidateMihomoProxyGraphAllowsDeclaredProxyProvider(t *testing.T) {
+	input := `proxies: []
+proxy-providers:
+  nodes:
+    type: http
+    url: https://example.test/provider.yaml
+    path: ./provider.yaml
+    interval: 3600
+proxy-groups:
+  - name: provider-group
+    type: select
+    use: [nodes]
+    proxies: [REJECT]
+rules:
+  - MATCH,provider-group
+`
+	if err := validateMihomoProxyGraph(input, false); err != nil {
+		t.Fatalf("declared provider should be accepted: %v", err)
+	}
+}
