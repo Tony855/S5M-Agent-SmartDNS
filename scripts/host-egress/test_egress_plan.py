@@ -18,7 +18,7 @@ def valid_plan():
         "schema_version": 1,
         "generation": 7,
         "generated_at": "2026-12-03T09:00:00Z",
-        "expires_at": "2026-12-03T10:00:00Z",
+        "expires_at": "2026-12-03T10:00:01Z",
         "config_sha256": "a" * 64,
         "controller": {"host": "bind.v2net.cc", "port": 443, "transport": "wss",
                        "purpose": "control-plane", "source": "agent.central_url"},
@@ -94,8 +94,8 @@ class EgressPlanTests(unittest.TestCase):
 
     def test_canonical_hash_is_stable(self):
         item = valid_plan()
-        first = planmod.canonical_plan_hash(item)
-        second = planmod.canonical_plan_hash(dict(item))
+        first = planmod.canonical_plan_hash(item, now=NOW)
+        second = planmod.canonical_plan_hash(dict(item), now=NOW)
         self.assertEqual(first, second)
         self.assertEqual(len(first), 64)
 
