@@ -92,10 +92,15 @@ capture if that interface is absent. When the IPv6 egress interface differs
 from IPv4, it requires a non-empty dedicated IPv6 capture; when they are the
 same, it counts IPv6 DNS/DoT frames in the shared capture. The dual-stack probe
 also sends a UDP/853 datagram to the IPv6 test resolver and reports bridge-side
-and external-interface counts separately. This remains
-diagnostic, not a complete acceptance test. A zero external DNS count is
-meaningful only when the matching query was observed on the bridge-side
-capture. The lab does not test DoH on TCP/443.
+and external-interface counts separately. The harness now runs `capture_acceptance.py` against those counters and writes
+`capture-acceptance.json`. The report fails closed when a required bridge-side
+positive-control query is absent, when a matching DNS query or TCP/UDP 853
+probe appears on the external interface, or when a required counter is missing.
+The report distinguishes a passing capture contract from an untested protocol:
+UDP/853 is a port-level datagram probe, not a QUIC handshake, and TCP/853 is a
+connection probe, not proof of valid DoT application data. This remains a
+staging-host capture acceptance test, not proof of every production route.
+The lab does not test DoH on TCP/443.
 
 Before enabling this guard in production, use a disposable Docker host to:
 

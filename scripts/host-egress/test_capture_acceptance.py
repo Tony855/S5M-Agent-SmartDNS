@@ -1,0 +1,74 @@
+import unittest
+
+from capture_acceptance import CaptureEvidenceError, verify
+
+
+def metrics(ipv6=False):
+    values = {}
+    for path, name in (("udp", "u.example.com"), ("tcp", "t.example.com")):
+        for label in ("a", "aaaa"):
+            values[f"bridge_dns_{label}_frames[{name}]"] = "1"
+            values[f"external_dns_{label}_frames[{name}]"] = "0"
+    for label in ("a", "aaaa"):
+        values[f"external_dns_{label}_frames[e.example.com]"] = "0"
+    for transport in ("udp", "tcp"):
+        values[f"bridge_{transport}853_probe_frames"] = "1"
+        values[f"external_{transport}853_probe_frames"] = "0"
+    if ipv6:
+        for path, name in (("udp", "v6.example.com"), ("tcp", "v6t.example.com")):
+            for label in ("a", "aaaa"):
+                values[f"bridge_ipv6_dns_{label}_frames[{name}]"] = "1"
+                values[f"external_ipv6_dns_{label}_frames[{name}]"] = "0"
+        for transport in ("udp", "tcp"):
+            values[f"bridge_ipv6_{transport}853_probe_frames"] = "1"
+            values[f"external_ipv6_{transport}853_probe_frames"] = "0"
+    return values
+
+
+class CaptureAcceptanceTests(unittest.TestCase):
+    names = {"embed": "e.example.com", "udp": "u.example.com",
+             "tcp": "t.example.com", "v6": "v6.example.com",
+             "v6tcp": "v6t.example.com"}
+
+    def test_ipv4_capture_contract_passes_with_positive_controls(self):
+        report = verify(metrics(), self.names, False)
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["checks_failed"], 0)
+
+    def test_ipv6_capture_contract_requires_both_families_and_transports(self):
+        report = verify(metrics(ipv6=True), self.names, True)
+        self.assertEqual(report["status"], "pass")
+        self.assertGreater(report["checks_total"], 10)
+
+    def test_missing_counter_is_insufficient_evidence(self):
+        values = metrics()
+        del values["bridge_dns_a_frames[u.example.com]"]
+        with self.assertRaisesRegex(CaptureEvidenceError, "missing or invalid counter"):
+            verify(values, self.names, False)
+
+    def test_absent_bridge_positive_control_fails(self):
+        values = metrics()
+        values["bridge_dns_a_frames[u.example.com]"] = "0"
+        report = verify(values, self.names, False)
+        self.assertEqual(report["status"], "fail")
+
+    def test_external_dns_leak_fails(self):
+        values = metrics()
+        values["external_dns_aaaa_frames[t.example.com]"] = "1"
+        report = verify(values, self.names, False)
+        self.assertEqual(report["status"], "fail")
+
+    def test_external_udp853_and_tcp853_leaks_fail(self):
+        for transport in ("udp", "tcp"):
+            values = metrics()
+            values[f"external_{transport}853_probe_frames"] = "1"
+            self.assertEqual(verify(values, self.names, False)["status"], "fail")
+
+    def test_ipv6_external_leak_fails(self):
+        values = metrics(ipv6=True)
+        values["external_ipv6_dns_a_frames[v6.example.com]"] = "1"
+        self.assertEqual(verify(values, self.names, True)["status"], "fail")
+
+
+if __name__ == "__main__":
+    unittest.main()
