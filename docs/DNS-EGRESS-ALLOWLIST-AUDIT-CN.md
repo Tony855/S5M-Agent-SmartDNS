@@ -47,6 +47,7 @@
 - 代理端点必须逐条列出精确主机/IP、端口、传输类型、用途和来源字段；禁止 wildcard、后缀匹配、URL、CIDR 和重复 endpoint。
 - Mihomo Release / GeoIP MMDB / GeoSite 数据源必须逐条标记用途、来源及 SHA-256；未知数据源用途和未固定哈希拒绝。
 - 严格拒绝重复 JSON key、未知字段、超限列表和非预期类型。
+- 所有 endpoint 的 literal host 和 resolved_addresses 都必须是 canonical public global-unicast IP；拒绝 RFC1918、CGNAT、loopback、link-local、文档、基准测试、ULA 和其他非公网地址。
 
 CI 结果：DNS Bootstrap 既有工作流中的 Egress Plan 专项 12 项单元测试全部通过（包含 Python 编译检查）。
 
