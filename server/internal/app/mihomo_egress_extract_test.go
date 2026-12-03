@@ -348,3 +348,16 @@ func TestExtractMihomoEgressRejectsHostnameDirectNameserver(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractMihomoEgressTreatsBareDNSAddressesAsUDP(t *testing.T) {
+	for _, key := range []string{"nameserver", "direct-nameserver"} {
+		config := "dns:\n  " + key + ":\n    - 1.1.1.1\n"
+		got, err := ExtractMihomoEgressCandidates(config)
+		if err != nil {
+			t.Fatalf("extract bare DNS endpoint from %s: %v", key, err)
+		}
+		if len(got) != 1 || got[0].Transport != "udp" || got[0].Port != 53 {
+			t.Errorf("bare DNS address in %s must be UDP/53, got %+v", key, got)
+		}
+	}
+}

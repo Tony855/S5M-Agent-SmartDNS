@@ -473,6 +473,11 @@ func collectDirectDNSEndpoints(out *[]MihomoEgressCandidate, value any, source s
 		if err != nil {
 			return fmt.Errorf("%s: %w", source, err)
 		}
+		// Mihomo interprets a bare DNS server address as UDP/53; explicit
+		// tcp://, tls://, quic:// and https:// schemes retain their transport.
+		if !strings.Contains(v, "://") {
+			transport = "udp"
+		}
 		if net.ParseIP(host) == nil {
 			return fmt.Errorf("%s entries must use literal-IP resolver endpoints", source)
 		}
@@ -506,6 +511,17 @@ func collectDNSEndpoints(out *[]MihomoEgressCandidate, value any, source string)
 			return fmt.Errorf("%s: %w", source, err)
 		}
 		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return nil
+		}
+		// Bare Mihomo DNS server addresses use UDP/53 unless a transport
+		// scheme (for example tcp:// or tls://) is explicitly supplied.
+		if !strings.Contains(v, "://") {
+			host, port, _, parseErr := candidateHostPort(v, 53)
+			if parseErr != nil {
+				return fmt.Errorf("%s: %w", source, parseErr)
+			}
+			*out = append(*out, MihomoEgressCandidate{Host: host, Port: port, Transport: "udp",
+				Purpose: "dns-upstream-routed", Source: source, DirectAllowlist: false})
 			return nil
 		}
 		if err := appendMihomoCandidate(out, v, 53, "dns-upstream-routed", source, false); err != nil {
