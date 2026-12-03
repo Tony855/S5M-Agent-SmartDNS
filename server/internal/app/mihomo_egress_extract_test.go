@@ -117,6 +117,8 @@ func TestExtractMihomoEgressRejectsUnknownProxyTransport(t *testing.T) {
 func TestExtractMihomoEgressRejectsMalformedProviderAndDNS(t *testing.T) {
 	for _, config := range []string{
 		"proxy-providers:\n  bad:\n    type: http\n",
+		"proxy-providers:\n  insecure:\n    type: http\n    url: http://provider.example.net/nodes.yaml\n",
+		"proxy-providers:\n  unsupported-port:\n    type: http\n    url: https://provider.example.net:9443/nodes.yaml\n",
 		"dns:\n  nameserver: 42\n",
 		"dns:\n  nameserver:\n    - https://*.example.net/dns-query\n",
 		"dns:\n  default-nameserver:\n    - tls://resolver.example.net\n",
@@ -125,6 +127,17 @@ func TestExtractMihomoEgressRejectsMalformedProviderAndDNS(t *testing.T) {
 		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
 			t.Errorf("expected malformed provider/DNS rejection for %q", config)
 		}
+	}
+}
+
+func TestExtractMihomoEgressAllowsHTTPSProxyProviderOnSupportedPort(t *testing.T) {
+	config := "proxy-providers:\n  remote:\n    type: http\n    url: https://provider.example.net:8443/nodes.yaml\n"
+	got, err := ExtractMihomoEgressCandidates(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Purpose != "proxy-provider" || got[0].Transport != "https" || got[0].Port != 8443 || got[0].DirectAllowlist {
+		t.Fatalf("unexpected remote provider inventory: %+v", got)
 	}
 }
 
