@@ -188,8 +188,8 @@ def load_plan(path: Path, *, now: datetime | None = None) -> dict:
     return validate_plan(value, now=now)
 
 
-def canonical_plan_hash(plan: dict) -> str:
-    validated = validate_plan(plan)
+def canonical_plan_hash(plan: dict, *, now: datetime | None = None) -> str:
+    validated = validate_plan(plan, now=now)
     payload = json.dumps(validated, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
     return hashlib.sha256(payload).hexdigest()
 
