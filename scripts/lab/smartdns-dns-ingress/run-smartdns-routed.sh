@@ -173,11 +173,12 @@ wait_for_quiet() {
 }
 assert_upstream_route() {
   local ns="$1" domain="$2" expected="$3" expected_log="$4" other_log="$5"
-  local a_before b_before
+  local a_before b_before expected_before unexpected
   a_before="$(log_count "$LOG_DIR/proxy-a.log")"
   b_before="$(log_count "$LOG_DIR/proxy-b.log")"
+  expected_before="$([[ "$expected_log" == "$LOG_DIR/proxy-a.log" ]] && echo "$a_before" || echo "$b_before")"
   ip netns exec "$ns" python3 "$ROOT/client-probe.py" "$domain" "$transport"
-  wait_for_log_increase "$expected_log" "$([[ "$expected_log" == "$LOG_DIR/proxy-a.log" ]] && echo "$a_before" || echo "$b_before")" || {
+  wait_for_log_increase "$expected_log" "$expected_before" || {
     echo "query $domain did not reach expected per-client SOCKS listener" >&2
     cat "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log" 2>/dev/null || true
     exit 1
@@ -186,6 +187,11 @@ assert_upstream_route() {
   grep -Fq "CONNECT $expected:853" "$expected_log" || {
     echo "query $domain did not select expected DoT upstream $expected:853" >&2
     cat "$expected_log" 2>/dev/null || true
+    exit 1
+  }
+  unexpected="$(tail -n "+$((expected_before + 1))" "$expected_log" | grep -Fvx "CONNECT $expected:853" || true)"
+  [[ -z "$unexpected" ]] || {
+    echo "query $domain also attempted an unexpected DoT upstream: $unexpected" >&2
     exit 1
   }
   if [[ "$other_log" == "$LOG_DIR/proxy-a.log" ]]; then
