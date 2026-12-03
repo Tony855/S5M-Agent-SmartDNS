@@ -493,7 +493,7 @@ func controllerHostFromMihomoRules(cfg map[string]interface{}) string {
 		if len(parts) != 3 || !strings.EqualFold(strings.TrimSpace(parts[0]), "DOMAIN") ||
 			!strings.EqualFold(strings.TrimSpace(parts[2]), "DIRECT") { continue }
 		host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(parts[1])), ".")
-		if host != "" && !strings.ContainsAny(host, " \\t\\r\\n/*+") { return host }
+		if host != "" && !strings.ContainsAny(host, " \t\r\n/*+") { return host }
 	}
 	return "bind.v2net.cc"
 }
@@ -503,7 +503,7 @@ func ensureV2NetDirectRule(cfg map[string]interface{}, controllerHosts ...string
 	host := ""
 	if len(controllerHosts) > 0 { host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(controllerHosts[0])), ".") }
 	if host == "" { host = "bind.v2net.cc" }
-	if host == "" || net.ParseIP(host) != nil || strings.ContainsAny(host, ", \\t\\r\\n/*+") { return false }
+	if host == "" || net.ParseIP(host) != nil || strings.ContainsAny(host, ", \t\r\n/*+") { return false }
 	raw, ok := cfg["rules"].([]interface{})
 	if !ok { raw = []interface{}{} }
 	rule := "DOMAIN," + host + ",DIRECT"
@@ -551,7 +551,7 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 	host := ""
 	if len(controllerHosts) > 0 { host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(controllerHosts[0])), ".") }
 	if host == "" { host = "bind.v2net.cc" }
-	if host == "" || net.ParseIP(host) != nil || strings.ContainsAny(host, ", \\t\\r\\n/*+") { host = "" }
+	if host == "" || net.ParseIP(host) != nil || strings.ContainsAny(host, ", \t\r\n/*+") { host = "" }
 	dns, ok := cfg["dns"].(map[string]interface{})
 	if !ok {
 		if _, exists := cfg["dns"]; exists { return false, fmt.Errorf("Mihomo dns 配置必须是对象") }
@@ -3138,7 +3138,7 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--validate-smartdns-ingress-before-service" {
 		if err := validateSmartDNSIngressBeforeServiceStart(); err != nil {
-			fmt.Fprintf(os.Stderr, "SmartDNS ingress service guard rejected startup: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "SmartDNS ingress service guard rejected startup: %v\n", err)
 			os.Exit(1)
 		}
 		return
