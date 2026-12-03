@@ -34,7 +34,9 @@ cleanup() {
   if [[ $NETWORK_CREATED -eq 1 ]]; then docker network rm "$NETWORK" >/dev/null 2>&1; fi
   if [[ $CONFIG_CREATED -eq 1 ]]; then rm -f -- "$CONFIG"; fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Never overwrite an existing guard configuration/table. The lab uses a unique
 # container name and config path, so it cannot target the production Agent.
@@ -53,10 +55,12 @@ if [[ ! -d /etc/s5m-agent-egress ]]; then
 fi
 docker network create "$NETWORK" >/dev/null
 NETWORK_CREATED=1
+docker network inspect "$NETWORK" >"$WORK/network-inspect.json"
 NET_ID="$(docker network inspect -f '{{.Id}}' "$NETWORK")"
 BRIDGE="br-${NET_ID:0:12}"
 docker run -d --name "$CONTAINER" --network "$NETWORK" nicolaka/netshoot:latest sleep infinity >/dev/null
 CONTAINER_CREATED=1
+docker inspect "$CONTAINER" >"$WORK/container-inspect.json"
 
 # The controller discovers the container's live bridge addresses and installs only its owned table.
 printf '{"version":1,"container":"%s","bootstrap_ipv4":[],"bootstrap_ipv6":[]}\n' "$CONTAINER" >"$CONFIG"
@@ -70,7 +74,6 @@ TABLE_PRESENT=1
 Q_EMBED="embed-$STAMP.invalid"
 Q_UDP="udp-$STAMP.invalid"
 Q_TCP="tcp-$STAMP.invalid"
-Q_DOT="dot-$STAMP.invalid"
 FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853)'
 tcpdump -U -n -i "$BRIDGE" -w "$WORK/bridge.pcap" "$FILTER" >/dev/null 2>&1 &
 CAP_PIDS+=("$!")
@@ -95,6 +98,8 @@ count_query() {
   echo "capture_timestamp_utc=$STAMP"
   echo "external_interface=$EXT_IF"
   echo "docker_bridge=$BRIDGE"
+  echo "docker_network_driver=$(docker network inspect -f '{{.Driver}}' "$NETWORK")"
+  echo "container_network_mode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$CONTAINER")"
   echo "container_resolv_conf:"
   docker exec "$CONTAINER" cat /etc/resolv.conf
   echo
