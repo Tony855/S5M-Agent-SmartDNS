@@ -2071,7 +2071,7 @@ func TestSetCentralRouteExclusionsKeepsCurrentManagedCIDRWithoutChange(t *testin
 			"fake-ip-filter-mode": "blacklist",
 			"fake-ip-filter": []interface{}{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"},
 			"nameserver-policy": map[string]interface{}{
-				"+.v2net.cc": []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"},
+				"bind.v2net.cc": []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"},
 			},
 		},
 		"rules": []interface{}{
