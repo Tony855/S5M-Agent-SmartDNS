@@ -926,6 +926,30 @@ func TestDecodeLimitedRejectsTrailingJSONAndOversizedBodies(t *testing.T) {
 	}
 }
 
+func TestRemoteAgentMihomoHealthyRequiresRuntimeRuleVerificationWhenReported(t *testing.T) {
+	cases := []struct {
+		name       string
+		online     bool
+		apiHealthy bool
+		status     map[string]any
+		want       bool
+	}{
+		{name: "legacy API-only Agent", online: true, apiHealthy: true, status: map[string]any{}, want: true},
+		{name: "verified runtime rules", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true}, want: true},
+		{name: "runtime rules mismatch", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": false}, want: false},
+		{name: "malformed runtime verification", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": "true"}, want: false},
+		{name: "API unavailable", online: true, apiHealthy: false, status: map[string]any{"mihomo_runtime_rules_verified": true}, want: false},
+		{name: "Agent offline", online: false, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true}, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := remoteAgentMihomoHealthy(tc.online, tc.apiHealthy, tc.status); got != tc.want {
+				t.Fatalf("remoteAgentMihomoHealthy() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHandleOverviewUsesDashboardRemoteAgentFieldNames(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "overview-agent-fields.db"))
 	if err != nil {

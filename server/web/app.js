@@ -357,13 +357,17 @@ createApp({
       const index = nodes.findIndex(node => String(node.machine_code || '') === String(code));
       if (index < 0) return;
       const previous = nodes[index] || {};
-      const healthy = status.mihomo_api_healthy === true || status.mihomo_healthy === true;
+      const apiHealthy = status.mihomo_api_healthy === true || status.mihomo_healthy === true;
+      const rulesVerificationReported = typeof status.mihomo_runtime_rules_verified === 'boolean';
+      const runtimeRulesVerified = rulesVerificationReported ? status.mihomo_runtime_rules_verified : null;
+      const healthy = apiHealthy && (!rulesVerificationReported || runtimeRulesVerified);
       nodes.splice(index, 1, {
         ...previous,
         hostname: String(status.hostname || previous.hostname || ''),
         online: true,
         healthy,
-        mihomo_api_online: healthy,
+        mihomo_api_online: apiHealthy,
+        mihomo_runtime_rules_verified: runtimeRulesVerified,
         mihomo_version: status.mihomo_version || previous.mihomo_version || '',
         // Heartbeat/status events must not refresh or overwrite telemetry. Only
         // an explicit server receive timestamp can advance the telemetry sample.

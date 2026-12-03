@@ -773,7 +773,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"machine_code":      code,
 				"hostname":          status["hostname"],
 				"online":            online,
-				"healthy":           online && healthy,
+				"healthy":           remoteAgentMihomoHealthy(online, healthy, status),
 				"mihomo_api_online": online && apiOnline,
 				"mihomo_runtime_rules_verified": status["mihomo_runtime_rules_verified"],
 				"mihomo_version":    status["mihomo_version"],
@@ -820,6 +820,20 @@ func countRemoteAgentOnline(nodes []map[string]any) int {
 		}
 	}
 	return count
+}
+
+// remoteAgentMihomoHealthy keeps API reachability distinct from active rule
+// verification. Legacy Agents that do not report the new field retain the
+// previous API-only health behavior; new Agents must pass the rule read-back.
+func remoteAgentMihomoHealthy(online, apiHealthy bool, status map[string]any) bool {
+	if !online || !apiHealthy {
+		return false
+	}
+	if value, exists := status["mihomo_runtime_rules_verified"]; exists {
+		verified, ok := value.(bool)
+		return ok && verified
+	}
+	return true
 }
 
 func countRemoteMihomoHealthy(nodes []map[string]any) int {
