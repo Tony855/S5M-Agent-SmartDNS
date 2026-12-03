@@ -31,7 +31,7 @@ class ConfigTests(unittest.TestCase):
         }
 
     def test_valid_config(self):
-        cfg = guard.load_config(self.write(self.valid()))
+        cfg = guard.load_config(self.write(self.valid()), require_root=False)
         self.assertEqual(cfg["container"], "s5m-agent")
         self.assertEqual([str(x) for x in cfg["bootstrap"][4]], ["223.5.5.5", "223.6.6.6"])
 
@@ -43,21 +43,21 @@ class ConfigTests(unittest.TestCase):
         cfg = self.valid()
         cfg["bootstrap_ipv4"] = ["dns.example.test"]
         with self.assertRaises(guard.GuardError):
-            guard.load_config(self.write(cfg))
+            guard.load_config(self.write(cfg), require_root=False)
         cfg = self.valid()
         cfg["bootstrap_ipv4"] = ["2001:4860:4860::8888"]
         with self.assertRaises(guard.GuardError):
-            guard.load_config(self.write(cfg))
+            guard.load_config(self.write(cfg), require_root=False)
 
     def test_rejects_extra_keys_and_duplicate_addresses(self):
         cfg = self.valid()
         cfg["allow_doh"] = True
         with self.assertRaises(guard.GuardError):
-            guard.load_config(self.write(cfg))
+            guard.load_config(self.write(cfg), require_root=False)
         cfg = self.valid()
         cfg["bootstrap_ipv4"] = ["223.5.5.5", "223.5.5.5"]
         with self.assertRaises(guard.GuardError):
-            guard.load_config(self.write(cfg))
+            guard.load_config(self.write(cfg), require_root=False)
 
 
 class FirewallPolicyTests(unittest.TestCase):
