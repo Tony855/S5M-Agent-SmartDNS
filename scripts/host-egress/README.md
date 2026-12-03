@@ -8,13 +8,14 @@ client-to-Agent DNS ingress.
 
 For the live IP addresses discovered from the named, running, unprivileged
 Docker container, the controller installs one owned nftables table in the
-host `inet` family and a `forward` base chain:
+host `inet` family with separate `input` and `forward` base chains:
 
 - Drop direct UDP/53 and TCP/53 from the Agent container.
 - Drop UDP/853 (including direct DoQ) from the Agent container.
 - Drop TCP/853 except to the literal IPv4/IPv6 bootstrap resolver addresses
   explicitly listed in the root-owned configuration.
-- Apply/remove operations are serialized by a root-owned, symlink-resistant flock lock under `/run/s5m-agent-egress`.\n- It does not change Docker networks, routes, NAT, or any other nftables table.
+- Apply/remove operations are serialized by a root-owned, symlink-resistant flock lock under `/run/s5m-agent-egress`.
+- It does not change Docker networks, routes, NAT, or any other nftables table.
 
 The rules are scoped to the Agent container's current bridge IP addresses.
 Re-run `apply` after container recreation or network-address changes.
