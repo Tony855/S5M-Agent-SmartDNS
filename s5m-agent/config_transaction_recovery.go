@@ -33,7 +33,7 @@ var (
 	configTransactionRecoveryMu sync.Mutex
 	transactionWriteRecoveryRecord = writeConfigTransactionRecoveryRecord
 	transactionStopSmartDNS = smartDNSServiceStop
-	transactionSmartDNSProcessRunning = func() bool { return exec.Command("pidof", "smartdns").Run() == nil },
+	transactionSmartDNSProcessRunning = func() bool { return exec.Command("pidof", "smartdns").Run() == nil }
 	transactionRestoreFileSnapshot = restoreFileSnapshot
 )
 
