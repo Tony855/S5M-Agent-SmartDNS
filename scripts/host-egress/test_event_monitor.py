@@ -24,16 +24,17 @@ class EventFilterTests(unittest.TestCase):
             self.assertFalse(events.reconcile(Path("/unused")))
     def test_monitor_subscribes_to_container_and_network_events_without_and_filter(self):
         with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \
-             patch.object(events,"reconcile",return_value=True), \
-             patch.object(events,"subprocess") as sub:
-            sub.PIPE=subprocess.PIPE
+             patch.object(events,"reconcile",return_value=True):
             class EmptyProcess:
                 stdout=io.StringIO("")
                 def wait(self): return 0
                 def poll(self): return 0
-            sub.Popen.return_value=EmptyProcess()
-            events.monitor(Path("/unused"),stop_after_disconnect=True)
-            command=sub.Popen.call_args.args[0]
+            commands=[]
+            def fake_popen(command, **kwargs):
+                commands.append(command)
+                return EmptyProcess()
+            events.monitor(Path("/unused"),popen=fake_popen,stop_after_disconnect=True)
+            command=commands[0]
         self.assertIn("type=container",command)
         self.assertIn("type=network",command)
         self.assertNotIn("container=s5m-agent",command)
