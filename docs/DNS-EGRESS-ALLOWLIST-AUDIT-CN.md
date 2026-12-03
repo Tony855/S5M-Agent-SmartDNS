@@ -255,3 +255,9 @@ Dockerfile 通过 HTTPS Git fetch 固定提交 SHA，并在 checkout 后比较 `
 - 普通 DNS upstream 继续标记为 routed-only；不能把其域名/IP误纳入数据下载直连白名单。
 
 因此，工作包 8 仍为**部分完成**。在 GeoIP/GeoSite 与 Proxy Provider 下载链完成来源固定、重定向/代理路由边界、摘要验证和故障回滚之前，不应声称运行时所有外部下载源已治理，也不能把未知下载目的地写入 nftables allowlist。下一步需分别为 GeoIP/GeoSite 和远程 Provider 设计可审计的下载/缓存事务；若 Mihomo 内核下载器无法提供足够的可验证性，应由受控下载层预取并校验，再以本地文件路径交给内核。
+
+## 14. 远程 Proxy Provider 的传输层前置约束
+
+在端点提取阶段增加了 fail-closed 约束：所有非 file 类型的远程 `proxy-providers.*.url` 必须使用 HTTPS，且仅接受端口 443 或 8443；HTTP、其他明文协议和未批准端口在配置进入后续 Plan 编译前即被拒绝。回归测试覆盖 HTTP 拒绝、HTTPS 9443 拒绝，以及 HTTPS 8443 保留为 routed-only 候选。
+
+此修复仅收紧 URL 的传输层边界，不等于 Provider 下载链已经完成治理。当前仍未由受控下载器接管其请求，也未实现 Provider 内容摘要来源认证、受限重定向、缓存原子替换、刷新失败回滚及运行态下载目的地证明；因此 Provider 下载目的地不得加入普通直连 allowlist，工作包 8 仍为部分完成。
