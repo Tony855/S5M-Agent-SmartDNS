@@ -17,6 +17,14 @@
 
 默认共享故障切换模式：客户端 → Mihomo DNS（Fake-IP / TUN 劫持）→ SmartDNS（127.0.0.1:6053）→ SMARTDNS-PROXY fallback → 当前机器可用的已启用代理节点。该组与普通 PROXY 选择组相互独立。无可用代理时，SmartDNS 进程规则指向 REJECT。
 
+## per-client 模式的 DNS 分流边界（当前限制）
+
+当前 per-client 生成配置会为每个客户端 CIDR 建立独立的 6055 UDP/TCP ingress、SmartDNS group 和 Mihomo SOCKS Listener。每个客户端 group 当前只生成 Cloudflare/Google DoT 上游，并通过该客户端专属 SOCKS Listener 出口。配置中另外存在的 6054 `china-dot` listener 及 AliDNS/DNSPod 上游，是供 Mihomo 共享模式 `geosite:cn` → `127.0.0.1:6054` 使用的独立路径。
+
+**不要假定 6055 per-client 请求会自动继承 6054 的 `china-dot` 分流。** 直接发往 6055 的客户端请求会按来源 CIDR 命中 per-client group；当前生成器没有为该入口生成 `geosite:cn` / 域名规则，也没有把国内 DoT 上游绑定到每个客户端 group。因此，现阶段不能宣称 per-client 入口同时具备国内/国际域名分流。若客户端需要 per-client 出口隔离，应直接查询已验收的 6055 ingress；若需要国内域名分流，必须先设计并验证同时保留客户端身份与专属代理出口的域名级路由，不能简单改指向共享 6054，否则会失去 per-client 身份边界。
+
+这是当前生成配置的能力边界，不代表 6055 的客户端隔离已经在真实 LAN 上完成验收。还必须验证原始来源 IP、UDP/TCP、每个 group 的实际上游连接和公网出口，并补充国内/国际域名的端到端用例后，才能开放该组合能力。
+
 SmartDNS 示例配置见 `smartdns-cache.conf.example`。请按安装包版本核对指令兼容性。
 
 ## Mihomo 配置片段
