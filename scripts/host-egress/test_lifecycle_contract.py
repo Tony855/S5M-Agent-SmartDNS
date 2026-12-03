@@ -27,7 +27,7 @@ class LifecycleUnitContractTests(unittest.TestCase):
     def test_event_monitor_and_timer_share_controller_reconcile_path(self):
         monitor = (ROOT / "event_monitor.py").read_text()
         self.assertIn("controller.apply(config_path)", monitor)
-        self.assertIn('"docker", "events"', monitor)
+        self.assertIn('"docker","events"', monitor)
         self.assertIn('"type=container"', monitor)
         self.assertIn('"type=network"', monitor)
         self.assertNotIn('"container={name}"', monitor)
