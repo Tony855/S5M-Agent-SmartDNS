@@ -1,0 +1,248 @@
+package app
+
+import (
+	"fmt"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// MihomoEgressCandidate is an inventory record, not an authorization to open
+// an egress path. DNS upstreams are explicitly marked routed-only.
+type MihomoEgressCandidate struct {
+	Host            string `json:"host"`
+	Port            int    `json:"port"`
+	Transport       string `json:"transport"`
+	Purpose         string `json:"purpose"`
+	Source          string `json:"source"`
+	DirectAllowlist  bool   `json:"direct_allowlist"`
+}
+
+func candidateHostPort(raw string, defaultPort int) (string, int, string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.ContainsAny(raw, "*+/ ") {
+		return "", 0, "", fmt.Errorf("endpoint must be one exact host")
+	}
+	transport := "tcp"
+	host := ""
+	port := defaultPort
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil || u.Fragment != "" {
+			return "", 0, "", fmt.Errorf("invalid endpoint URL")
+		}
+		switch strings.ToLower(u.Scheme) {
+		case "https":
+			transport, port = "https", 443
+		case "http":
+			transport, port = "http", 80
+		case "tls":
+			transport, port = "tls", 853
+		case "quic":
+			transport, port = "quic", 853
+		case "udp":
+			transport, port = "udp", 53
+		case "tcp":
+			transport = "tcp"
+		case "ws":
+			transport, port = "ws", 80
+		case "wss":
+			transport, port = "wss", 443
+		default:
+			return "", 0, "", fmt.Errorf("unsupported endpoint scheme %q", u.Scheme)
+		}
+		host = u.Hostname()
+		if explicit := u.Port(); explicit != "" {
+			parsed, err := strconv.Atoi(explicit)
+			if err != nil || parsed < 1 || parsed > 65535 {
+				return "", 0, "", fmt.Errorf("invalid endpoint port")
+			}
+			port = parsed
+		}
+	} else {
+		if h, p, err := net.SplitHostPort(raw); err == nil {
+			host = h
+			parsed, convErr := strconv.Atoi(p)
+			if convErr != nil || parsed < 1 || parsed > 65535 {
+				return "", 0, "", fmt.Errorf("invalid endpoint port")
+			}
+			port = parsed
+		} else if net.ParseIP(raw) != nil {
+			host = raw
+		} else if strings.Count(raw, ":") == 1 {
+			parts := strings.SplitN(raw, ":", 2)
+			host = parts[0]
+			parsed, convErr := strconv.Atoi(parts[1])
+			if convErr != nil || parsed < 1 || parsed > 65535 {
+				return "", 0, "", fmt.Errorf("invalid endpoint port")
+			}
+			port = parsed
+		} else {
+			host = raw
+		}
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		host = ip.String()
+	} else {
+		host = strings.ToLower(host)
+		if len(host) > 253 || strings.HasSuffix(host, ".") || strings.ContainsAny(host, "_%") {
+			return "", 0, "", fmt.Errorf("invalid exact hostname")
+		}
+		for _, label := range strings.Split(host, ".") {
+			if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+				return "", 0, "", fmt.Errorf("invalid exact hostname")
+			}
+			for _, r := range label {
+				if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+					return "", 0, "", fmt.Errorf("invalid exact hostname")
+				}
+			}
+		}
+	}
+	if port < 1 || port > 65535 {
+		return "", 0, "", fmt.Errorf("invalid endpoint port")
+	}
+	return host, port, transport, nil
+}
+
+func appendMihomoCandidate(out *[]MihomoEgressCandidate, raw string, defaultPort int, purpose, source string, direct bool) error {
+	host, port, transport, err := candidateHostPort(raw, defaultPort)
+	if err != nil {
+		return fmt.Errorf("%s: %w", source, err)
+	}
+	*out = append(*out, MihomoEgressCandidate{
+		Host: host, Port: port, Transport: transport, Purpose: purpose,
+		Source: source, DirectAllowlist: direct,
+	})
+	return nil
+}
+
+// ExtractMihomoEgressCandidates inventories concrete proxy, provider and DNS
+// endpoint declarations from a fully merged Mihomo YAML document. It does not
+// resolve DNS, follow redirects, infer controller URLs, or render firewall
+// rules. Only proxy-node endpoints are eligible for later direct allowlisting;
+// provider downloads and normal DNS upstreams are not.
+func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, error) {
+	var root map[string]any
+	if err := yaml.Unmarshal([]byte(document), &root); err != nil {
+		return nil, fmt.Errorf("parse Mihomo YAML: %w", err)
+	}
+	if len(root) == 0 {
+		return nil, fmt.Errorf("Mihomo config must be a non-empty mapping")
+	}
+	out := make([]MihomoEgressCandidate, 0)
+	if raw, ok := root["proxies"]; ok && raw != nil {
+		items, ok := raw.([]any)
+		if !ok {
+			return nil, fmt.Errorf("proxies must be a sequence")
+		}
+		for i, item := range items {
+			proxy, ok := item.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("proxies[%d] must be a mapping", i)
+			}
+			name, _ := proxy["name"].(string)
+			server, ok := proxy["server"].(string)
+			if !ok || strings.TrimSpace(name) == "" {
+				return nil, fmt.Errorf("proxies[%d] requires name and exact server", i)
+			}
+			portValue, ok := proxy["port"]
+			if !ok {
+				return nil, fmt.Errorf("proxy %q requires port", name)
+			}
+			port, ok := numericPort(portValue)
+			if !ok {
+				return nil, fmt.Errorf("proxy %q has invalid port", name)
+			}
+			if err := appendMihomoCandidate(&out, net.JoinHostPort(server, strconv.Itoa(port)), port,
+				"proxy-node", fmt.Sprintf("proxies[%d].server", i), true); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if raw, ok := root["proxy-providers"]; ok && raw != nil {
+		providers, ok := raw.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("proxy-providers must be a mapping")
+		}
+		for name, value := range providers {
+			provider, ok := value.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("proxy-provider %q must be a mapping", name)
+			}
+			kind, _ := provider["type"].(string)
+			if strings.EqualFold(kind, "file") {
+				continue
+			}
+			rawURL, ok := provider["url"].(string)
+			if !ok || rawURL == "" {
+				return nil, fmt.Errorf("remote proxy-provider %q requires url", name)
+			}
+			if err := appendMihomoCandidate(&out, rawURL, 0, "proxy-provider",
+				"proxy-providers."+name+".url", false); err != nil {
+				return nil, err
+			}
+		}
+	}
+	dns, _ := root["dns"].(map[string]any)
+	for _, key := range []string{"default-nameserver", "proxy-server-nameserver", "nameserver", "fallback"} {
+		if value, exists := dns[key]; exists {
+			if err := collectDNSEndpoints(&out, value, "dns."+key); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if policies, ok := dns["nameserver-policy"].(map[string]any); ok {
+		for domain, value := range policies {
+			if err := collectDNSEndpoints(&out, value, "dns.nameserver-policy."+domain); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+func numericPort(value any) (int, bool) {
+	switch v := value.(type) {
+	case int:
+		return v, v >= 1 && v <= 65535
+	case uint64:
+		return int(v), v >= 1 && v <= 65535
+	case float64:
+		n := int(v)
+		return n, v == float64(n) && n >= 1 && n <= 65535
+	default:
+		return 0, false
+	}
+}
+
+func collectDNSEndpoints(out *[]MihomoEgressCandidate, value any, source string) error {
+	switch v := value.(type) {
+	case string:
+		// Ignore local listeners; they are not host egress destinations.
+		host, _, _, err := candidateHostPort(v, 53)
+		if err != nil {
+			return fmt.Errorf("%s: %w", source, err)
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return nil
+		}
+		if err := appendMihomoCandidate(out, v, 53, "dns-upstream-routed", source, false); err != nil {
+			return err
+		}
+	case []any:
+		for i, item := range v {
+			if err := collectDNSEndpoints(out, item, fmt.Sprintf("%s[%d]", source, i)); err != nil {
+				return err
+			}
+		}
+	case nil:
+		return nil
+	default:
+		return fmt.Errorf("%s must be a string or sequence of strings", source)
+	}
+	return nil
+}
