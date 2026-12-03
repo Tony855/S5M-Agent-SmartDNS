@@ -209,10 +209,17 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			if !ok {
 				return nil, fmt.Errorf("proxy %q has invalid port", name)
 			}
+			transport, err := proxyNetworkTransport(proxy["type"])
+			if err != nil {
+				return nil, fmt.Errorf("proxy %q: %w", name, err)
+			}
 			if err := appendMihomoCandidate(&out, net.JoinHostPort(server, strconv.Itoa(port)), port,
 				"proxy-node", fmt.Sprintf("proxies[%d].server", i), true); err != nil {
 				return nil, err
 			}
+			// The proxy protocol determines the outer socket transport. Do not
+			// silently classify UDP-based tunnels as TCP firewall destinations.
+			out[len(out)-1].Transport = transport
 		}
 	}
 	if raw, ok := root["proxy-providers"]; ok && raw != nil {
@@ -262,6 +269,25 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 		}
 	}
 	return out, nil
+}
+
+// proxyNetworkTransport maps supported Mihomo proxy protocols to their
+// outer network transport. Unknown protocols fail closed rather than being
+// guessed as TCP, because that guess could produce an incomplete firewall plan.
+func proxyNetworkTransport(value any) (string, error) {
+	kind, ok := value.(string)
+	if !ok || strings.TrimSpace(kind) == "" {
+		return "", fmt.Errorf("proxy type is required to determine network transport")
+	}
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "hysteria", "hysteria2", "tuic", "wireguard":
+		return "udp", nil
+	case "ss", "shadowsocks", "shadowsocksr", "vmess", "vless", "trojan",
+		"snell", "http", "socks", "socks5", "ssh", "anytls":
+		return "tcp", nil
+	default:
+		return "", fmt.Errorf("unsupported proxy type %q; refusing to guess TCP/UDP transport", kind)
+	}
 }
 
 func numericPort(value any) (int, bool) {
