@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 MODULE = Path(__file__).with_name("plan.py")
@@ -168,7 +168,7 @@ class EgressPlanTests(unittest.TestCase):
             item = valid_plan()
             cli_now = datetime.now(timezone.utc).replace(microsecond=0)
             item["generated_at"] = cli_now.isoformat().replace("+00:00", "Z")
-            item["expires_at"] = (cli_now + __import__("datetime").timedelta(minutes=30)).isoformat().replace("+00:00", "Z")
+            item["expires_at"] = (cli_now + timedelta(minutes=30)).isoformat().replace("+00:00", "Z")
             item["config_sha256"] = hashlib.sha256(config_raw).hexdigest()
             plan_path = root / "plan.json"
             plan_path.write_text(json.dumps(item), encoding="utf-8")
