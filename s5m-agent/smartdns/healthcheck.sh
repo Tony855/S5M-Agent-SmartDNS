@@ -81,7 +81,7 @@ fi
 
 pidof smartdns >/dev/null 2>&1 || fail "SmartDNS process is not running"
 
-# Require real A and AAAA address records over both transports.
+# Require real A records; AAAA accepts NOERROR/NODATA or a valid IPv6 answer over both transports.
 run_dns_probe "primary UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=2 +tries=1 +short @127.0.0.1 -p 6053 example.com A
 run_dns_response_probe "primary UDP AAAA" dig +time=2 +tries=1 +noall +comments @127.0.0.1 -p 6053 cloudflare.com AAAA
 run_dns_probe "primary TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6053 example.com A
