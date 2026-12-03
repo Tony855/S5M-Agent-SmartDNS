@@ -22,6 +22,22 @@ class EventFilterTests(unittest.TestCase):
     def test_reconcile_failure_is_not_reported_as_success(self):
         with patch.object(events.controller,"apply",side_effect=events.controller.GuardError("stopped")):
             self.assertFalse(events.reconcile(Path("/unused")))
+    def test_monitor_subscribes_to_container_and_network_events_without_and_filter(self):
+        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \
+             patch.object(events,"reconcile",return_value=True), \
+             patch.object(events,"subprocess") as sub:
+            sub.PIPE=subprocess.PIPE
+            class EmptyProcess:
+                stdout=io.StringIO("")
+                def wait(self): return 0
+                def poll(self): return 0
+            sub.Popen.return_value=EmptyProcess()
+            events.monitor(Path("/unused"),stop_after_disconnect=True)
+            command=sub.Popen.call_args.args[0]
+        self.assertIn("type=container",command)
+        self.assertIn("type=network",command)
+        self.assertNotIn("container=s5m-agent",command)
+
     def test_monitor_reconciles_on_start_and_matching_event(self):
         event=json.dumps({"Type":"container","Action":"start","Actor":{"Attributes":{"name":"s5m-agent"}}})+"\n"
         class FakeProcess:

@@ -13,7 +13,9 @@ def event_requires_reconcile(event: dict, container_name: str) -> bool:
     kind, action = event.get("Type"), event.get("Action") or event.get("status")
     if not isinstance(action, str): return False
     action = action.lower()
-    if kind == "container":
+    # Some Docker CLI/API versions omit Type from the JSON event formatter;
+    # Actor.Attributes.name still identifies a filtered container event.
+    if kind in (None, "container"):
         attrs = (event.get("Actor") or {}).get("Attributes") or {}
         name = attrs.get("name", "")
         return isinstance(name, str) and name.lstrip("/") == container_name and action in CONTAINER_ACTIONS
@@ -38,7 +40,7 @@ def monitor(config_path: Path, *, popen=subprocess.Popen, sleep=time.sleep, max_
         proc = None
         try:
             proc = popen(["docker","events","--filter","type=container","--filter","type=network",
-                          "--filter",f"container={name}","--format","{{json .}}"],
+                          "--format","{{json .}}"],
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
             reconcile(config_path)
             if proc.stdout is None: raise OSError("Docker event stream has no stdout")

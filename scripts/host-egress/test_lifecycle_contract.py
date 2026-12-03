@@ -30,6 +30,7 @@ class LifecycleUnitContractTests(unittest.TestCase):
         self.assertIn('"docker", "events"', monitor)
         self.assertIn('"type=container"', monitor)
         self.assertIn('"type=network"', monitor)
+        self.assertNotIn('"container={name}"', monitor)
         self.assertIn("backoff = min(max_backoff, backoff * 2)", monitor)
 
     def test_timer_reconciles_after_boot_and_on_interval(self):

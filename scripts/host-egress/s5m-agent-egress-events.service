@@ -2,7 +2,6 @@
 Description=S5M Agent Docker lifecycle event watcher for DNS egress guard
 Wants=network-online.target docker.service
 After=network-online.target docker.service
-Requires=docker.service
 ConditionPathExists=/etc/s5m-agent-egress/config.json
 
 [Service]
