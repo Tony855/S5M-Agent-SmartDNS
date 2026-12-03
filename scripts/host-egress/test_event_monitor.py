@@ -16,7 +16,7 @@ class EventFilterTests(unittest.TestCase):
         self.assertFalse(events.event_requires_reconcile({"Type":"image","Action":"pull"},"s5m-agent"))
         self.assertFalse(events.event_requires_reconcile({},"s5m-agent"))
 
-    def test_malformed_actor_shapes_are_ignored_by_event_filter(self):
+    def test_malformed_actor_shapes_are_rejected_by_event_filter(self):
         for actor in ("not-an-object", [], 7, {"Attributes": "not-an-object"},
                       {"Attributes": []}, {"Attributes": {"name": []}}):
             event={"Type":"container","Action":"start","Actor":actor}
@@ -61,6 +61,21 @@ class EventFilterTests(unittest.TestCase):
         self.assertIn("type=network",command)
         self.assertNotIn("container=s5m-agent",command)
         self.assertIs(popen_kwargs[0]["stderr"],subprocess.DEVNULL)
+
+    def test_malformed_json_line_forces_reconcile_and_monitor_continues(self):
+        valid=json.dumps({"Type":"container","Action":"start",
+                          "Actor":{"Attributes":{"name":"s5m-agent"}}})+"\\n"
+        class FakeProcess:
+            stdout=io.StringIO("{not-json}\\n"+valid)
+            def wait(self): return 0
+            def poll(self): return 0
+        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \\
+             patch.object(events,"reconcile",return_value=True) as rec:
+            self.assertEqual(events.monitor(Path("/unused"),popen=lambda *a,**k: FakeProcess(),
+                                            stop_after_disconnect=True),0)
+        # Startup reconciliation, malformed-line fail-safe reconciliation,
+        # then the matching lifecycle event must all be observed.
+        self.assertEqual(rec.call_count,3)
 
     def test_monitor_reconciles_on_start_and_matching_event(self):
         event=json.dumps({"Type":"container","Action":"start","Actor":{"Attributes":{"name":"s5m-agent"}}})+"\n"
