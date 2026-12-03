@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1129,5 +1130,20 @@ func TestRouterOSCapabilityGuardRunsAtSharedTransactionBoundary(t *testing.T) {
 	}
 	if applyCalled {
 		t.Fatal("SmartDNS apply ran before RouterOS capability validation")
+	}
+}
+
+
+func TestConfigTransactionRollbackStateReportsOnlyObservedOutcomes(t *testing.T) {
+	if got := configTransactionRollbackState(errors.New("failure before rollback")); got != "not_reported" {
+		t.Fatalf("unclassified failure state = %q, want not_reported", got)
+	}
+	wrappedSuccess := fmt.Errorf("outer context: %w", &configTransactionRollbackError{cause: errors.New("apply failed"), state: "succeeded"})
+	if got := configTransactionRollbackState(wrappedSuccess); got != "succeeded" {
+		t.Fatalf("wrapped rollback success state = %q, want succeeded", got)
+	}
+	wrappedFailure := fmt.Errorf("outer context: %w", &configTransactionRollbackError{cause: errors.New("apply and rollback failed"), state: "failed"})
+	if got := configTransactionRollbackState(wrappedFailure); got != "failed" {
+		t.Fatalf("wrapped rollback failure state = %q, want failed", got)
 	}
 }
