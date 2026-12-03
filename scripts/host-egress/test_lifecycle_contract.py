@@ -15,6 +15,23 @@ class LifecycleUnitContractTests(unittest.TestCase):
         self.assertIn("ProtectSystem=strict", service)
         self.assertNotIn("ExecStartPre=-", service)
 
+    def test_event_service_is_restarted_and_runs_host_monitor(self):
+        service = (ROOT / "s5m-agent-egress-events.service").read_text()
+        self.assertIn("Type=simple", service)
+        self.assertIn("event_monitor.py monitor", service)
+        self.assertIn("Restart=always", service)
+        self.assertIn("After=network-online.target docker.service", service)
+        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN", service)
+        self.assertIn("ProtectSystem=strict", service)
+
+    def test_event_monitor_and_timer_share_controller_reconcile_path(self):
+        monitor = (ROOT / "event_monitor.py").read_text()
+        self.assertIn("controller.apply(config_path)", monitor)
+        self.assertIn('"docker", "events"', monitor)
+        self.assertIn('"type=container"', monitor)
+        self.assertIn('"type=network"', monitor)
+        self.assertIn("backoff = min(max_backoff, backoff * 2)", monitor)
+
     def test_timer_reconciles_after_boot_and_on_interval(self):
         timer = (ROOT / "s5m-agent-egress.timer").read_text()
         self.assertIn("OnBootSec=5s", timer)
@@ -54,6 +71,8 @@ class LifecycleUnitContractTests(unittest.TestCase):
         installer = (ROOT / "install-host-controller.sh").read_text()
         self.assertLess(installer.index('controller.py" check'), installer.index('install -d'))
         self.assertIn("systemctl enable --now s5m-agent-egress.timer", installer)
+        self.assertIn("systemctl enable --now s5m-agent-egress-events.service", installer)
+        self.assertIn("event_monitor.py", installer)
         self.assertIn("systemctl start s5m-agent-egress.service", installer)
         self.assertNotIn("docker compose", installer)
         self.assertNotIn("docker restart", installer)

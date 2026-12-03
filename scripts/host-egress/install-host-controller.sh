@@ -23,14 +23,17 @@ python3 "$ROOT/controller.py" check --config "$CONFIG"
 
 install -d -o root -g root -m 0755 "$DEST" /etc/s5m-agent-egress
 install -o root -g root -m 0755 "$ROOT/controller.py" "$DEST/controller.py"
-python3 -m py_compile "$DEST/controller.py"
+install -o root -g root -m 0755 "$ROOT/event_monitor.py" "$DEST/event_monitor.py"
+python3 -m py_compile "$DEST/controller.py" "$DEST/event_monitor.py"
 rm -rf "$DEST/__pycache__"
 install -o root -g root -m 0644 "$ROOT/s5m-agent-egress.service" /etc/systemd/system/s5m-agent-egress.service
 install -o root -g root -m 0644 "$ROOT/s5m-agent-egress.timer" /etc/systemd/system/s5m-agent-egress.timer
+install -o root -g root -m 0644 "$ROOT/s5m-agent-egress-events.service" /etc/systemd/system/s5m-agent-egress-events.service
 
 systemctl daemon-reload
 systemctl enable --now s5m-agent-egress.timer
-# Apply immediately; the timer then bounds ordinary container-IP drift to its
-# reconciliation interval. This is not an event-driven or readiness proof.
+# Event-driven reconciliation handles lifecycle changes; the timer is the
+# fallback for lost events and Docker daemon restarts.
+systemctl enable --now s5m-agent-egress-events.service
 systemctl start s5m-agent-egress.service
-systemctl --no-pager --full status s5m-agent-egress.timer
+systemctl --no-pager --full status s5m-agent-egress.timer s5m-agent-egress-events.service

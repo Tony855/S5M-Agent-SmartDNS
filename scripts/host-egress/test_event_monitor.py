@@ -1,0 +1,37 @@
+import importlib.util, io, json, subprocess, unittest
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parent
+spec=importlib.util.spec_from_file_location("s5m_agent_egress_events",ROOT/"event_monitor.py")
+events=importlib.util.module_from_spec(spec); spec.loader.exec_module(events)
+
+class EventFilterTests(unittest.TestCase):
+    def test_container_lifecycle_actions(self):
+        for action in ("create","start","restart","stop","die","destroy","rename"):
+            self.assertTrue(events.event_requires_reconcile({"Type":"container","Action":action,
+                "Actor":{"Attributes":{"name":"/s5m-agent"}}},"s5m-agent"))
+    def test_ignores_other_container_and_event_types(self):
+        self.assertFalse(events.event_requires_reconcile({"Type":"container","Action":"start",
+            "Actor":{"Attributes":{"name":"other"}}},"s5m-agent"))
+        self.assertFalse(events.event_requires_reconcile({"Type":"image","Action":"pull"},"s5m-agent"))
+        self.assertFalse(events.event_requires_reconcile({},"s5m-agent"))
+    def test_network_topology_actions(self):
+        for action in ("connect","disconnect","create","destroy","remove"):
+            self.assertTrue(events.event_requires_reconcile({"Type":"network","Action":action},"s5m-agent"))
+        self.assertFalse(events.event_requires_reconcile({"Type":"network","Action":"other"},"s5m-agent"))
+    def test_reconcile_failure_is_not_reported_as_success(self):
+        with patch.object(events.controller,"apply",side_effect=events.controller.GuardError("stopped")):
+            self.assertFalse(events.reconcile(Path("/unused")))
+    def test_monitor_reconciles_on_start_and_matching_event(self):
+        event=json.dumps({"Type":"container","Action":"start","Actor":{"Attributes":{"name":"s5m-agent"}}})+"\n"
+        class FakeProcess:
+            stdout=io.StringIO(event)
+            def wait(self): return 0
+            def poll(self): return 0
+        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \
+             patch.object(events,"reconcile",return_value=True) as rec, patch.object(events,"subprocess") as sub:
+            sub.PIPE=subprocess.PIPE; sub.Popen.return_value=FakeProcess()
+            self.assertEqual(events.monitor(Path("/unused"),stop_after_disconnect=True),0)
+        self.assertEqual(rec.call_count,2)
+
+if __name__=="__main__": unittest.main()
