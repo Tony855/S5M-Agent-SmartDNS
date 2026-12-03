@@ -2306,6 +2306,7 @@ func TestEnsureV2NetDNSBootstrapMigratesLegacyBroadPolicyToExactController(t *te
 func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	cfg := map[string]interface{}{
 		"dns": map[string]interface{}{
+			"respect-rules": false,
 			"fake-ip-filter-mode": "whitelist",
 			"fake-ip-filter": []interface{}{"*.lan"},
 			"nameserver-policy": map[string]interface{}{
@@ -2333,6 +2334,9 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	}
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("existing DNS policy was not preserved: %#v", policy)
+	}
+	if dns["respect-rules"] != true {
+		t.Fatalf("Mihomo DNS must respect proxy routing rules: respect-rules=%#v", dns["respect-rules"])
 	}
 	if dns["fake-ip-filter-mode"] != "blacklist" {
 		t.Fatalf("controller hostname must not use Fake-IP: mode=%#v", dns["fake-ip-filter-mode"])
