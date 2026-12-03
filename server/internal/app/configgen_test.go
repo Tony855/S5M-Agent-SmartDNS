@@ -1631,6 +1631,18 @@ func TestSmartDNSProcessRoutingRulePrecedesAllTerminalPolicies(t *testing.T) {
 	}
 }
 
+func TestGeneratedAgentConfigScopesBootstrapPolicyToConfiguredControllerHost(t *testing.T) {
+	got, err := buildConfigFromProxiesWithMode(nil, "node-without-proxy", "test-secret", "rule", "control.example.net")
+	if err != nil { t.Fatalf("build config: %v", err) }
+	var config map[string]any
+	if err := yaml.Unmarshal([]byte(got), &config); err != nil { t.Fatalf("decode generated config: %v", err) }
+	dns := config["dns"].(map[string]any)
+	policy := dns["nameserver-policy"].(map[string]any)
+	if _, ok := policy["control.example.net"]; !ok { t.Fatalf("configured controller hostname lacks exact bootstrap policy: %#v", policy) }
+	if _, ok := policy["+.v2net.cc"]; ok { t.Fatalf("broad v2net.cc bootstrap policy must not exist: %#v", policy) }
+	if len(policy) != 2 { t.Fatalf("unexpected DNS policy keys: %#v", policy) }
+}
+
 func TestGeneratedAgentConfigKeepsControllerDNSBootstrapPolicy(t *testing.T) {
 	got, err := buildConfigFromProxiesWithMode(nil, "node-without-proxy", "test-secret", "rule", "bind.v2net.cc")
 	if err != nil {
@@ -1648,9 +1660,9 @@ func TestGeneratedAgentConfigKeepsControllerDNSBootstrapPolicy(t *testing.T) {
 	if !ok {
 		t.Fatalf("generated nameserver-policy missing: %#v", dns["nameserver-policy"])
 	}
-	resolvers, ok := policy["+.v2net.cc"].([]any)
+	resolvers, ok := policy["bind.v2net.cc"].([]any)
 	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
-		t.Fatalf("controller domain must use independent DoT bootstrap resolvers: %#v", policy["+.v2net.cc"])
+		t.Fatalf("controller domain must use independent DoT bootstrap resolvers: %#v", policy["bind.v2net.cc"])
 	}
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("controller bootstrap must preserve the domestic SmartDNS policy: %#v", policy["geosite:cn"])
