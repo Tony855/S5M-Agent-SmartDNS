@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -304,6 +305,36 @@ func numericPort(value any) (int, bool) {
 	}
 }
 
+// isPublicUnicastAddress is intentionally stricter than net.IP.IsGlobalUnicast,
+ // which also returns true for private and several special-purpose ranges.
+func isPublicUnicastAddress(address netip.Addr) bool {
+	if !address.IsValid() || !address.IsGlobalUnicast() || address.IsPrivate() ||
+		address.IsLoopback() || address.IsLinkLocalUnicast() || address.IsMulticast() ||
+		address.IsUnspecified() {
+		return false
+	}
+	reserved := []netip.Prefix{
+		netip.MustParsePrefix("0.0.0.0/8"),
+		netip.MustParsePrefix("100.64.0.0/10"),
+		netip.MustParsePrefix("192.0.0.0/24"),
+		netip.MustParsePrefix("192.0.2.0/24"),
+		netip.MustParsePrefix("198.18.0.0/15"),
+		netip.MustParsePrefix("198.51.100.0/24"),
+		netip.MustParsePrefix("203.0.113.0/24"),
+		netip.MustParsePrefix("240.0.0.0/4"),
+		netip.MustParsePrefix("100::/64"),
+		netip.MustParsePrefix("2001::/23"),
+		netip.MustParsePrefix("2001:db8::/32"),
+		netip.MustParsePrefix("64:ff9b:1::/48"),
+	}
+	for _, prefix := range reserved {
+		if prefix.Contains(address) {
+			return false
+		}
+	}
+	return true
+}
+
 func collectBootstrapDNSEndpoints(out *[]MihomoEgressCandidate, value any, source string) error {
 	switch v := value.(type) {
 	case string:
@@ -311,9 +342,9 @@ func collectBootstrapDNSEndpoints(out *[]MihomoEgressCandidate, value any, sourc
 		if err != nil {
 			return fmt.Errorf("%s: %w", source, err)
 		}
-		ip := net.ParseIP(host)
-		if transport != "tls" || ip == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
-			return fmt.Errorf("%s entries must be global literal-IP DoT endpoints", source)
+		ip, parseErr := netip.ParseAddr(host)
+		if transport != "tls" || parseErr != nil || !isPublicUnicastAddress(ip) {
+			return fmt.Errorf("%s entries must be public global-unicast literal-IP DoT endpoints", source)
 		}
 		*out = append(*out, MihomoEgressCandidate{Host: host, Port: port, Transport: transport,
 			Purpose: "dns-bootstrap-dot", Source: source, DirectAllowlist: true})
