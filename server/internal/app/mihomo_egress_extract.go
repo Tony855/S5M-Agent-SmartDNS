@@ -246,8 +246,12 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 				return nil, fmt.Errorf("proxy-provider %q must be a mapping", name)
 			}
 			kind, _ := provider["type"].(string)
-			if strings.EqualFold(kind, "file") {
+			switch strings.ToLower(strings.TrimSpace(kind)) {
+			case "file":
 				continue
+			case "http":
+			default:
+				return nil, fmt.Errorf("proxy-provider %q has unsupported type %q", name, kind)
 			}
 			rawURL, ok := provider["url"].(string)
 			if !ok || rawURL == "" {
@@ -260,6 +264,64 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			providerEndpoint := out[len(out)-1]
 			if providerEndpoint.Transport != "https" || (providerEndpoint.Port != 443 && providerEndpoint.Port != 8443) {
 				return nil, fmt.Errorf("remote proxy-provider %q URL must use HTTPS on port 443 or 8443", name)
+			}
+		}
+	}
+	if raw, ok := root["geox-url"]; ok && raw != nil {
+		geox, ok := raw.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("geox-url must be a mapping")
+		}
+		purposes := map[string]string{
+			"geoip": "geoip-mmdb", "geosite": "geosite",
+			"mmdb": "geoip-mmdb", "asn": "geoip-asn",
+		}
+		for name, value := range geox {
+			purpose, supported := purposes[strings.ToLower(name)]
+			if !supported {
+				return nil, fmt.Errorf("geox-url contains unsupported data source %q", name)
+			}
+			urlValue, ok := value.(string)
+			if !ok || strings.TrimSpace(urlValue) == "" {
+				return nil, fmt.Errorf("geox-url.%s must be a non-empty HTTPS URL", name)
+			}
+			if err := appendMihomoCandidate(&out, urlValue, 0, purpose, "geox-url."+name, false); err != nil {
+				return nil, err
+			}
+			endpoint := out[len(out)-1]
+			if endpoint.Transport != "https" || (endpoint.Port != 443 && endpoint.Port != 8443) {
+				return nil, fmt.Errorf("geox-url.%s must use HTTPS on port 443 or 8443", name)
+			}
+		}
+	}
+	if raw, ok := root["rule-providers"]; ok && raw != nil {
+		providers, ok := raw.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("rule-providers must be a mapping")
+		}
+		for name, value := range providers {
+			provider, ok := value.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("rule-provider %q must be a mapping", name)
+			}
+			kind, _ := provider["type"].(string)
+			switch strings.ToLower(strings.TrimSpace(kind)) {
+			case "file", "inline":
+				continue
+			case "http":
+			default:
+				return nil, fmt.Errorf("rule-provider %q has unsupported type %q", name, kind)
+			}
+			rawURL, ok := provider["url"].(string)
+			if !ok || rawURL == "" {
+				return nil, fmt.Errorf("remote rule-provider %q requires url", name)
+			}
+			if err := appendMihomoCandidate(&out, rawURL, 0, "rule-provider", "rule-providers."+name+".url", false); err != nil {
+				return nil, err
+			}
+			endpoint := out[len(out)-1]
+			if endpoint.Transport != "https" || (endpoint.Port != 443 && endpoint.Port != 8443) {
+				return nil, fmt.Errorf("remote rule-provider %q URL must use HTTPS on port 443 or 8443", name)
 			}
 		}
 	}
