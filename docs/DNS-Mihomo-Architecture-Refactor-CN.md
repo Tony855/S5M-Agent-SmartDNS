@@ -253,3 +253,45 @@ Validator 应返回稳定的错误码、JSON path、风险等级和修复提示�
 基线代码把“路由设置键存在但值为空字符串”视为显式保留旧路由，不会生成 shared SmartDNS process route。若机器的 `smartdns_enabled_<machineCode>` 为 true，这会造成 daemon 运行但 Mihomo 配置缺少 `PROCESS-NAME,smartdns,...`，SmartDNS 上游随后命中业务 catch-all（生产现场正观察到这一类现象）。
 
 本分支已调整为：只要 SmartDNS desired state 为 true 且 Agent 支持 SmartDNS，空白/缺失 routing config 都按默认 shared 策略生成；有可用代理时绑定 `SMARTDNS-PROXY`，无可用代理时显式 `PROCESS-NAME,smartdns,REJECT`。不再将空字符串当作“允许 DNS 直连/沿用旧路由”的隐式开关。新增回归测试覆盖空白配置与有代理场景。
+
+
+### 9.9 第二阶段：代理图结构校验已接入（当前分支）
+
+新增 `server/internal/app/mihomo_graph.go`，在 YAML 语法校验之外，对生成和合并后的代理图执行结构化校验：
+
+- proxy 名称重复、与内置策略冲突；
+- proxy-group 名称重复、与 proxy/内置策略冲突；
+- group 成员引用不存在的 proxy/group；
+- `use` 引用不存在的 proxy-provider；
+- proxy-group 嵌套环路；
+- 规则 target（包括最终 `MATCH` target）引用不存在的策略；
+- 最终必须且只能有一条位于末尾的 `MATCH`；
+- SmartDNS process rule 不得指向 `DIRECT`，不得指向可间接到达 `DIRECT` 的 group；
+- `SMARTDNS-PROXY` 不得直接或间接包含 `DIRECT`；
+- SmartDNS shared desired state 启用时，必须恰好有一条 process route；无可用代理时由 shared routing plan 显式使用 `REJECT`。
+
+校验已接入：
+- Agent 配置生成完成后；
+- 全局自定义配置与数据库管理代理/规则合并后；
+- 节点自定义 YAML 与生成配置合并、归一化后。
+
+新增测试覆盖 dangling member、重复名称、group cycle、SmartDNS 直接/间接 DIRECT、缺失 SmartDNS route、无代理 REJECT、provider 引用、错误 MATCH target 和 malformed group collection。
+
+当前 HEAD：`adc98222a64af4b38e2a522b974085587b1b5838`。六组 Actions 已完成且均成功：DNS bootstrap template validation、Installer Validation、SmartDNS routing plan validation、SmartDNS per-client Agent validation、SmartDNS + RouterOS multi-arch image/runtime smoke、No-SmartDNS multi-arch runtime smoke。GHCR publication 按 PR 流程跳过。
+
+### 9.10 第二阶段审计确认的边界与未完成项
+
+代理图校验是控制面保证，不是网络层零泄露证明。对当前分支源码的检查确认：
+
+- `scripts/host-ingress/controller.py` 只管理独立的 `inet s5m_agent_ingress` 入站 nftables 表；其规则明确不管理 DNS 出站，也不修改普通 Docker bridge 默认出口。
+- 普通 Linux Agent 容器有 `NET_ADMIN` 和 TUN 设备，但运行镜像未安装 nftables；RouterOS Container 镜像也没有相同的 NET_ADMIN/TUN 能力契约。因此不能把 Linux 容器内 nftables 方案直接套用到 RouterOS。
+- `PROCESS-NAME,smartdns,...` 能约束 Mihomo 规则选择，但不能独立证明 TUN/Mihomo 不可用时不存在绕行出口。
+- SmartDNS `services/smartdns/run` 在 per-client 配置下每 5 秒重新检查 host ingress proof；proof 失效时会 TERM 当前 SmartDNS 并等待 proof 恢复。这是现有 fail-closed 生命周期行为，但仍需补充明确状态/失败原因与重启抖动验收，不能把所有 SIGTERM 都归因于配置更新。
+- 当前 run/healthcheck 对 DNS 结果的探测不能替代外部抓包和实际 proxy CONNECT 出口验证。
+
+因此本阶段没有宣称“DNS 零泄露”。后续网络隔离设计必须分别覆盖：
+1. Linux Docker host：对 Agent 容器外层 egress 建立可持久、精确归属、可 read-back 的 allowlist/deny policy；保留 loopback、已授权代理端点、控制端 bootstrap 等最小路径，覆盖 IPv4/IPv6；失败时不允许默认 bridge 直连。
+2. RouterOS：以 RouterOS firewall/address-list/routing 规则实现等价出口策略，单独提供可回滚脚本和 RouterOS 7.x 实机测试；不能假设容器内部 nftables 可用。
+3. DNS bootstrap：明确批准的 DoT bootstrap 例外及第三方解析器可见性；不能把加密传输等同于零信息披露。
+4. packet-level negative tests：验证 UDP/TCP 53、UDP/TCP 853、IPv4/IPv6、Mihomo/TUN 故障、SmartDNS process route 缺失等场景均不能从未授权接口直连；DoH/DoQ 需要按目的端点/代理出口 ACL 处理，不能只封端口。
+5. GeoIP/MMDB：独立安全 bootstrap、校验 hash、原子安装和保留旧数据库仍未实现。
