@@ -16,8 +16,35 @@ host `inet` family and a `forward` base chain:
   explicitly listed in the root-owned configuration.
 - Apply/remove operations are serialized by a root-owned, symlink-resistant flock lock under `/run/s5m-agent-egress`.\n- It does not change Docker networks, routes, NAT, or any other nftables table.
 
-The chain is scoped to the Agent container's current bridge IP addresses.
+The rules are scoped to the Agent container's current bridge IP addresses.
 Re-run `apply` after container recreation or network-address changes.
+
+### Docker embedded DNS is not yet proven covered
+
+Docker may expose its embedded resolver as `127.0.0.11` inside a container.
+A query sent to that loopback resolver is not itself a packet traversing the
+host's `input` or `forward` hooks. The embedded resolver's subsequent
+upstream packet path and source address depend on Docker's network driver and
+must be observed on the actual host. Do not infer coverage merely because the
+container's bridge IP appears in the nftables rules.
+
+Before enabling this guard in production, use a disposable Docker host to:
+
+1. Record `docker inspect` network mode, network driver, container PID and
+   assigned IPv4/IPv6 addresses.
+2. Inspect the container's `/etc/resolv.conf` and record whether
+   `127.0.0.11` is configured.
+3. Capture traffic on both the Docker bridge and the host's external
+   interface while issuing unique test queries through the container's
+   configured resolver and directly to external DNS/DoT endpoints.
+4. Verify that blocked packets are dropped and no corresponding query reaches
+   the external interface; repeat for IPv4 and IPv6, UDP and TCP.
+5. Recreate the container with a changed IP and repeat the capture after
+   reconciliation.
+
+A host-side source-IP rule is not accepted as proof for Docker embedded DNS
+until these packet captures demonstrate the forwarding path. The current
+controller does not yet perform this audit or automatic reconciliation.
 
 ## What it does not enforce
 
