@@ -211,14 +211,14 @@ rule-providers:
 }
 
 func TestExtractMihomoEgressInventoriesExternalUIAsRoutedOnly(t *testing.T) {
-	got, err := ExtractMihomoEgressCandidates("external-ui-url: https://ui.example.net/dashboard.zip\\n")
+	got, err := ExtractMihomoEgressCandidates("external-ui-url: https://ui.example.net/dashboard.zip\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0].Purpose != "external-ui" || got[0].Transport != "https" || got[0].Port != 443 || got[0].DirectAllowlist {
 		t.Fatalf("external UI must be inventoried as routed-only HTTPS: %+v", got)
 	}
-	got, err = ExtractMihomoEgressCandidates("external-ui-url: https://ui.example.net:8443/dashboard.zip\\n")
+	got, err = ExtractMihomoEgressCandidates("external-ui-url: https://ui.example.net:8443/dashboard.zip\n")
 	if err != nil || len(got) != 1 || got[0].Port != 8443 {
 		t.Fatalf("external UI HTTPS/8443 should be accepted: candidates=%+v err=%v", got, err)
 	}
