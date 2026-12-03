@@ -82,6 +82,10 @@ ip link show dev "$BRIDGE" >/dev/null 2>&1 || {
 CONTAINER_CREATED=1
 docker run -d --name "$CONTAINER" --network "$NETWORK" nicolaka/netshoot:latest sleep infinity >/dev/null
 docker inspect "$CONTAINER" >"$WORK/container-inspect.json"
+docker exec "$CONTAINER" python3 -c 'import socket' >/dev/null || {
+  echo "The netshoot container must provide Python 3 for UDP/853 port-level probes" >&2
+  exit 2
+}
 
 # The controller discovers the container's live bridge addresses and installs only its owned table.
 CONFIG_CREATED=1
