@@ -417,14 +417,18 @@ func TestExtractMihomoEgressRejectsMalformedProxyServerNameserverPolicy(t *testi
 }
 
 
-func TestExtractMihomoEgressRejectsSystemResolverFallback(t *testing.T) {
-	for _, config := range []string{
-		"dns:\n  enable: false\n",
-		"dns:\n  enable: \"false\"\n",
-	} {
-		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
-			t.Errorf("expected unmodeled system resolver fallback to fail closed: %q", config)
-		}
+func TestExtractMihomoEgressInventoriesSystemResolverFallbackWithoutAllowlisting(t *testing.T) {
+	got, err := ExtractMihomoEgressCandidates("dns:\n  enable: false\n")
+	if err != nil {
+		t.Fatalf("valid disabled-DNS mode should remain representable: %v", err)
+	}
+	if len(got) != 1 || got[0].Purpose != "dns-system-resolver" ||
+		got[0].Transport != "system" || got[0].Host != "" ||
+		got[0].Port != 0 || got[0].DirectAllowlist {
+		t.Fatalf("system resolver must be explicit inventory-only, never an allowlist endpoint: %+v", got)
+	}
+	if _, err := ExtractMihomoEgressCandidates("dns:\n  enable: \"false\"\n"); err == nil {
+		t.Fatal("dns.enable with a non-boolean value must fail closed")
 	}
 	if _, err := ExtractMihomoEgressCandidates("dns:\n  enable: true\n  nameserver:\n    - https://1.1.1.1/dns-query\n"); err != nil {
 		t.Fatalf("enabled DNS module with explicit upstream should be inventoried: %v", err)

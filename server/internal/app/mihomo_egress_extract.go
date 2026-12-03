@@ -358,7 +358,13 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			return nil, fmt.Errorf("dns.enable must be a boolean")
 		}
 		if !value {
-			return nil, fmt.Errorf("dns.enable=false delegates resolution to the host system resolver, which is not modeled by the egress plan")
+			// Preserve this valid Mihomo mode in the inventory, but make the
+			// unresolved system-resolver path explicit. It has no exact remote
+			// endpoint and must never become an egress allowlist entry.
+			out = append(out, MihomoEgressCandidate{
+				Transport: "system", Purpose: "dns-system-resolver",
+				Source: "dns.enable=false", DirectAllowlist: false,
+			})
 		}
 	}
 	for _, key := range []string{"default-nameserver", "proxy-server-nameserver"} {
