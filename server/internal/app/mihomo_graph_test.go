@@ -170,3 +170,14 @@ rules:
 		t.Fatal("expected malformed proxy-groups collection to be rejected")
 	}
 }
+
+func TestValidateMihomoProxyGraphRejectsDanglingMatchTarget(t *testing.T) {
+	input := `proxies: []
+proxy-groups: []
+rules:
+  - MATCH,deleted-policy
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("expected dangling MATCH target to be rejected")
+	}
+}
