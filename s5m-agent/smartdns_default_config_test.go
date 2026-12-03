@@ -42,3 +42,37 @@ func TestCombinedSmartDNSDefaultConfigEnablesAndValidatesIPv6(t *testing.T) {
 		}
 	}
 }
+
+
+func TestDefaultConfigFlavorsHaveExplicitDNSContracts(t *testing.T) {
+	standalone, err := os.ReadFile("default-config-no-smartdns.yaml")
+	if err != nil { t.Fatalf("read no-SmartDNS default: %v", err) }
+	legacyAlias, err := os.ReadFile("default-config.yaml")
+	if err != nil { t.Fatalf("read default config alias: %v", err) }
+	if string(standalone) != string(legacyAlias) {
+		t.Fatal("default-config.yaml and default-config-no-smartdns.yaml drifted; maintain one canonical no-SmartDNS seed")
+	}
+	for _, required := range []string{
+		"respect-rules: true",
+		"https://dns.cloudflare.com/dns-query",
+		"https://dns.google/dns-query",
+		"tls://223.5.5.5",
+		"tls://223.6.6.6",
+		"MATCH,REJECT",
+	} {
+		if !strings.Contains(string(standalone), required) {
+			t.Errorf("no-SmartDNS default missing required DNS contract %q", required)
+		}
+	}
+	if strings.Contains(string(standalone), "127.0.0.1:6053") || strings.Contains(string(standalone), "MATCH,DIRECT") {
+		t.Fatal("no-SmartDNS default must not reference SmartDNS listeners or use a DIRECT catch-all")
+	}
+
+	smartDNS, err := os.ReadFile("smartdns/default-config-smartdns.yaml")
+	if err != nil { t.Fatalf("read SmartDNS default: %v", err) }
+	for _, required := range []string{"respect-rules: true", "127.0.0.1:6053", "127.0.0.1:6054", "MATCH,REJECT"} {
+		if !strings.Contains(string(smartDNS), required) {
+			t.Errorf("SmartDNS default missing required contract %q", required)
+		}
+	}
+}
