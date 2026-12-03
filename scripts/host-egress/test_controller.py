@@ -172,6 +172,32 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(calls[0][0], calls[1][0])
         self.assertTrue(calls[1][0].startswith(f"delete table inet {guard.TABLE}\n"))
         self.assertIn(f"ip saddr {new_address}", calls[1][0])
+        self.assertNotIn("ip saddr 172.18.0.2", calls[1][0])
+        self.assertNotIn("ip saddr 172.19.0.8", calls[1][0])
+
+    def test_apply_never_mutates_firewall_when_container_inspection_fails(self):
+        cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \\
+             patch.object(guard, "load_config", return_value=cfg), \\
+             patch.object(guard, "inspect_container", side_effect=guard.GuardError("docker inspect failed")), \\
+             patch.object(guard, "owned_table_exists") as owned, \\
+             patch.object(guard, "run_nft") as run:
+            with self.assertRaisesRegex(guard.GuardError, "docker inspect failed"):
+                guard.apply(Path("/unused/config.json"))
+        owned.assert_not_called()
+        run.assert_not_called()
+
+    def test_apply_never_mutates_unowned_table_when_ownership_check_fails(self):
+        cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \\
+             patch.object(guard, "load_config", return_value=cfg), \\
+             patch.object(guard, "inspect_container", return_value=[ipaddress.ip_address("172.19.0.9")]), \\
+             patch.object(guard, "owned_table_exists", side_effect=guard.GuardError("table not owned")) as owned, \\
+             patch.object(guard, "run_nft") as run:
+            with self.assertRaisesRegex(guard.GuardError, "table not owned"):
+                guard.apply(Path("/unused/config.json"))
+        owned.assert_called_once_with(guard.TABLE)
+        run.assert_not_called()
 
     def test_apply_never_mutates_firewall_when_nft_preflight_fails(self):
         cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
