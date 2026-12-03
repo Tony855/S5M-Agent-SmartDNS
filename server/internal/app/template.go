@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -130,9 +131,16 @@ func validateMihomoTemplate(yml string) error {
 	if strings.TrimSpace(yml) == "" {
 		return fmt.Errorf("模板 YAML 不能为空")
 	}
-	var cfg map[string]any
-	if err := yaml.Unmarshal([]byte(yml), &cfg); err != nil {
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(yml), &document); err != nil {
 		return fmt.Errorf("YAML 语法错误: %w", err)
+	}
+	if err := validateUniqueYAMLMappingKeys(&document); err != nil {
+		return fmt.Errorf("YAML 配置存在重复或歧义键: %w", err)
+	}
+	var cfg map[string]any
+	if err := document.Decode(&cfg); err != nil {
+		return fmt.Errorf("YAML 配置结构无效: %w", err)
 	}
 	if len(cfg) == 0 {
 		return fmt.Errorf("模板配置不能为空")
@@ -183,6 +191,9 @@ func validateMihomoTemplateSecurity(cfg map[string]any) error {
 				endpoint, ok := item.(string)
 				if !ok || !isEncryptedMihomoDNSEndpoint(endpoint) {
 					return fmt.Errorf("dns.%s[%d] 必须使用 tls://、https:// 或 quic:// 加密 DNS", key, i)
+				}
+				if (key == "default-nameserver" || key == "proxy-server-nameserver") && !isLiteralEncryptedBootstrapDNSEndpoint(endpoint) {
+					return fmt.Errorf("dns.%s[%d] 必须是字面 IP 的加密 bootstrap resolver", key, i)
 				}
 			}
 		}
@@ -247,6 +258,20 @@ func isEncryptedMihomoDNSEndpoint(endpoint string) bool {
 	return strings.HasPrefix(value, "tls://") ||
 		strings.HasPrefix(value, "https://") ||
 		strings.HasPrefix(value, "quic://")
+}
+
+func isLiteralEncryptedBootstrapDNSEndpoint(endpoint string) bool {
+	value := strings.TrimSpace(endpoint)
+	if !strings.HasPrefix(strings.ToLower(value), "tls://") {
+		return false
+	}
+	host := strings.TrimPrefix(value, "tls://")
+	if parsedHost, _, err := net.SplitHostPort(host); err == nil {
+		host = parsedHost
+	}
+	host = strings.Trim(host, "[]")
+	ip := net.ParseIP(host)
+	return ip != nil && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast()
 }
 
 func hashConfig(yml string) string {
