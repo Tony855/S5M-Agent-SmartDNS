@@ -30,6 +30,24 @@ class CaptureAcceptanceTests(unittest.TestCase):
              "tcp": "t.example.com", "v6": "v6.example.com",
              "v6tcp": "v6t.example.com"}
 
+    def test_cli_writes_insufficient_evidence_report_on_missing_counters(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            summary = root / "summary.txt"
+            report = root / "report.json"
+            summary.write_text("capture_timestamp_utc=test\\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("capture_acceptance.py")),
+                 "--summary", str(summary), "--report", str(report),
+                 "--embed", "e.example.com", "--udp", "u.example.com",
+                 "--tcp", "t.example.com"],
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 2)
+            payload = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(payload["status"], "insufficient_evidence")
+            self.assertIn("missing or invalid counter", payload["error"])
+
     def test_ipv4_capture_contract_passes_with_positive_controls(self):
         report = verify(metrics(), self.names, False)
         self.assertEqual(report["status"], "pass")

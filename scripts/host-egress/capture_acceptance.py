@@ -117,7 +117,7 @@ def main() -> int:
                    "checks_total": 0, "checks_passed": 0, "checks_failed": 0,
                    "error": str(exc), "checks": []}
         try:
-            args.report.write_text(json.dumps(invalid, indent=2, sort_keys=True) + "\\n",
+            args.report.write_text(json.dumps(invalid, indent=2, sort_keys=True) + "\n",
                                    encoding="utf-8")
         except OSError as report_error:
             print(f"could not write invalid-evidence report: {report_error}", file=sys.stderr)
