@@ -45,7 +45,8 @@ sudo env S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST \
 ```
 
 The default harness pass exercises IPv4 embedded resolver, direct UDP/TCP DNS
-and a direct TCP/853 connection. Set `S5M_EGRESS_LAB_IPV6=1` to request a
+and a direct TCP/853 connection. Each DNS path issues both A and AAAA queries
+and reports bridge-side versus external-interface frame counts by record type. Set `S5M_EGRESS_LAB_IPV6=1` to request a
 dual-stack Docker network and test IPv6 DNS; the host must have a working IPv6
 route. The harness resolves the bridge interface from Docker network options
 (or Docker's documented default bridge naming convention) and refuses to start
