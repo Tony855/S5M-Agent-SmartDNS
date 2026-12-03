@@ -77,7 +77,8 @@ dns:
 proxies: []
 proxy-groups: []
 rules:
-  # Narrow encrypted DNS bootstrap exceptions; never a general DIRECT fallback.
+  # Keep only the exact controller endpoint and encrypted DoT bootstrap direct.
+  - DOMAIN,bind.v2net.cc,DIRECT
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - MATCH,REJECT
