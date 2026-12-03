@@ -27,7 +27,10 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	}
 
 	proxyNames := make(map[string]bool)
-	proxies, _ := root["proxies"].([]any)
+	proxies, proxiesOK := root["proxies"].([]any)
+	if raw, exists := root["proxies"]; exists && raw != nil && !proxiesOK {
+		return fmt.Errorf("Mihomo proxies 必须是数组")
+	}
 	for i, raw := range proxies {
 		proxy, ok := raw.(map[string]any)
 		if !ok {
@@ -44,7 +47,9 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	}
 
 	providers := make(map[string]bool)
-	if rawProviders, ok := root["proxy-providers"].(map[string]any); ok {
+	if raw, exists := root["proxy-providers"]; exists && raw != nil {
+		rawProviders, ok := raw.(map[string]any)
+		if !ok { return fmt.Errorf("Mihomo proxy-providers 必须是对象") }
 		for name := range rawProviders {
 			name = strings.TrimSpace(name)
 			if name == "" || providers[name] {
@@ -55,7 +60,9 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	}
 
 	groups := make(map[string]map[string]any)
-	if rawGroups, ok := root["proxy-groups"].([]any); ok {
+	if raw, exists := root["proxy-groups"]; exists && raw != nil {
+		rawGroups, ok := raw.([]any)
+		if !ok { return fmt.Errorf("Mihomo proxy-groups 必须是数组") }
 		for i, raw := range rawGroups {
 			group, ok := raw.(map[string]any)
 			if !ok {
@@ -206,6 +213,9 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 			}
 			if !validTarget(target) {
 				return fmt.Errorf("SmartDNS 进程路由引用了不存在的出口 %q", target)
+			}
+			if groups[target] != nil && reachesDirect(target, make(map[string]bool)) {
+				return fmt.Errorf("SmartDNS 进程路由目标 %q 可直接或间接到达 DIRECT", target)
 			}
 		}
 		if len(parts) < 3 || kind == "MATCH" {
