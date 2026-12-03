@@ -1,0 +1,111 @@
+import importlib.util
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+MODULE = Path(__file__).with_name("plan.py")
+spec = importlib.util.spec_from_file_location("s5m_egress_plan", MODULE)
+planmod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(planmod)
+
+NOW = datetime(2026, 12, 3, 10, 0, 0, tzinfo=timezone.utc)
+
+
+def valid_plan():
+    return {
+        "schema_version": 1,
+        "generation": 7,
+        "generated_at": "2026-12-03T09:00:00Z",
+        "expires_at": "2026-12-03T10:00:00Z",
+        "config_sha256": "a" * 64,
+        "controller": {"host": "bind.v2net.cc", "port": 443, "transport": "wss",
+                       "purpose": "control-plane", "source": "agent.central_url"},
+        "bootstrap": {"dot_ipv4": ["223.5.5.5", "223.6.6.6"], "dot_ipv6": []},
+        "proxy_endpoints": [{"host": "proxy.example.net", "port": 443, "transport": "tls",
+                             "purpose": "proxy-node", "source": "mihomo.proxies[0]"}],
+        "data_sources": [{"host": "github.com", "port": 443, "transport": "https",
+                          "purpose": "mihomo-release", "source": "mihomo.update.asset",
+                          "sha256": "b" * 64}],
+    }
+
+
+class EgressPlanTests(unittest.TestCase):
+    def test_valid_plan_is_normalized_without_side_effects(self):
+        parsed = planmod.validate_plan(valid_plan(), now=NOW)
+        self.assertEqual(parsed["generation"], 7)
+        self.assertEqual(parsed["controller"]["host"], "bind.v2net.cc")
+        self.assertEqual(parsed["bootstrap"]["dot_ipv4"], ["223.5.5.5", "223.6.6.6"])
+        self.assertEqual(len(parsed["proxy_endpoints"]), 1)
+        self.assertEqual(len(parsed["data_sources"]), 1)
+
+    def test_rejects_wildcards_suffixes_urls_and_cidr(self):
+        for host in ("*.v2net.cc", "+.v2net.cc", "v2net.cc/", "https://example.com", "10.0.0.0/8"):
+            item = valid_plan()
+            item["controller"]["host"] = host
+            with self.subTest(host=host), self.assertRaises(planmod.PlanError):
+                planmod.validate_plan(item, now=NOW)
+
+    def test_rejects_unpinned_data_sources_and_unknown_data_purposes(self):
+        item = valid_plan()
+        del item["data_sources"][0]["sha256"]
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+        item = valid_plan()
+        item["data_sources"][0]["purpose"] = "arbitrary-https"
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+
+    def test_rejects_expired_or_overlong_plan(self):
+        item = valid_plan()
+        item["expires_at"] = "2026-12-03T08:59:59Z"
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+        item = valid_plan()
+        item["expires_at"] = "2026-12-04T10:00:01Z"
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+
+    def test_rejects_nonliteral_bootstrap_and_duplicate_proxy(self):
+        item = valid_plan()
+        item["bootstrap"]["dot_ipv4"] = ["dns.example.net"]
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+        item = valid_plan()
+        item["proxy_endpoints"].append(dict(item["proxy_endpoints"][0]))
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+
+    def test_rejects_unknown_fields_and_boolean_integer_confusion(self):
+        item = valid_plan()
+        item["allow_all_https"] = True
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+        item = valid_plan()
+        item["generation"] = True
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+
+    def test_rejects_duplicate_json_keys(self):
+        raw = b'{"schema_version":1,"schema_version":1}'
+        with self.assertRaises(planmod.PlanError):
+            json.loads(raw, object_pairs_hook=planmod._unique_object)
+
+    def test_canonical_hash_is_stable(self):
+        item = valid_plan()
+        first = planmod.canonical_plan_hash(item)
+        second = planmod.canonical_plan_hash(dict(item))
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 64)
+
+    def test_load_plan_size_limit(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "plan.json"
+            path.write_bytes(b" " * (256 * 1024 + 1))
+            with self.assertRaises(planmod.PlanError):
+                planmod.load_plan(path, now=NOW)
+
+
+if __name__ == "__main__":
+    unittest.main()
