@@ -1,10 +1,14 @@
 import hashlib
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import https_allowlist_download as downloader
+MODULE = Path(__file__).parents[1] / "lib" / "https-allowlist-download.py"
+spec = importlib.util.spec_from_file_location("https_allowlist_download", MODULE)
+downloader = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(downloader)
 
 
 class Response:
