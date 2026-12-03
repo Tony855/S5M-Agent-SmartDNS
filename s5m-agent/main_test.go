@@ -2261,6 +2261,48 @@ func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.
 	}
 }
 
+func TestEnsureV2NetDNSBootstrapMigratesLegacyBroadPolicyToExactController(t *testing.T) {
+	cfg := map[string]interface{}{
+		"dns": map[string]interface{}{
+			"nameserver-policy": map[string]interface{}{
+				"+.v2net.cc": []interface{}{"tls://223.5.5.5", "tls://223.6.6.6"},
+				"geosite:cn": "127.0.0.1:6054",
+			},
+		},
+		"rules": []interface{}{
+			"DOMAIN-SUFFIX,v2net.cc,DIRECT",
+			"MATCH,PROXY",
+		},
+	}
+	if !ensureV2NetDirectRule(cfg, "control.example.net") {
+		t.Fatal("expected legacy broad direct rule to be replaced")
+	}
+	changed, err := ensureV2NetDNSBootstrap(cfg, "control.example.net")
+	if err != nil || !changed {
+		t.Fatalf("expected legacy DNS policy migration: changed=%v err=%v", changed, err)
+	}
+	dns := cfg["dns"].(map[string]interface{})
+	policy := dns["nameserver-policy"].(map[string]interface{})
+	if _, exists := policy["+.v2net.cc"]; exists {
+		t.Fatalf("broad v2net.cc bootstrap policy survived migration: %#v", policy)
+	}
+	if got := fmt.Sprint(policy["control.example.net"]); got != fmt.Sprint([]interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}) {
+		t.Fatalf("exact controller bootstrap policy = %s", got)
+	}
+	if policy["geosite:cn"] != "127.0.0.1:6054" {
+		t.Fatalf("existing domestic DNS policy was not preserved: %#v", policy)
+	}
+	rules := cfg["rules"].([]interface{})
+	for _, raw := range rules {
+		if raw == "DOMAIN-SUFFIX,v2net.cc,DIRECT" {
+			t.Fatalf("broad controller direct bypass survived migration: %#v", rules)
+		}
+	}
+	if rules[0] != "DOMAIN,control.example.net,DIRECT" {
+		t.Fatalf("exact controller direct rule must precede all fallback rules: %#v", rules)
+	}
+}
+
 func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	cfg := map[string]interface{}{
 		"dns": map[string]interface{}{
