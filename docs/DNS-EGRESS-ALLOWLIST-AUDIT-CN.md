@@ -202,3 +202,17 @@ coordination, backup/restore rollback protection, and trust-store key rotation
 remain separate operational requirements. CI tests cover increasing values,
 replay/rollback, corrupt JSON and symlink rejection. No production state file
 has been created or modified.
+
+
+## 11. Agent runtime Mihomo updater redirect boundary
+
+The runtime updater in `s5m-agent/main.go` is a separate download path from the
+server installer helper. It now sets a Mihomo-update-specific Go HTTP redirect
+policy and accepts only HTTPS redirects to `github.com`,
+`release-assets.githubusercontent.com`, or
+`objects.githubusercontent.com`, with no URL credentials, fragments, or
+non-standard ports, and with a bounded redirect chain. The shared Agent HTTP
+client remains unchanged for unrelated control-plane traffic. Go unit tests
+cover allowed and rejected redirect destinations. The updater still verifies
+the command-provided SHA-256 before installing the binary; that digest's
+provenance is a separate control-plane trust requirement.
