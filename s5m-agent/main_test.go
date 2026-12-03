@@ -2339,6 +2339,10 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	if dns["respect-rules"] != true {
 		t.Fatalf("Mihomo DNS must respect proxy routing rules: respect-rules=%#v", dns["respect-rules"])
 	}
+	proxyBootstrap, ok := dns["proxy-server-nameserver"].([]interface{})
+	if !ok || fmt.Sprint(proxyBootstrap) != fmt.Sprint([]interface{}{"tls://223.5.5.5", "tls://223.6.6.6"}) {
+		t.Fatalf("respect-rules requires independent proxy hostname bootstrap resolvers: %#v", dns["proxy-server-nameserver"])
+	}
 	if dns["fake-ip-filter-mode"] != "blacklist" {
 		t.Fatalf("controller hostname must not use Fake-IP: mode=%#v", dns["fake-ip-filter-mode"])
 	}
