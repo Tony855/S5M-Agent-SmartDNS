@@ -69,3 +69,13 @@ CI 结果：DNS Bootstrap 既有工作流中的 Egress Plan 专项 12 项单元�
 - 当前 guard **不限制任意 TCP 443**，不自动处理容器重建，不接入 DNS readiness，也没有完整的运行态 attestation。
 - 当前 CI 的 SmartDNS/Mihomo AMD64、ARM64 运行冒烟测试通过，但不等于完成宿主机物理出口抓包。
 - 本审计不修改生产配置、不应用防火墙、不部署、不发布镜像、不合并 PR。
+
+
+## Mihomo endpoint inventory coverage
+
+The Go inventory extractor is exercised against the repository's four shipped
+Mihomo templates (standard Agent, no-SmartDNS Agent, RouterOS, and SmartDNS
+Agent). The inventory keeps literal-IP DoT bootstrap entries separate from
+ordinary DNS upstreams and local SmartDNS listeners. The extractor does not
+resolve endpoint hostnames, and these tests do not constitute a firewall or
+packet-capture acceptance test.
