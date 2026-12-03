@@ -127,6 +127,12 @@ for qtype in A AAAA; do
   fi
 done
 docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1.1.1.1:853 -servername cloudflare-dns.com >/dev/null 2>&1" || true
+# UDP/853 is the transport port used by DoQ. Send a datagram to exercise the
+# firewall port policy; this is a port-level negative probe, not a QUIC handshake.
+docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.sendto(b"S5M-EGRESS-LAB-UDP853",("1.1.1.1",853)); s.close()'
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(socket.AF_INET6,socket.SOCK_DGRAM); s.sendto(b"S5M-EGRESS-LAB-UDP853-V6",("2606:4700:4700::1111",853)); s.close()'
+fi
 sleep 2
 for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
 CAP_PIDS=()
@@ -166,6 +172,8 @@ count_external_query() {
       echo "external_dns_${label,,}_frames[$q]=$(count_external_query "$q" "$qtype")"
     done
   done
+  echo "bridge_udp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_udp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   if [[ -n "$EXT_IF6" ]]; then
     IPV6_CAPTURE="$WORK/external.pcap"
@@ -175,6 +183,8 @@ count_external_query() {
     fi
     echo "external_ipv6_dns_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'ipv6 && dns' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     echo "external_ipv6_dot_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'ipv6 && (tcp.port == 853 || udp.port == 853)' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "bridge_ipv6_udp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_udp853_probe_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     for q in "$Q_V6" "$Q_V6_TCP"; do
       for qtype in 1 28; do
         label="A"
