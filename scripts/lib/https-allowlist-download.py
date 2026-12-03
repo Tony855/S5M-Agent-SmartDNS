@@ -7,6 +7,7 @@ import hashlib
 import os
 import re
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
