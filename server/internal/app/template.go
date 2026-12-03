@@ -260,8 +260,10 @@ func validateMihomoTemplateSecurity(cfg map[string]any) error {
 			allowedBootstrap := len(parts) == 4 && strings.EqualFold(strings.TrimSpace(parts[0]), "IP-CIDR") &&
 				(strings.TrimSpace(parts[1]) == "223.5.5.5/32" || strings.TrimSpace(parts[1]) == "223.6.6.6/32") &&
 				strings.EqualFold(strings.TrimSpace(parts[3]), "no-resolve")
-			if !allowedBootstrap {
-				return fmt.Errorf("rules[%d] 存在未授权 DIRECT；仅允许指定 DoT bootstrap IP 例外", i)
+			allowedController := len(parts) == 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "DOMAIN") &&
+				strings.EqualFold(strings.TrimSpace(parts[1]), "bind.v2net.cc")
+			if !allowedBootstrap && !allowedController {
+				return fmt.Errorf("rules[%d] 存在未授权 DIRECT；仅允许精确控制端域名和指定 DoT bootstrap IP 例外", i)
 			}
 		}
 	}
