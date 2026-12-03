@@ -39,7 +39,7 @@ dns:
     - https://dns.google/dns-query
   nameserver-policy:
     # Resolve the controller domain through independent DoT bootstrap DNS.
-    "+.v2net.cc":
+    "bind.v2net.cc":
       - tls://223.5.5.5
       - tls://223.6.6.6
     "geosite:cn":
