@@ -42,15 +42,19 @@ class RestrictedRedirectHandler(urllib.request.HTTPRedirectHandler):
     }
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        parsed = urlparse(newurl)
-        if (
-            parsed.scheme != "https"
-            or parsed.hostname not in self.ALLOWED_HOSTS
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.port not in (None, 443)
-            or parsed.fragment
-        ):
+        try:
+            parsed = urlparse(newurl)
+            allowed = (
+                parsed.scheme == "https"
+                and parsed.hostname in self.ALLOWED_HOSTS
+                and parsed.username is None
+                and parsed.password is None
+                and parsed.port in (None, 443)
+                and not parsed.fragment
+            )
+        except ValueError:
+            allowed = False
+        if not allowed:
             raise ReleaseError("Mihomo asset redirect left the HTTPS GitHub release host allowlist.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
