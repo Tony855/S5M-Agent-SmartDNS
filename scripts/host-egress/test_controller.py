@@ -79,11 +79,15 @@ class FirewallPolicyTests(unittest.TestCase):
             6: [ipaddress.ip_address("2400:3200::1")],
         }
         rules = guard.render_nft(addresses, bootstrap)
-        self.assertIn("ip saddr 172.18.0.2 udp dport { 53, 853 } drop", rules)
+        self.assertIn("chain input_guard", rules)
+        self.assertIn("type filter hook input priority -5; policy accept;", rules)
+        self.assertIn("chain forward_guard", rules)
+        self.assertIn("type filter hook forward priority -5; policy accept;", rules)
+        self.assertEqual(rules.count("ip saddr 172.18.0.2 udp dport { 53, 853 } drop"), 2)
         self.assertIn("ip saddr 172.18.0.2 tcp dport 53 drop", rules)
         self.assertIn("ip saddr 172.18.0.2 tcp dport 853 ip daddr { 223.5.5.5, 223.6.6.6 } accept", rules)
         self.assertIn("ip saddr 172.18.0.2 tcp dport 853 drop", rules)
-        self.assertIn("ip6 saddr fd00:1::2 udp dport { 53, 853 } drop", rules)
+        self.assertEqual(rules.count("ip6 saddr fd00:1::2 udp dport { 53, 853 } drop"), 2)
         self.assertIn("ip6 saddr fd00:1::2 tcp dport 853 ip6 daddr { 2400:3200::1 } accept", rules)
         self.assertNotIn("dport 443", rules)
 
