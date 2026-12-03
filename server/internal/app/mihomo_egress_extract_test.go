@@ -44,6 +44,12 @@ proxy-providers:
 			if !item.DirectAllowlist {
 				t.Errorf("proxy node should be eligible for later explicit allowlisting: %+v", item)
 			}
+			if item.Host == "edge.example.net" && item.Transport != "tcp" {
+				t.Errorf("VLESS endpoint must be classified as TCP: %+v", item)
+			}
+			if item.Host == "2001:4860:4860::8888" && item.Transport != "udp" {
+				t.Errorf("Hysteria2 endpoint must be classified as UDP: %+v", item)
+			}
 		case "proxy-provider":
 			providers++
 			if item.DirectAllowlist {
@@ -75,6 +81,17 @@ func TestExtractMihomoEgressRejectsMalformedProxy(t *testing.T) {
 	} {
 		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
 			t.Errorf("expected malformed proxy rejection for %q", config)
+		}
+	}
+}
+
+func TestExtractMihomoEgressRejectsUnknownProxyTransport(t *testing.T) {
+	for _, config := range []string{
+		"proxies:\n  - name: missing-type\n    server: edge.example.net\n    port: 443\n",
+		"proxies:\n  - name: unknown-type\n    type: future-protocol\n    server: edge.example.net\n    port: 443\n",
+	} {
+		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+			t.Errorf("expected unsupported proxy transport rejection for %q", config)
 		}
 	}
 }
