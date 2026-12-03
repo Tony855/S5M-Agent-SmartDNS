@@ -385,3 +385,33 @@ func TestExtractMihomoEgressRejectsUnmodeledDNSURLModifiersAndMalformedDNSMaps(t
 		}
 	}
 }
+
+
+func TestExtractMihomoEgressInventoriesProxyServerNameserverPolicy(t *testing.T) {
+	config := "dns:\n  proxy-server-nameserver:\n    - https://1.1.1.1/dns-query\n  proxy-server-nameserver-policy:\n    '+.node.example':\n      - tls://9.9.9.9\n"
+	got, err := ExtractMihomoEgressCandidates(config)
+	if err != nil {
+		t.Fatalf("extract proxy-server-nameserver-policy: %v", err)
+	}
+	found := false
+	for _, candidate := range got {
+		if candidate.Source == "dns.proxy-server-nameserver-policy.+.node.example[0]" {
+			found = true
+			if candidate.Host != "9.9.9.9" || candidate.Port != 853 ||
+				candidate.Transport != "tls" || candidate.Purpose != "dns-upstream-routed" ||
+				candidate.DirectAllowlist {
+				t.Errorf("proxy node DNS policy must be inventoried as routed-only: %+v", candidate)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("proxy-server-nameserver-policy endpoint missing from inventory: %+v", got)
+	}
+}
+
+func TestExtractMihomoEgressRejectsMalformedProxyServerNameserverPolicy(t *testing.T) {
+	config := "dns:\n  proxy-server-nameserver-policy: []\n"
+	if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+		t.Fatal("expected malformed proxy-server-nameserver-policy to fail closed")
+	}
+}

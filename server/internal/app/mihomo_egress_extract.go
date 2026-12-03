@@ -379,6 +379,21 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			}
 		}
 	}
+
+	// This policy is used only for proxy-node hostname resolution when
+	// proxy-server-nameserver is configured. Inventory it independently so
+	// endpoint extraction cannot silently omit this DNS path.
+	if rawPolicies, exists := dns["proxy-server-nameserver-policy"]; exists && rawPolicies != nil {
+		policies, ok := rawPolicies.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("dns.proxy-server-nameserver-policy must be a mapping")
+		}
+		for domain, value := range policies {
+			if err := collectDNSEndpoints(&out, value, "dns.proxy-server-nameserver-policy."+domain); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return out, nil
 }
 
