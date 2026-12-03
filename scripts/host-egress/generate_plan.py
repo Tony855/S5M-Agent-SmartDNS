@@ -182,6 +182,42 @@ def _ensure_distinct_paths(args):
         resolved[canonical] = role
 
 
+def _ensure_evidence_paths_distinct(manifest, args):
+    """Prevent state/output writes from replacing signed evidence inputs."""
+    protected = {
+        Path(args.manifest).resolve(): "manifest",
+        Path(args.trust_store).resolve(): "trust store",
+        Path(args.config_file).resolve(): "active config",
+        Path(args.generation_state).resolve(): "generation state",
+        Path(args.generation_state).with_name(Path(args.generation_state).name + ".lock").resolve(): "generation lock",
+        Path(args.output).resolve(): "plan output",
+    }
+    for section in ("controller",):
+        items = [manifest.get(section)] if isinstance(manifest, dict) else []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            for raw_path in item.get("evidence", []) if isinstance(item.get("evidence", []), list) else []:
+                if isinstance(raw_path, str) and raw_path and not Path(raw_path).is_absolute():
+                    candidate = (Path(args.manifest).parent / raw_path).resolve()
+                    if candidate in protected:
+                        raise GeneratorError(f"DNS evidence path aliases {protected[candidate]}; evidence inputs must remain immutable")
+    for section in ("proxy_endpoints", "data_sources"):
+        items = manifest.get(section, []) if isinstance(manifest, dict) else []
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            paths = item.get("evidence", [])
+            if not isinstance(paths, list):
+                continue
+            for raw_path in paths:
+                if isinstance(raw_path, str) and raw_path and not Path(raw_path).is_absolute():
+                    candidate = (Path(args.manifest).parent / raw_path).resolve()
+                    if candidate in protected:
+                        raise GeneratorError(f"DNS evidence path aliases {protected[candidate]}; evidence inputs must remain immutable")
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
@@ -194,6 +230,7 @@ def main(argv=None):
     try:
         _ensure_distinct_paths(args)
         manifest = _load_manifest(args.manifest)
+        _ensure_evidence_paths_distinct(manifest, args)
         trust = evidence._strict_file(args.trust_store, 64 * 1024, "DNS trust store", require_root=True)
         config_raw = plan._read_bounded_regular_file(args.config_file, 16 * 1024 * 1024, "active config artifact")
         digest = hashlib.sha256(config_raw).hexdigest()
