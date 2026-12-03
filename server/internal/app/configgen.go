@@ -1135,6 +1135,16 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 	if err := validateMihomoProxyGraph(yml, requireSmartDNSRoute); err != nil {
 		return "", fmt.Errorf("Mihomo 代理图安全校验失败: %w", err)
 	}
+	// Validate the complete proxy graph only after all managed routing and
+	// Agent-specific DNS transformations have been applied. Shared SmartDNS must
+	// have one explicit non-DIRECT process route; per-client routing is validated
+	// by its separate ingress/listener contract before publication.
+	requireSmartDNSRoute := strings.TrimSpace(machineCode) != "" &&
+		!nodeSmartDNSDisabled && !noSmartDNSAgent && applySharedFallback &&
+		strings.EqualFold(strings.TrimSpace(routing.Mode), SmartDNSProxyModeShared)
+	if err := validateMihomoProxyGraph(yml, requireSmartDNSRoute); err != nil {
+		return "", fmt.Errorf("Mihomo 代理图安全校验失败: %w", err)
+	}
 	// SmartDNS is applied only to the runtime WebSocket payload. Never persist
 	// the Agent-local 127.0.0.1:6053 resolver into the operator's source YAML.
 	// TUN and DNS remain owned by each node's saved YAML configuration.
@@ -2001,6 +2011,9 @@ func mergeManagedProxySections(customYAML, generatedYAML string) (string, error)
 	merged, err := yaml.Marshal(customDoc)
 	if err != nil {
 		return "", fmt.Errorf("序列化全局 YAML 失败: %w", err)
+	}
+	if err := validateMihomoProxyGraph(string(merged), false); err != nil {
+		return "", fmt.Errorf("合并后的 Mihomo 代理图无效: %w", err)
 	}
 	return string(merged), nil
 }
