@@ -83,9 +83,9 @@ def _endpoint(value: Any, label: str, *, transports: set[str], purposes: set[str
     transport = value["transport"]
     purpose = value["purpose"]
     source = value["source"]
-    if transport not in transports:
+    if not isinstance(transport, str) or transport not in transports:
         raise PlanError(f"{label}.transport is not allowed")
-    if purpose not in purposes:
+    if not isinstance(purpose, str) or purpose not in purposes:
         raise PlanError(f"{label}.purpose is not allowed")
     if not isinstance(source, str) or not source or len(source) > 160 or source.strip() != source:
         raise PlanError(f"{label}.source must identify a bounded provenance")
