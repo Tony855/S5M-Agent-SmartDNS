@@ -1,0 +1,93 @@
+package app
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestExtractMihomoEgressCandidates(t *testing.T) {
+	config := `dns:
+  default-nameserver:
+    - tls://223.5.5.5
+  proxy-server-nameserver:
+    - tls://223.6.6.6
+  nameserver:
+    - https://dns.cloudflare.com/dns-query
+    - 127.0.0.1:6053
+proxies:
+  - name: edge-vless
+    type: vless
+    server: edge.example.net
+    port: 443
+  - name: ipv6-node
+    type: hysteria2
+    server: "2001:4860:4860::8888"
+    port: 8443
+proxy-providers:
+  remote:
+    type: http
+    url: https://provider.example.net/nodes.yaml
+  local:
+    type: file
+    path: ./providers/local.yaml
+`
+	got, err := ExtractMihomoEgressCandidates(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var nodes, providers, dns int
+	for _, item := range got {
+		switch item.Purpose {
+		case "proxy-node":
+			nodes++
+			if !item.DirectAllowlist {
+				t.Errorf("proxy node should be eligible for later explicit allowlisting: %+v", item)
+			}
+		case "proxy-provider":
+			providers++
+			if item.DirectAllowlist {
+				t.Errorf("provider download must not be a direct allowlist candidate: %+v", item)
+			}
+		case "dns-upstream-routed":
+			dns++
+			if item.DirectAllowlist {
+				t.Errorf("normal DNS upstream must remain routed: %+v", item)
+			}
+		}
+	}
+	if nodes != 2 || providers != 1 || dns != 3 {
+		t.Fatalf("unexpected inventory counts: nodes=%d providers=%d dns=%d; all=%+v", nodes, providers, dns, got)
+	}
+}
+
+func TestExtractMihomoEgressRejectsMalformedProxy(t *testing.T) {
+	for _, config := range []string{
+		"proxies: {}\n",
+		"proxies:\n  - name: missing-port\n    server: edge.example.net\n",
+		"proxies:\n  - name: bad-port\n    server: edge.example.net\n    port: 70000\n",
+		"proxies:\n  - name: wildcard\n    server: '*.example.net'\n    port: 443\n",
+	} {
+		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+			t.Errorf("expected malformed proxy rejection for %q", config)
+		}
+	}
+}
+
+func TestExtractMihomoEgressRejectsMalformedProviderAndDNS(t *testing.T) {
+	for _, config := range []string{
+		"proxy-providers:\n  bad:\n    type: http\n",
+		"dns:\n  nameserver: 42\n",
+		"dns:\n  nameserver:\n    - https://*.example.net/dns-query\n",
+	} {
+		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+			t.Errorf("expected malformed provider/DNS rejection for %q", config)
+		}
+	}
+}
+
+func TestExtractMihomoEgressRejectsDuplicateYAMLKeys(t *testing.T) {
+	config := "proxies:\n  - name: one\n    name: two\n    server: edge.example.net\n    port: 443\n"
+	if _, err := ExtractMihomoEgressCandidates(config); err == nil || !strings.Contains(strings.ToLower(err.Error()), "already defined") {
+		t.Fatalf("expected duplicate YAML key rejection, got %v", err)
+	}
+}
