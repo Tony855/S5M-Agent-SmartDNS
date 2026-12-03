@@ -21,7 +21,7 @@ HOST_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 PLAN_KEYS = {"schema_version", "generation", "generated_at", "expires_at", "config_sha256",
              "controller", "bootstrap", "proxy_endpoints", "data_sources"}
-ENDPOINT_KEYS = {"host", "port", "transport", "purpose", "source"}
+ENDPOINT_KEYS = {"host", "port", "transport", "purpose", "source", "resolved_addresses", "resolution_ttl_seconds"}
 DATA_SOURCE_KEYS = {"host", "port", "transport", "purpose", "source", "sha256"}
 
 
@@ -83,13 +83,40 @@ def _endpoint(value: Any, label: str, *, transports: set[str], purposes: set[str
     transport = value["transport"]
     purpose = value["purpose"]
     source = value["source"]
+    addresses = value["resolved_addresses"]
+    ttl = value["resolution_ttl_seconds"]
     if not isinstance(transport, str) or transport not in transports:
         raise PlanError(f"{label}.transport is not allowed")
     if not isinstance(purpose, str) or purpose not in purposes:
         raise PlanError(f"{label}.purpose is not allowed")
     if not isinstance(source, str) or not source or len(source) > 160 or source.strip() != source:
         raise PlanError(f"{label}.source must identify a bounded provenance")
-    return {"host": host, "port": port, "transport": transport, "purpose": purpose, "source": source}
+    if type(ttl) is not int or not 1 <= ttl <= 86400:
+        raise PlanError(f"{label}.resolution_ttl_seconds must be an integer from 1 to 86400")
+    if not isinstance(addresses, list) or not 1 <= len(addresses) <= 32:
+        raise PlanError(f"{label}.resolved_addresses must contain 1 to 32 literal IPs")
+    parsed_addresses = []
+    for raw in addresses:
+        if not isinstance(raw, str):
+            raise PlanError(f"{label}.resolved_addresses entries must be strings")
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError as exc:
+            raise PlanError(f"{label}.resolved_addresses entries must be IP literals") from exc
+        if str(address) != raw or address.is_unspecified or address.is_loopback or address.is_link_local or address.is_multicast or address.is_reserved:
+            raise PlanError(f"{label}.resolved_addresses contains a non-canonical or non-unicast address")
+        if raw in parsed_addresses:
+            raise PlanError(f"{label}.resolved_addresses contains a duplicate address")
+        parsed_addresses.append(raw)
+    try:
+        literal_host = ipaddress.ip_address(host)
+    except ValueError:
+        literal_host = None
+    if literal_host is not None and parsed_addresses != [str(literal_host)]:
+        raise PlanError(f"{label}.resolved_addresses must exactly match its literal IP host")
+    return {"host": host, "port": port, "transport": transport, "purpose": purpose,
+            "source": source, "resolved_addresses": parsed_addresses,
+            "resolution_ttl_seconds": ttl}
 
 
 def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
@@ -148,7 +175,7 @@ def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
         if key in seen:
             raise PlanError("proxy_endpoints contains a duplicate endpoint")
         seen.add(key)
-        parsed_proxies.append(endpoint)
+        parsed_proxies.append(endpoint)\n        endpoints_for_ttl.append(endpoint)
 
     sources = plan["data_sources"]
     if not isinstance(sources, list) or len(sources) > 64:
@@ -162,7 +189,7 @@ def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
         checksum = item["sha256"]
         if not isinstance(checksum, str) or not SHA256_RE.fullmatch(checksum):
             raise PlanError(f"data_sources[{index}].sha256 must be a pinned SHA-256 digest")
-        parsed_sources.append({**endpoint, "sha256": checksum})
+        parsed_sources.append({**endpoint, "sha256": checksum})\n        endpoints_for_ttl.append(endpoint)
 
     return {
         "schema_version": 1,
