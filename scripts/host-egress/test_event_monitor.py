@@ -101,6 +101,23 @@ class EventFilterTests(unittest.TestCase):
         # Each new stream gets an initial full reconciliation.
         self.assertEqual(rec.call_count,2)
 
+    def test_monitor_continues_after_reconcile_failure_and_recovers_on_next_event(self):
+        events_text = "".join(json.dumps({"Type":"container","Action":action,
+            "Actor":{"Attributes":{"name":"s5m-agent"}}})+"\\n"
+            for action in ("start","restart"))
+        class FakeProcess:
+            stdout=io.StringIO(events_text)
+            def wait(self): return 0
+            def poll(self): return 0
+        outcomes=iter((False,False,True))
+        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \\
+             patch.object(events,"reconcile",side_effect=lambda *_: next(outcomes)) as rec:
+            self.assertEqual(events.monitor(Path("/unused"),popen=lambda *a,**k: FakeProcess(),
+                                            stop_after_disconnect=True),0)
+        # Startup reconcile fails; the first event also fails; the next event
+        # still reaches reconcile and can recover without restarting the watcher.
+        self.assertEqual(rec.call_count,3)
+
     def test_monitor_reconciles_on_start_and_matching_event(self):
         event=json.dumps({"Type":"container","Action":"start","Actor":{"Attributes":{"name":"s5m-agent"}}})+"\n"
         class FakeProcess:
