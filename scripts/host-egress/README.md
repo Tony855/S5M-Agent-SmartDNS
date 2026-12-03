@@ -72,6 +72,7 @@ created. Run it only on a disposable Linux Docker host with `tcpdump`,
 
 ```sh
 sudo env S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST \
+  S5M_EGRESS_LAB_IMAGE='registry.example/netshoot@sha256:<replace-with-reviewed-64-hex-digest>' \
   bash scripts/host-egress/docker-dns-capture-lab.sh
 ```
 

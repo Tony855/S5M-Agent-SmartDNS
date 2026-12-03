@@ -22,6 +22,11 @@ class LifecycleUnitContractTests(unittest.TestCase):
         self.assertIn("Persistent=true", timer)
         self.assertIn("Unit=s5m-agent-egress.service", timer)
 
+    def test_readme_capture_example_supplies_required_digest_image(self):
+        readme = (ROOT / "README.md").read_text()
+        self.assertIn("S5M_EGRESS_LAB_IMAGE=", readme)
+        self.assertIn("@sha256:<replace-with-reviewed-64-hex-digest>", readme)
+
     def test_capture_lab_requires_immutable_image_reference(self):
         lab = (ROOT / "docker-dns-capture-lab.sh").read_text()
         self.assertIn("S5M_EGRESS_LAB_IMAGE:?Set S5M_EGRESS_LAB_IMAGE", lab)
