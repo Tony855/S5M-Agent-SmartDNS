@@ -220,3 +220,14 @@ client remains unchanged for unrelated control-plane traffic. Go unit tests
 cover allowed and rejected redirect destinations. The updater still verifies
 the command-provided SHA-256 before installing the binary; that digest's
 provenance is a separate control-plane trust requirement.
+
+
+## 11. s6-overlay 镜像依赖下载边界
+
+标准 Agent、SmartDNS Agent 和 RouterOS 三种 Dockerfile 的 s6-overlay 下载现已统一经过
+`scripts/lib/https-allowlist-download.py`：初始 URL 与每次重定向都必须保持 HTTPS，
+主机必须属于 GitHub Release allowlist，下载大小受限，内容必须匹配 Dockerfile 中固定的
+SHA-256，校验通过后才以原子替换方式发布临时文件。noarch 与架构专用归档分别校验。
+构建阶段的静态回归测试检查三种 Dockerfile 均使用同一下载器；实际多架构构建仍需 CI
+完成验证。SmartDNS 源码仍通过固定 commit SHA 获取；这与 Release 归档下载是不同的
+供应链路径，后续还需补充源码来源/提交身份验证策略。
