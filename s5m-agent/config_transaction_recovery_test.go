@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,7 +117,8 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalOnRestoreFailure(t *te
 func TestRecoverInterruptedConfigTransactionRetainsJournalWhenManagedRoutesRestoreFails(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
 	oldRestore := transactionRestoreFileSnapshot
-	t.Cleanup(func() { transactionRestoreFileSnapshot = oldRestore })
+	oldReload := transactionReloadMihomo
+	t.Cleanup(func() { transactionRestoreFileSnapshot = oldRestore; transactionReloadMihomo = oldReload })
 	managedPath := managedRouteCIDRsPath()
 	restoreErr := fmt.Errorf("injected managed routes restore failure")
 	transactionRestoreFileSnapshot = func(path string, data []byte, existed bool) error {
