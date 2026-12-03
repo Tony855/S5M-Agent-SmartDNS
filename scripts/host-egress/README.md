@@ -14,7 +14,7 @@ host `inet` family and a `forward` base chain:
 - Drop UDP/853 (including direct DoQ) from the Agent container.
 - Drop TCP/853 except to the literal IPv4/IPv6 bootstrap resolver addresses
   explicitly listed in the root-owned configuration.
-- It does not change Docker networks, routes, NAT, or any other nftables table.
+- Apply/remove operations are serialized by a root-owned, symlink-resistant flock lock under `/run/s5m-agent-egress`.\n- It does not change Docker networks, routes, NAT, or any other nftables table.
 
 The chain is scoped to the Agent container's current bridge IP addresses.
 Re-run `apply` after container recreation or network-address changes.
