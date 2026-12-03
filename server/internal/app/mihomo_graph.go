@@ -218,12 +218,14 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 				return fmt.Errorf("SmartDNS 进程路由目标 %q 可直接或间接到达 DIRECT", target)
 			}
 		}
-		if len(parts) < 3 || kind == "MATCH" {
-			continue
-		}
 		targetIndex := 2
-		if kind == "AND" || kind == "OR" || kind == "NOT" {
+		if kind == "MATCH" {
+			targetIndex = 1
+		} else if kind == "AND" || kind == "OR" || kind == "NOT" {
 			targetIndex = len(parts) - 1
+		}
+		if targetIndex >= len(parts) {
+			continue
 		}
 		if targetIndex >= len(parts) {
 			continue
