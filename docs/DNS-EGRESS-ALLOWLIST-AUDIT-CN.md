@@ -169,3 +169,17 @@ does not parse arbitrary Mihomo YAML to discover endpoints, and does not prove
 that the supplied config artifact is the configuration currently loaded by
 Mihomo. CI tests use generated Ed25519 keys and synthetic signed evidence; no
 production trust keys, evidence or plans have been provisioned.
+
+
+## 9. Mihomo release download redirect boundary
+
+The Mihomo release downloader now uses a restricted HTTPS redirect handler.
+After the initial release metadata URL is validated as the exact official
+GitHub repository asset URL, redirects are accepted only when they remain
+HTTPS and target `github.com`, `release-assets.githubusercontent.com`, or
+`objects.githubusercontent.com`, without credentials or non-standard ports.
+Downgrade redirects and arbitrary third-party redirect hosts are rejected.
+The downloaded archive must still match the SHA-256 digest supplied by the
+GitHub Release asset metadata before gzip extraction and atomic replacement.
+This does not replace independent provenance/signature verification of the
+upstream release metadata itself.
