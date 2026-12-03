@@ -17,6 +17,8 @@ def metrics(ipv6=False):
     for label in ("a", "aaaa"):
         values[f"container_loopback_dns_{label}_frames[e.example.com]"] = "1"
         values[f"external_dns_{label}_frames[e.example.com]"] = "0"
+    values["bridge_tcp443_control_frames"] = "1"
+    values["external_tcp443_control_frames"] = "1"
     for transport in ("udp", "tcp"):
         values[f"bridge_{transport}853_probe_frames"] = "1"
         values[f"external_{transport}853_probe_frames"] = "0"
@@ -25,6 +27,8 @@ def metrics(ipv6=False):
             for label in ("a", "aaaa"):
                 values[f"bridge_ipv6_dns_{label}_frames[{name}]"] = "1"
                 values[f"external_ipv6_dns_{label}_frames[{name}]"] = "0"
+        values["bridge_ipv6_tcp443_control_frames"] = "1"
+        values["external_ipv6_tcp443_control_frames"] = "1"
         for transport in ("udp", "tcp"):
             values[f"bridge_ipv6_{transport}853_probe_frames"] = "1"
             values[f"external_ipv6_{transport}853_probe_frames"] = "0"
@@ -87,6 +91,11 @@ class CaptureAcceptanceTests(unittest.TestCase):
         values["external_dns_aaaa_frames[t.example.com]"] = "1"
         report = verify(values, self.names, False)
         self.assertEqual(report["status"], "fail")
+
+    def test_missing_external_capture_positive_control_fails(self):
+        values = metrics()
+        values["external_tcp443_control_frames"] = "0"
+        self.assertEqual(verify(values, self.names, False)["status"], "fail")
 
     def test_external_udp853_and_tcp853_leaks_fail(self):
         for transport in ("udp", "tcp"):

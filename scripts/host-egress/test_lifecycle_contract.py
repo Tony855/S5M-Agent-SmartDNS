@@ -46,6 +46,7 @@ class LifecycleUnitContractTests(unittest.TestCase):
         self.assertIn('capture_acceptance.py', lab)
         self.assertIn('nsenter -t "$CONTAINER_PID" -n tcpdump', lab)
         self.assertIn('container-loopback.pcap', lab)
+        self.assertIn('tcp443_control_frames', lab)
         self.assertIn('--tcp "$Q_TCP"', lab)
         self.assertIn('--v6tcp "$Q_V6_TCP"', lab)
 

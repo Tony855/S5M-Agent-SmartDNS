@@ -109,7 +109,7 @@ Q_UDP="udp-$STAMP.example.com"
 Q_TCP="tcp-$STAMP.example.com"
 Q_V6="v6-$STAMP.example.com"
 Q_V6_TCP="v6tcp-$STAMP.example.com"
-FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853)'
+FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853 or tcp port 443)'
 tcpdump -U -n -i "$BRIDGE" -w "$WORK/bridge.pcap" "$FILTER" >/dev/null 2>&1 &
 CAP_PIDS+=("$!")
 tcpdump -U -n -i "$EXT_IF" -w "$WORK/external.pcap" "$FILTER" >/dev/null 2>&1 &
@@ -139,6 +139,12 @@ for qtype in A AAAA; do
     docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "$Q_V6_TCP" "$qtype" >/dev/null 2>&1 || true
   fi
 done
+# Allowed TCP/443 connectivity is a capture positive control. It does not
+# exercise or certify DoH; it only proves the external capture sees egress.
+docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(); s.settimeout(3); s.connect_ex(("1.1.1.1",443)); s.close()' || true
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(socket.AF_INET6); s.settimeout(3); s.connect_ex(("2606:4700:4700::1111",443)); s.close()' || true
+fi
 docker exec "$CONTAINER" sh -c "printf x | timeout 3 openssl s_client -connect 1.1.1.1:853 -servername cloudflare-dns.com >/dev/null 2>&1" || true
 # UDP/853 is the transport port used by DoQ. Send a datagram to exercise the
 # firewall port policy; this is a port-level negative probe, not a QUIC handshake.
@@ -199,6 +205,9 @@ count_external_query() {
   echo "external_udp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "bridge_tcp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_tcp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "bridge_tcp443_control_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_tcp443_control_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+
   echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   if [[ -n "$EXT_IF6" ]]; then
     IPV6_CAPTURE="$WORK/external.pcap"
@@ -212,6 +221,8 @@ count_external_query() {
     echo "external_ipv6_udp853_probe_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     echo "bridge_ipv6_tcp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     echo "external_ipv6_tcp853_probe_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'tcp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "bridge_ipv6_tcp443_control_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_tcp443_control_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'tcp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     for q in "$Q_V6" "$Q_V6_TCP"; do
       for qtype in 1 28; do
         label="A"

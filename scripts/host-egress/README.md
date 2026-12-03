@@ -92,7 +92,7 @@ capture if that interface is absent. When the IPv6 egress interface differs
 from IPv4, it requires a non-empty dedicated IPv6 capture; when they are the
 same, it counts IPv6 DNS/DoT frames in the shared capture. The dual-stack probe
 also sends a UDP/853 datagram to the IPv6 test resolver and reports bridge-side
-and external-interface counts separately. The harness now runs `capture_acceptance.py` against those counters and writes
+and external-interface counts separately. The harness also sends a permitted TCP/443 control probe and requires it to appear on both bridge and external captures; this prevents an empty or mis-selected external capture from being mistaken for a DNS-blocking pass. This generic connectivity control is not a DoH test. The harness now runs `capture_acceptance.py` against those counters and writes
 `capture-acceptance.json`. The report fails closed when a required container-loopback or bridge-side
 positive-control query is absent, when a matching DNS query or TCP/UDP 853
 probe appears on the external interface, or when a required counter is missing.

@@ -63,6 +63,13 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
         check(f"embedded_dns_{label}_external_negative", observed == 0, observed,
               "embedded resolver query must not appear on external interface")
 
+    bridge_443 = count(values, "bridge_tcp443_control_frames")
+    external_443 = count(values, "external_tcp443_control_frames")
+    check("ipv4_tcp443_bridge_positive", bridge_443 > 0, bridge_443,
+          "allowed TCP/443 control must be visible on Docker bridge")
+    check("ipv4_tcp443_external_positive", external_443 > 0, external_443,
+          "allowed TCP/443 control must be visible on external interface")
+
     for transport in ("udp", "tcp"):
         bridge = count(values, f"bridge_{transport}853_probe_frames")
         external = count(values, f"external_{transport}853_probe_frames")
@@ -80,6 +87,12 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
                       "IPv6 query must be observed on Docker bridge")
                 check(f"ipv6_{path}_{label}_external_negative", external == 0, external,
                       "IPv6 query must not reach external interface")
+        bridge_443 = count(values, "bridge_ipv6_tcp443_control_frames")
+        external_443 = count(values, "external_ipv6_tcp443_control_frames")
+        check("ipv6_tcp443_bridge_positive", bridge_443 > 0, bridge_443,
+              "allowed IPv6 TCP/443 control must be visible on Docker bridge")
+        check("ipv6_tcp443_external_positive", external_443 > 0, external_443,
+              "allowed IPv6 TCP/443 control must be visible on external interface")
         for transport in ("udp", "tcp"):
             bridge = count(values, f"bridge_ipv6_{transport}853_probe_frames")
             external = count(values, f"external_ipv6_{transport}853_probe_frames")
