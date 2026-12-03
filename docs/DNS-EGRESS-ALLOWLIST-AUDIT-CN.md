@@ -261,3 +261,9 @@ Dockerfile 通过 HTTPS Git fetch 固定提交 SHA，并在 checkout 后比较 `
 在端点提取阶段增加了 fail-closed 约束：所有非 file 类型的远程 `proxy-providers.*.url` 必须使用 HTTPS，且仅接受端口 443 或 8443；HTTP、其他明文协议和未批准端口在配置进入后续 Plan 编译前即被拒绝。回归测试覆盖 HTTP 拒绝、HTTPS 9443 拒绝，以及 HTTPS 8443 保留为 routed-only 候选。
 
 此修复仅收紧 URL 的传输层边界，不等于 Provider 下载链已经完成治理。当前仍未由受控下载器接管其请求，也未实现 Provider 内容摘要来源认证、受限重定向、缓存原子替换、刷新失败回滚及运行态下载目的地证明；因此 Provider 下载目的地不得加入普通直连 allowlist，工作包 8 仍为部分完成。
+
+## 15. GeoX 与远程 Rule Provider 端点盘点
+
+端点提取器继续扩展，现会显式盘点 Mihomo `geox-url` 中的 `geoip`、`geosite`、`mmdb`、`asn` 四类来源，以及 `rule-providers` 中远程 `type: http` 的 URL。远程 GeoX / Rule Provider URL 必须使用 HTTPS，端口限制为 443 或 8443；未知 GeoX 数据源键、未知 Rule Provider 类型和缺少 URL 的远程 Provider 均 fail-closed。file / inline Rule Provider 不产生外部下载候选。
+
+所有这些候选均为 **routed-only / inventory-only**，`direct_allowlist=false`。当前只识别并分类实际声明的下载目的地，不代表已接管 Mihomo 的下载请求，不代表 URL 内容具备摘要或签名验证，也不代表已完成下载失败回滚。Plan 的受控数据源清单与运行时内核下载仍未打通；在受控预取和完整性校验落地前，不得将 GeoX 或 Rule Provider 主机加入直连出口白名单。
