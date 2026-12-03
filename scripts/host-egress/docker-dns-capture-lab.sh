@@ -20,6 +20,7 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 WORK="$(mktemp -d "/var/tmp/s5m-egress-lab.$STAMP.XXXXXX")"
 NETWORK="s5m-egress-lab-$STAMP"
 CONTAINER="s5m-egress-lab-$STAMP"
+LAB_TABLE="s5m_agent_dns_egress_lab_${STAMP//[^A-Za-z0-9]/_}"
 CONFIG="/etc/s5m-agent-egress/config.$STAMP.json"
 TABLE_PRESENT=0
 NETWORK_CREATED=0
@@ -29,7 +30,7 @@ CAP_PIDS=()
 cleanup() {
   set +e
   for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; done
-  if [[ $TABLE_PRESENT -eq 1 ]]; then python3 "$CONTROLLER" remove >/dev/null 2>&1; fi
+  if [[ $TABLE_PRESENT -eq 1 ]]; then python3 "$CONTROLLER" remove --config "$CONFIG" >/dev/null 2>&1; fi
   if [[ $CONTAINER_CREATED -eq 1 ]]; then docker rm -f "$CONTAINER" >/dev/null 2>&1; fi
   if [[ $NETWORK_CREATED -eq 1 ]]; then docker network rm "$NETWORK" >/dev/null 2>&1; fi
   if [[ $CONFIG_CREATED -eq 1 ]]; then rm -f -- "$CONFIG"; fi
@@ -43,8 +44,8 @@ trap 'exit 143' TERM
 if [[ -e "$CONFIG" || -L "$CONFIG" ]]; then
   echo "Refusing: $CONFIG already exists" >&2; exit 2
 fi
-if nft list table inet s5m_agent_dns_egress >/dev/null 2>&1; then
-  echo "Refusing: the managed egress table already exists" >&2; exit 2
+if nft list table inet "$LAB_TABLE" >/dev/null 2>&1; then
+  echo "Refusing: this unique lab nftables table already exists" >&2; exit 2
 fi
 
 EXT_IF="$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
@@ -84,7 +85,7 @@ docker inspect "$CONTAINER" >"$WORK/container-inspect.json"
 
 # The controller discovers the container's live bridge addresses and installs only its owned table.
 CONFIG_CREATED=1
-printf '{"version":1,"container":"%s","bootstrap_ipv4":[],"bootstrap_ipv6":[]}\n' "$CONTAINER" >"$CONFIG"
+printf '{"version":1,"container":"%s","bootstrap_ipv4":[],"bootstrap_ipv6":[],"table":"%s"}\n' "$CONTAINER" "$LAB_TABLE" >"$CONFIG"
 chown root:root "$CONFIG"
 chmod 0600 "$CONFIG"
 python3 "$CONTROLLER" check --config "$CONFIG"
@@ -186,7 +187,7 @@ count_external_query() {
 } | tee "$WORK/summary.txt"
 
 cp "$CONFIG" "$WORK/egress-config.json"
-nft list table inet s5m_agent_dns_egress >"$WORK/installed-rules.nft"
+nft list table inet "$LAB_TABLE" >"$WORK/installed-rules.nft"
 echo
 echo "Evidence directory: $WORK"
 echo "Interpretation: any matching DNS/DoT frame on the external interface is a leak/failure."
