@@ -125,7 +125,7 @@ func appendMihomoCandidate(out *[]MihomoEgressCandidate, raw string, defaultPort
 // suffixes, credentials, query/fragment data and unsupported ports.
 func ExtractControllerEgressCandidate(centralURL string) (MihomoEgressCandidate, error) {
 	raw := strings.TrimSpace(centralURL)
-	if raw == "" || strings.ContainsAny(raw, "\\r\\n") {
+	if raw == "" || strings.ContainsAny(raw, "\r\n") {
 		return MihomoEgressCandidate{}, fmt.Errorf("controller URL is empty or malformed")
 	}
 	if !strings.Contains(raw, "://") {
