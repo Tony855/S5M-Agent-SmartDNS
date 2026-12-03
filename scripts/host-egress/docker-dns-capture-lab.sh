@@ -66,19 +66,31 @@ fi
 NETWORK_CREATED=1
 docker network inspect "$NETWORK" >"$WORK/network-inspect.json"
 NET_ID="$(docker network inspect -f '{{.Id}}' "$NETWORK")"
-BRIDGE="br-${NET_ID:0:12}"
-docker run -d --name "$CONTAINER" --network "$NETWORK" nicolaka/netshoot:latest sleep infinity >/dev/null
+BRIDGE_OPTION="$(docker network inspect -f '{{ index .Options \"com.docker.network.bridge.name\" }}' "$NETWORK")"
+if [[ -n "$BRIDGE_OPTION" && "$BRIDGE_OPTION" != "<no value>" ]]; then
+  BRIDGE="$BRIDGE_OPTION"
+else
+  # Docker's default bridge driver names user-defined bridge links br-<12 id chars>.
+  BRIDGE="br-${NET_ID:0:12}"
+fi
+ip link show dev "$BRIDGE" >/dev/null 2>&1 || {
+  echo "Cannot resolve the actual Docker bridge interface ($BRIDGE); refusing to capture an assumed interface" >&2
+  exit 1
+}
+# Set cleanup before docker run so a failed client response cannot leave a lab container.
 CONTAINER_CREATED=1
+docker run -d --name "$CONTAINER" --network "$NETWORK" nicolaka/netshoot:latest sleep infinity >/dev/null
 docker inspect "$CONTAINER" >"$WORK/container-inspect.json"
 
 # The controller discovers the container's live bridge addresses and installs only its owned table.
+CONFIG_CREATED=1
 printf '{"version":1,"container":"%s","bootstrap_ipv4":[],"bootstrap_ipv6":[]}\n' "$CONTAINER" >"$CONFIG"
 chown root:root "$CONFIG"
 chmod 0600 "$CONFIG"
-CONFIG_CREATED=1
 python3 "$CONTROLLER" check --config "$CONFIG"
-python3 "$CONTROLLER" apply --config "$CONFIG"
+# Cleanup also handles interruption immediately after the atomic nft transaction.
 TABLE_PRESENT=1
+python3 "$CONTROLLER" apply --config "$CONFIG"
 
 Q_EMBED="embed-$STAMP.invalid"
 Q_UDP="udp-$STAMP.invalid"
@@ -134,8 +146,14 @@ count_query() {
     echo "external_dns_frames[$q]=$(count_query "$WORK/external.pcap" "$q")"
   done
   echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
-  if [[ -s "$WORK/external-ipv6.pcap" ]]; then
-    echo "external_ipv6_dns_frames=$(tshark -r "$WORK/external-ipv6.pcap" -Y 'dns' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -n "$EXT_IF6" ]]; then
+    IPV6_CAPTURE="$WORK/external.pcap"
+    if [[ "$EXT_IF6" != "$EXT_IF" ]]; then
+      IPV6_CAPTURE="$WORK/external-ipv6.pcap"
+      [[ -s "$IPV6_CAPTURE" ]] || { echo "IPv6 external capture is missing or empty" >&2; exit 1; }
+    fi
+    echo "external_ipv6_dns_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'ipv6 && dns' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_dot_frames=$(tshark -r "$IPV6_CAPTURE" -Y 'ipv6 && (tcp.port == 853 || udp.port == 853)' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   fi
 } | tee "$WORK/summary.txt"
 
