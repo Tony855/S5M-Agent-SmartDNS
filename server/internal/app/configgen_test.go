@@ -784,6 +784,8 @@ mixed-port: 8080
 proxies:
   - name: managed-proxy
     type: http
+    server: proxy.example.net
+    port: 8080
 rules:
   - DOMAIN,controller.example.com,DIRECT
   - MATCH,REJECT
