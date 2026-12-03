@@ -1260,6 +1260,9 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 		if err != nil {
 			return fmt.Errorf("机器 %s 的透明代理配置校正失败: %w", machineCode, err)
 		}
+		if err := validateMihomoProxyGraph(generated, false); err != nil {
+			return fmt.Errorf("机器 %s 的最终 Mihomo 代理图无效: %w", machineCode, err)
+		}
 		var doc map[string]any
 		if err := yaml.Unmarshal([]byte(generated), &doc); err != nil {
 			return fmt.Errorf("机器 %s 的 YAML 校验失败: %w", machineCode, err)
