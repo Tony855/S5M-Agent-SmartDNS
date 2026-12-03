@@ -1377,7 +1377,7 @@ func TestBuildConfigForMachineIgnoresLegacyGlobalTUNSetting(t *testing.T) {
 	}
 }
 
-func TestRouteAgentDNSViaSmartDNSChangesOnlyPrimaryNameserver(t *testing.T) {
+func TestRouteAgentDNSViaSmartDNSRemovesParallelFallback(t *testing.T) {
 	input := `dns:
   enable: true
   default-nameserver:
@@ -1387,6 +1387,12 @@ func TestRouteAgentDNSViaSmartDNSChangesOnlyPrimaryNameserver(t *testing.T) {
   nameserver:
     - 1.1.1.1
     - 8.8.8.8
+  fallback:
+    - https://dns.cloudflare.com/dns-query
+    - https://dns.google/dns-query
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
 tun:
   enable: false
 `
@@ -1403,6 +1409,12 @@ tun:
 	}
 	if got := dns["proxy-server-nameserver"].([]any); len(got) != 1 || got[0] != "119.29.29.29" {
 		t.Fatalf("proxy-server-nameserver unexpectedly changed: %#v", got)
+	}
+	if _, exists := dns["fallback"]; exists {
+		t.Fatalf("healthy SmartDNS mode must not retain a parallel Mihomo fallback pool: %#v", dns["fallback"])
+	}
+	if _, exists := dns["fallback-filter"]; exists {
+		t.Fatalf("healthy SmartDNS mode must not retain fallback-filter: %#v", dns["fallback-filter"])
 	}
 }
 
