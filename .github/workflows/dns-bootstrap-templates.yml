@@ -10,6 +10,8 @@ on:
       - "s5m-agent/smartdns/default-config-smartdns.yaml"
       - "s5m-agent/smartdns/smartdns.conf"
       - ".github/workflows/dns-bootstrap-templates.yml"
+      - "scripts/host-egress/plan.py"
+      - "scripts/host-egress/test_egress_plan.py"
   push:
     branches: [main]
     paths:
@@ -27,6 +29,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate versioned DNS egress plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/host-egress/plan.py scripts/host-egress/test_egress_plan.py
+          python3 -m unittest discover -s scripts/host-egress -p 'test_egress_plan.py' -v
       - name: Validate Mihomo bootstrap resolvers
         shell: bash
         run: |
