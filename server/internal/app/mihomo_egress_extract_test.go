@@ -99,6 +99,19 @@ func TestExtractMihomoEgressRejectsDuplicateYAMLKeys(t *testing.T) {
 	}
 }
 
+func TestExtractControllerEgressCandidateAllowsOrdinaryHostCharacters(t *testing.T) {
+	for _, host := range []string{"central.v2net.cc", "bind.v2net.cc", "node.example.net"} {
+		if _, err := ExtractControllerEgressCandidate(host); err != nil {
+			t.Errorf("valid hostname %q rejected: %v", host, err)
+		}
+	}
+	for _, raw := range []string{"https://bind.v2net.cc\\r", "https://bind.v2net.cc\\n"} {
+		if _, err := ExtractControllerEgressCandidate(raw); err == nil {
+			t.Errorf("expected control character rejection: %q", raw)
+		}
+	}
+}
+
 func TestExtractControllerEgressCandidate(t *testing.T) {
 	got, err := ExtractControllerEgressCandidate("bind.v2net.cc")
 	if err != nil {
