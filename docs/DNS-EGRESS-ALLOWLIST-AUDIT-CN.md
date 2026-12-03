@@ -183,3 +183,22 @@ The downloaded archive must still match the SHA-256 digest supplied by the
 GitHub Release asset metadata before gzip extraction and atomic replacement.
 This does not replace independent provenance/signature verification of the
 upstream release metadata itself.
+
+
+## 10. Monotonic generation state (implemented; CI pending)
+
+`scripts/host-egress/generation.py` now persists the last accepted generation
+under an exclusive advisory lock. It rejects replay and rollback, rejects
+symlinked state/lock files, requires bounded regular state and a strict v1
+schema, writes a mode-0600 temporary file, fsyncs it, atomically replaces the
+state, and fsyncs the parent directory. The plan generator now requires an
+explicit `--generation-state` path and advances this state before writing a
+new plan. A failed output write can consume a generation; operators must issue
+a higher generation on retry rather than reusing a prior number.
+
+In production the state path, lock and parent directories must be root-owned
+and not group/world writable. The state is local to one host: multi-host
+coordination, backup/restore rollback protection, and trust-store key rotation
+remain separate operational requirements. CI tests cover increasing values,
+replay/rollback, corrupt JSON and symlink rejection. No production state file
+has been created or modified.
