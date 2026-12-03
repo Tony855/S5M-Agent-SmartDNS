@@ -13,6 +13,20 @@ guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
 
+class NftInvocationTests(unittest.TestCase):
+    def test_check_only_uses_nft_check_and_file_flags(self):
+        with patch.object(guard.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            guard.run_nft("table inet test {}\\n", check_only=True)
+        self.assertEqual(run.call_args.args[0], ["nft", "-c", "-f", "-"])
+        self.assertEqual(run.call_args.kwargs["input"], "table inet test {}\\n")
+
+    def test_apply_uses_nft_file_flag_without_check_mode(self):
+        with patch.object(guard.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            guard.run_nft("table inet test {}\\n", check_only=False)
+        self.assertEqual(run.call_args.args[0], ["nft", "-f", "-"])
+
 class ConfigTests(unittest.TestCase):
     def write(self, raw):
         td = tempfile.TemporaryDirectory()
