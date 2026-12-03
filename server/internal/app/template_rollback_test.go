@@ -132,6 +132,39 @@ func TestRollbackNodeTemplateRejectsInvalidIndependentProxyGraphWithoutMutation(
 	}
 }
 
+func TestRollbackNodeTemplateRejectsBlankHistoricalSourceWithoutMutation(t *testing.T) {
+	for _, source := range []string{"", " ", "\t"} {
+		t.Run(fmt.Sprintf("source_%q", source), func(t *testing.T) {
+			a, cleanup := newTemplateRollbackTestApp(t)
+			defer cleanup()
+			if _, err := a.store.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES('node-a','current-yaml','now')`); err != nil {
+				t.Fatalf("seed current config: %v", err)
+			}
+			if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", defaultMihomoTemplate, 7, source, "then"); err != nil {
+				t.Fatalf("seed blank-source history: %v", err)
+			}
+			rec := callRollbackNodeTemplate(a)
+			if rec.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
+			}
+			var current string
+			if err := a.store.db.QueryRow(`SELECT yaml_text FROM node_configs WHERE machine_code='node-a'`).Scan(&current); err != nil {
+				t.Fatalf("read current config: %v", err)
+			}
+			if current != "current-yaml" {
+				t.Fatalf("current config mutated after rejected blank-source rollback: %q", current)
+			}
+			var count int
+			if err := a.store.db.QueryRow(`SELECT COUNT(*) FROM node_template_history WHERE machine_code='node-a'`).Scan(&count); err != nil {
+				t.Fatalf("count history: %v", err)
+			}
+			if count != 1 {
+				t.Fatalf("history count = %d, want 1", count)
+			}
+		})
+	}
+}
+
 func TestRollbackNodeTemplateRejectsUnknownHistoricalSourceWithoutMutation(t *testing.T) {
 	a, cleanup := newTemplateRollbackTestApp(t)
 	defer cleanup()
