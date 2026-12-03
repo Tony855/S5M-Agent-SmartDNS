@@ -77,6 +77,13 @@ class EgressPlanTests(unittest.TestCase):
         with self.assertRaises(planmod.PlanError):
             planmod.validate_plan(item, now=NOW)
 
+    def test_rejects_non_string_endpoint_enums(self):
+        for field, value in (("transport", []), ("purpose", {})):
+            item = valid_plan()
+            item["controller"][field] = value
+            with self.subTest(field=field), self.assertRaises(planmod.PlanError):
+                planmod.validate_plan(item, now=NOW)
+
     def test_rejects_unknown_fields_and_boolean_integer_confusion(self):
         item = valid_plan()
         item["allow_all_https"] = True
