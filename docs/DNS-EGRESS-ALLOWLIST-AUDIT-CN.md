@@ -162,10 +162,12 @@ existing strict Plan validator before it is atomically written with restrictive
 file permissions.
 
 The manifest's endpoint evidence paths are relative to the manifest directory;
-absolute paths and parent traversal are rejected. The caller must supply a
-monotonically increasing generation from a trusted external state store. This
-generator does not itself persist or enforce monotonic generation across runs,
-does not parse arbitrary Mihomo YAML to discover endpoints, and does not prove
+absolute paths and parent traversal are rejected. The caller supplies a
+monotonically increasing generation, while the CLI requires an explicit
+root-owned `--generation-state` file and enforces replay/rollback rejection.
+The state lock remains held while the plan is atomically replaced, preventing
+an older concurrent invocation from overwriting a newer plan. The generator
+does not parse arbitrary Mihomo YAML to discover endpoints and does not prove
 that the supplied config artifact is the configuration currently loaded by
 Mihomo. CI tests use generated Ed25519 keys and synthetic signed evidence; no
 production trust keys, evidence or plans have been provisioned.
