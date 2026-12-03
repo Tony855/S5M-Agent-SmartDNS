@@ -735,7 +735,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 	remoteNodes := make([]map[string]any, 0)
 	settings, settingsErr := a.store.GetSettings()
 	if settingsErr == nil {
-		now := time.Now().Unix()
+		now := time.Now()
 		for key := range settings {
 			if !strings.HasPrefix(key, "agent_machine_") {
 				continue
@@ -758,7 +758,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 					lastSeen = int64(receivedAt)
 				}
 			}
-			online := lastSeen > 0 && now-lastSeen >= 0 && now-lastSeen < 90
+			online := agentStatusIsOnline(lastSeen, now)
 			healthy, _ := status["mihomo_api_healthy"].(bool)
 			if _, exists := status["mihomo_api_healthy"]; !exists {
 				// Backward compatibility for Agents that only report the legacy alias.

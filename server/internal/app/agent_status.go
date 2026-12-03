@@ -2,12 +2,12 @@ package app
 
 import "time"
 
-// agentStatusIsOnline determines liveness from the authenticated Agent heartbeat.
-// It is intentionally independent of container-runtime telemetry.
-func agentStatusIsOnline(updatedAt string, now time.Time) bool {
-	t, err := time.Parse(time.RFC3339, updatedAt)
-	if err != nil || t.After(now.Add(30*time.Second)) {
+// agentStatusIsOnline uses the server-received heartbeat timestamp. Client
+// clocks are never trusted for liveness; future timestamps are rejected.
+func agentStatusIsOnline(lastSeen int64, now time.Time) bool {
+	if lastSeen <= 0 {
 		return false
 	}
-	return now.Sub(t) <= 90*time.Second
+	age := now.Sub(time.Unix(lastSeen, 0))
+	return age >= 0 && age < 90*time.Second
 }
