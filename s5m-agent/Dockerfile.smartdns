@@ -29,7 +29,8 @@ ARG TARGETARCH
 ARG MIHOMO_VERSION
 ARG MIHOMO_AMD64_SHA256
 ARG MIHOMO_ARM64_SHA256
-RUN apk add --no-cache ca-certificates curl gzip
+RUN apk add --no-cache ca-certificates curl gzip python3
+COPY scripts/lib/https-allowlist-download.py /usr/local/bin/https-allowlist-download.py
 RUN set -eux; \
     case "${TARGETARCH}" in \
       amd64) asset="mihomo-linux-amd64-compatible-${MIHOMO_VERSION}.gz"; expected_sha256="${MIHOMO_AMD64_SHA256}" ;; \
