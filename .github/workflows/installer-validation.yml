@@ -367,7 +367,7 @@ jobs:
 
       - name: Validate Agent DNS egress guard and signed evidence
         run: |
-          python3 -m py_compile scripts/host-egress/controller.py scripts/host-egress/plan.py scripts/host-egress/evidence.py scripts/host-egress/generate_plan.py
+          python3 -m py_compile scripts/host-egress/controller.py scripts/host-egress/plan.py scripts/host-egress/evidence.py scripts/host-egress/generation.py scripts/host-egress/generate_plan.py
           python3 -m unittest discover -s scripts/host-egress -p 'test_*.py'
 
       - name: Validate routed DNS ingress host installer and lifecycle
