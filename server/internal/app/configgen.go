@@ -1126,6 +1126,15 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 			if err != nil { return "", fmt.Errorf("设置普通 Agent DNS 规则路由失败: %w", err) }
 		}
 	}
+	// Validate the complete proxy graph only after all managed routing and
+	// Agent-specific DNS transformations have been applied. This catches dangling
+	// references, duplicate names, cycles and DNS egress policy regressions before
+	// the document can be cached or sent over the Agent WebSocket.
+	requireSmartDNSRoute := strings.TrimSpace(machineCode) != "" &&
+		!nodeSmartDNSDisabled && !noSmartDNSAgent && applySharedFallback
+	if err := validateMihomoProxyGraph(yml, requireSmartDNSRoute); err != nil {
+		return "", fmt.Errorf("Mihomo 代理图安全校验失败: %w", err)
+	}
 	// SmartDNS is applied only to the runtime WebSocket payload. Never persist
 	// the Agent-local 127.0.0.1:6053 resolver into the operator's source YAML.
 	// TUN and DNS remain owned by each node's saved YAML configuration.
