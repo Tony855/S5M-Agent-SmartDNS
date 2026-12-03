@@ -32,6 +32,34 @@ class ReleaseError(Exception):
     """A safe, user-facing release metadata or download error."""
 
 
+class RestrictedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Allow HTTPS redirects only to GitHub's documented release asset hosts."""
+
+    ALLOWED_HOSTS = {
+        "github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com",
+    }
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlparse(newurl)
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname not in self.ALLOWED_HOSTS
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.port not in (None, 443)
+            or parsed.fragment
+        ):
+            raise ReleaseError("Mihomo asset redirect left the HTTPS GitHub release host allowlist.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_verified_url(request, *, timeout):
+    opener = urllib.request.build_opener(RestrictedRedirectHandler())
+    return opener.open(request, timeout=timeout)
+
+
 def expected_asset_name(arch: str, tag: str) -> str:
     if arch == "amd64":
         return f"mihomo-linux-amd64-v1-{tag}.gz"
@@ -102,7 +130,7 @@ def download_verified(asset: tuple[str, str, str], output: Path) -> str:
                 url,
                 headers={"User-Agent": "S5M-Server-Installer", "Accept": "application/octet-stream"},
             )
-            with urllib.request.urlopen(request, timeout=180) as response:
+            with _open_verified_url(request, timeout=180) as response:
                 response_headers = getattr(response, "headers", None)
                 content_length = response_headers.get("Content-Length") if response_headers else None
                 if content_length is not None:
