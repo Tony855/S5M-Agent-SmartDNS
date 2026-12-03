@@ -1,0 +1,117 @@
+import base64
+import datetime
+import importlib.util
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+HERE = Path(__file__).parent
+import sys
+sys.path.insert(0, str(HERE))
+import evidence
+
+spec = importlib.util.spec_from_file_location("s5m_generate_plan", HERE / "generate_plan.py")
+generator = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(generator)
+
+NOW = datetime.datetime(2026, 12, 3, 10, 0, 0, tzinfo=datetime.timezone.utc)
+DIGEST = "a" * 64
+
+
+class PlanGeneratorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temp.name)
+        cls.private = cls.root / "private.pem"
+        cls.public = cls.root / "public.pem"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(cls.private)],
+                       check=True, capture_output=True)
+        subprocess.run(["openssl", "pkey", "-in", str(cls.private), "-pubout", "-out", str(cls.public)],
+                       check=True, capture_output=True)
+        cls.pem = cls.public.read_text(encoding="ascii")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def signed(self, qname="controller.example.com"):
+        doc = {
+            "schema_version": 1, "resolver_id": "resolver-prod", "qname": qname, "qtype": "A",
+            "answers": [{"family": 4, "address": "1.1.1.1", "ttl_seconds": 900}],
+            "observed_at": "2026-12-03T09:59:00Z", "expires_at": "2026-12-03T10:10:00Z",
+            "config_sha256": DIGEST, "generation": 4, "key_id": "key-1", "signature": ""
+        }
+        payload = evidence._canonical_payload(doc)
+        payload_path, signature_path = self.root / "payload", self.root / "signature"
+        payload_path.write_bytes(payload)
+        subprocess.run(["openssl", "pkeyutl", "-sign", "-inkey", str(self.private),
+                        "-rawin", "-in", str(payload_path), "-out", str(signature_path)],
+                       check=True, capture_output=True)
+        doc["signature"] = base64.b64encode(signature_path.read_bytes()).decode("ascii")
+        return doc
+
+    def trust(self):
+        return {"schema_version": 1, "keys": [{
+            "key_id": "key-1", "resolver_id": "resolver-prod", "public_key_pem": self.pem,
+            "not_before": "2026-01-01T00:00:00Z", "not_after": "2027-01-01T00:00:00Z",
+            "revoked": False
+        }]}
+
+    def manifest(self):
+        return {
+            "schema_version": 1,
+            "controller": {"host": "controller.example.com", "port": 443, "transport": "https",
+                           "purpose": "control-plane", "source": "active-config", "evidence": ["controller-a.json"]},
+            "bootstrap": {"dot_ipv4": ["1.1.1.1"], "dot_ipv6": []},
+            "proxy_endpoints": [], "data_sources": []
+        }
+
+    def build(self, manifest=None, trust=None, docs=None, **kwargs):
+        evidence_docs = docs or [self.signed()]
+        with patch.object(generator, "_evidence_paths", return_value=evidence_docs):
+            return generator.build_plan(manifest or self.manifest(), trust or self.trust(),
+                config_digest=DIGEST, generation=4, evidence_base=self.root, now=NOW, **kwargs)
+
+    def test_generates_plan_from_verified_dns_evidence(self):
+        result = self.build()
+        self.assertEqual(result["controller"]["resolved_addresses"], ["1.1.1.1"])
+        self.assertEqual(result["config_sha256"], DIGEST)
+        self.assertEqual(result["generation"], 4)
+        self.assertLessEqual(datetime.datetime.fromisoformat(result["expires_at"].replace("Z", "+00:00")),
+                             datetime.datetime(2026, 12, 3, 10, 10, tzinfo=datetime.timezone.utc))
+
+    def test_rejects_bad_signature_and_generation_mismatch(self):
+        doc = self.signed()
+        doc["answers"][0]["address"] = "8.8.8.8"
+        with self.assertRaises(evidence.EvidenceError):
+            self.build(docs=[doc])
+        with self.assertRaises(evidence.EvidenceError):
+            self.build(manifest=self.manifest(), docs=[self.signed()], trust=self.trust(),
+                       generation=5)
+
+    def test_rejects_controller_wrong_purpose_and_missing_evidence(self):
+        manifest = self.manifest()
+        manifest["controller"]["purpose"] = "proxy-node"
+        with self.assertRaises(generator.GeneratorError):
+            self.build(manifest=manifest)
+        manifest = self.manifest()
+        manifest["controller"]["evidence"] = []
+        with self.assertRaises(generator.GeneratorError):
+            self.build(manifest=manifest)
+
+    def test_rejects_invalid_bootstrap_and_manifest_extra_fields(self):
+        manifest = self.manifest()
+        manifest["bootstrap"]["dot_ipv4"] = ["dns.example.com"]
+        with self.assertRaises(Exception):
+            self.build(manifest=manifest)
+        manifest = self.manifest()
+        manifest["unexpected"] = True
+        with self.assertRaises(generator.GeneratorError):
+            self.build(manifest=manifest)
+
+
+if __name__ == "__main__":
+    unittest.main()
