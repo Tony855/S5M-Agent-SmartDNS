@@ -76,6 +76,15 @@ CI 结果：DNS Bootstrap 既有工作流中的 Egress Plan 专项 12 项单元�
 The Go inventory extractor is exercised against the repository's four shipped
 Mihomo templates (standard Agent, no-SmartDNS Agent, RouterOS, and SmartDNS
 Agent). The inventory keeps literal-IP DoT bootstrap entries separate from
-ordinary DNS upstreams and local SmartDNS listeners. The extractor does not
-resolve endpoint hostnames, and these tests do not constitute a firewall or
-packet-capture acceptance test.
+ordinary DNS upstreams and local SmartDNS listeners. Proxy-node candidates are
+classified by their declared Mihomo protocol: Hysteria, Hysteria2, TUIC and
+WireGuard use UDP; the explicitly supported stream protocols use TCP. Unknown
+or missing proxy types are rejected rather than guessed as TCP, because a
+wrong transport would create an incomplete firewall inventory.
+
+DoT bootstrap candidates are also checked against private, loopback, link-local,
+multicast, unspecified and selected special-purpose/reserved address ranges
+(including documentation, benchmarking, shared-address and reserved ranges).
+This is stricter than a generic global-unicast predicate. The extractor still
+does not resolve endpoint hostnames or verify resolver provenance, and these
+tests do not constitute a firewall or packet-capture acceptance test.
