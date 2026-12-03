@@ -7,7 +7,9 @@ import json
 import os
 import stat
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
+
 
 class GenerationError(ValueError):
     pass
@@ -41,6 +43,7 @@ def _read_state(path: Path, require_root: bool) -> int:
             raise GenerationError("generation state exceeds 4096 bytes")
     finally:
         os.close(fd)
+
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -48,6 +51,7 @@ def _read_state(path: Path, require_root: bool) -> int:
                 raise GenerationError("generation state has duplicate JSON members")
             result[key] = value
         return result
+
     try:
         value = json.loads(raw, object_pairs_hook=unique)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -61,8 +65,31 @@ def _read_state(path: Path, require_root: bool) -> int:
     return value["generation"]
 
 
-def advance_generation(path: Path, requested: int, *, require_root: bool = True) -> int:
-    """Atomically persist requested generation iff it strictly exceeds prior state."""
+def _write_state(path: Path, requested: int):
+    fd, temp_name = tempfile.mkstemp(prefix="." + path.name + ".", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump({"schema_version": 1, "generation": requested}, stream, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, path)
+        dir_fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    finally:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
+
+
+@contextmanager
+def generation_transaction(path: Path, requested: int, *, require_root: bool = True):
+    """Advance state and hold its exclusive lock through the corresponding plan write."""
     if type(requested) is not int or requested < 1:
         raise GenerationError("requested generation must be a positive integer")
     path = Path(path)
@@ -80,25 +107,13 @@ def advance_generation(path: Path, requested: int, *, require_root: bool = True)
         previous = _read_state(path, require_root)
         if requested <= previous:
             raise GenerationError(f"generation rollback/replay rejected: requested {requested}, stored {previous}")
-        fd, temp_name = tempfile.mkstemp(prefix="." + path.name + ".", dir=path.parent)
-        try:
-            os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump({"schema_version": 1, "generation": requested}, stream, sort_keys=True)
-                stream.write("\\n")
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temp_name, path)
-            dir_fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
-        finally:
-            try:
-                os.unlink(temp_name)
-            except FileNotFoundError:
-                pass
-        return requested
+        _write_state(path, requested)
+        yield requested
     finally:
         os.close(lock_fd)
+
+
+def advance_generation(path: Path, requested: int, *, require_root: bool = True) -> int:
+    """Atomically persist requested generation iff it strictly exceeds prior state."""
+    with generation_transaction(path, requested, require_root=require_root):
+        return requested
