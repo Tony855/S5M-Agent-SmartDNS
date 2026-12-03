@@ -242,6 +242,32 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	if matchCount != 1 || matchIndex != len(rules)-1 {
 		return fmt.Errorf("rules 必须且只能在末尾包含一条 MATCH 终止规则")
 	}
+	if smartDNSCount > 0 {
+		// Only the exact controller bypasses may precede the SmartDNS process
+		// route. Any business rule (GEOIP, DOMAIN-SUFFIX, SRC-IP-CIDR, etc.)
+		// ahead of it could shadow DNS egress and inherit a DIRECT policy.
+		seenControllerSuffix := false
+		seenControllerHost := false
+		for i := 0; i < smartDNSIndex; i++ {
+			preRule := strings.Split(strings.TrimSpace(rules[i].(string)), ",")
+			kind := strings.ToUpper(strings.TrimSpace(preRule[0]))
+			target := ""
+			if len(preRule) >= 3 { target = strings.TrimSpace(preRule[2]) }
+			if kind == "DOMAIN-SUFFIX" && len(preRule) == 3 &&
+				strings.EqualFold(strings.TrimSpace(preRule[1]), "v2net.cc") &&
+				strings.EqualFold(target, "DIRECT") && !seenControllerSuffix && !seenControllerHost {
+				seenControllerSuffix = true
+				continue
+			}
+			if kind == "DOMAIN" && len(preRule) == 3 &&
+				strings.TrimSpace(preRule[1]) != "" &&
+				strings.EqualFold(target, "DIRECT") && !seenControllerHost {
+				seenControllerHost = true
+				continue
+			}
+			return fmt.Errorf("SmartDNS 进程路由之前存在非控制端例外规则 %q，可能覆盖 DNS 出口策略", strings.TrimSpace(rules[i].(string)))
+		}
+	}
 	if requireSmartDNS {
 		if smartDNSCount != 1 {
 			return fmt.Errorf("SmartDNS 启用时必须且只能有一条 PROCESS-NAME,smartdns 路由，实际为 %d 条", smartDNSCount)
