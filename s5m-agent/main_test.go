@@ -3078,3 +3078,50 @@ func newMihomoDownloadTestRequest(t *testing.T) *http.Request {
 	}
 	return req
 }
+
+func TestMergeConfigFailsClosedWhenGeoIPBootstrapValidationFails(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	t.Setenv("S5M_ROUTEROS", "1")
+	binDir := filepath.Join(home, "bin")
+	if err := os.MkdirAll(binDir, 0700); err != nil { t.Fatal(err) }
+	fakeMihomo := filepath.Join(binDir, "mihomo")
+	script := "#!/bin/sh\necho \"can't initial GeoIP: can't download MMDB: EOF\" >&2\nexit 1\n"
+	if err := os.WriteFile(fakeMihomo, []byte(script), 0700); err != nil { t.Fatal(err) }
+
+	oldConfig := []byte(`secret: old-secret
+tun:
+  enable: true
+dns:
+  enable: true
+rules:
+  - MATCH,REJECT
+`)
+	newConfig := []byte(`secret: incoming-secret
+tun:
+  enable: true
+dns:
+  enable: true
+fallback-filter:
+  geoip: true
+  geoip-code: CN
+rules:
+  - DOMAIN,example.test,REJECT
+  - MATCH,REJECT
+`)
+	mainPath := mihomoConfigPath()
+	if err := os.WriteFile(mainPath, oldConfig, 0600); err != nil { t.Fatal(err) }
+
+	changed, err := mergeConfig(newConfig)
+	if err == nil || changed {
+		t.Fatalf("MMDB validation failure must fail closed: changed=%v err=%v", changed, err)
+	}
+	got, readErr := os.ReadFile(mainPath)
+	if readErr != nil { t.Fatal(readErr) }
+	if string(got) != string(oldConfig) {
+		t.Fatalf("failed validation replaced the active config:\n%s", got)
+	}
+	if _, statErr := os.Stat(mainPath + ".tmp"); !os.IsNotExist(statErr) {
+		t.Fatalf("failed validation left a candidate file: stat err=%v", statErr)
+	}
+}
