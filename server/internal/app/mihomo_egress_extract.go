@@ -41,7 +41,7 @@ func candidateHostPort(raw string, defaultPort int) (string, int, string, error)
 	port := defaultPort
 	if strings.Contains(raw, "://") {
 		u, err := url.Parse(raw)
-		if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil || u.Fragment != "" {
+		if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return "", 0, "", fmt.Errorf("invalid endpoint URL")
 		}
 		switch strings.ToLower(u.Scheme) {
@@ -341,7 +341,14 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			return nil, fmt.Errorf("external-ui-url must use HTTPS on port 443 or 8443")
 		}
 	}
-	dns, _ := root["dns"].(map[string]any)
+	dns := map[string]any{}
+	if rawDNS, exists := root["dns"]; exists && rawDNS != nil {
+		var ok bool
+		dns, ok = rawDNS.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("dns must be a mapping")
+		}
+	}
 	for _, key := range []string{"default-nameserver", "proxy-server-nameserver"} {
 		if value, exists := dns[key]; exists {
 			if err := collectBootstrapDNSEndpoints(&out, value, "dns."+key); err != nil {
@@ -361,7 +368,11 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			return nil, err
 		}
 	}
-	if policies, ok := dns["nameserver-policy"].(map[string]any); ok {
+	if rawPolicies, exists := dns["nameserver-policy"]; exists && rawPolicies != nil {
+		policies, ok := rawPolicies.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("dns.nameserver-policy must be a mapping")
+		}
 		for domain, value := range policies {
 			if err := collectDNSEndpoints(&out, value, "dns.nameserver-policy."+domain); err != nil {
 				return nil, err

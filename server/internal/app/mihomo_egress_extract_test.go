@@ -371,3 +371,17 @@ func TestExtractMihomoEgressTreatsBareDNSAddressesAsUDP(t *testing.T) {
 		}
 	}
 }
+
+
+func TestExtractMihomoEgressRejectsUnmodeledDNSURLModifiersAndMalformedDNSMaps(t *testing.T) {
+	for _, config := range []string{
+		"dns:\\n  nameserver:\\n    - https://resolver.example.net/dns-query?interface=wan\\n",
+		"dns:\\n  nameserver:\\n    - https://resolver.example.net/dns-query#proxy\\n",
+		"dns: []\\n",
+		"dns:\\n  nameserver-policy: []\\n",
+	} {
+		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+			t.Errorf("expected unmodeled DNS configuration to fail closed: %q", config)
+		}
+	}
+}
