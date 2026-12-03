@@ -171,7 +171,7 @@ def validate_plan(plan: Any, *, now: datetime | None = None) -> dict:
     for index, item in enumerate(proxies):
         endpoint = _endpoint(item, f"proxy_endpoints[{index}]",
             transports={"tcp", "udp", "quic", "ws", "wss", "tls"},
-            purposes={"proxy-node", "proxy-provider"})
+            purposes={"proxy-node"})
         key = (endpoint["host"], endpoint["port"], endpoint["transport"])
         if key in seen:
             raise PlanError("proxy_endpoints contains a duplicate endpoint")
