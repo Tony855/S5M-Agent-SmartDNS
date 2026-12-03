@@ -170,7 +170,7 @@ class ReconciliationTests(unittest.TestCase):
         self.assertTrue(calls[0][1], "the full replacement must be syntax-checked first")
         self.assertFalse(calls[1][1], "the validated replacement must then be applied")
         self.assertEqual(calls[0][0], calls[1][0])
-        self.assertTrue(calls[1][0].startswith(f"delete table inet {guard.TABLE}\\n"))
+        self.assertTrue(calls[1][0].startswith(f"delete table inet {guard.TABLE}\n"))
         self.assertIn(f"ip saddr {new_address}", calls[1][0])
 
     def test_apply_never_mutates_firewall_when_nft_preflight_fails(self):
