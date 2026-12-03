@@ -13,8 +13,11 @@ func TestSmartDNSImageDefaultConfigFailsClosed(t *testing.T) {
 	}
 	config := string(data)
 	if !strings.Contains(config, "allow-lan: false") { t.Fatal("default config must not expose unauthenticated proxy to LAN") }
-	if !strings.Contains(config, "  - DOMAIN-SUFFIX,v2net.cc,DIRECT") {
+	if !strings.Contains(config, "  - DOMAIN,bind.v2net.cc,DIRECT") {
 		t.Fatal("controller domain direct rule is missing")
+	}
+	if strings.Contains(config, "DOMAIN-SUFFIX,v2net.cc,DIRECT") {
+		t.Fatal("default config must not allow the whole controller parent domain to bypass the proxy")
 	}
 	if !strings.Contains(config, "  - MATCH,REJECT") {
 		t.Fatal("unmatched traffic must be rejected by the default rule")
