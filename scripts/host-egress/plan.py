@@ -22,7 +22,7 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 PLAN_KEYS = {"schema_version", "generation", "generated_at", "expires_at", "config_sha256",
              "controller", "bootstrap", "proxy_endpoints", "data_sources"}
 ENDPOINT_KEYS = {"host", "port", "transport", "purpose", "source", "resolved_addresses", "resolution_ttl_seconds"}
-DATA_SOURCE_KEYS = {"host", "port", "transport", "purpose", "source", "sha256"}
+DATA_SOURCE_KEYS = ENDPOINT_KEYS | {"sha256"}
 
 
 class PlanError(ValueError):
