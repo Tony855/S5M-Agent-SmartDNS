@@ -65,6 +65,8 @@ on:
       - "scripts/tests/server-installer-certbot-rollback.py"
       - "scripts/tests/server-installer-rollback-errors.py"
       - "scripts/lib/mihomo-release.py"
+      - "scripts/lib/https-allowlist-download.py"
+      - "scripts/lib/test_https_allowlist_download.py"
       - "scripts/tests/test_mihomo_release.py"
       - "scripts/tests/test_mihomo_update_lock.py"
       - "scripts/deploy-agent.sh"
