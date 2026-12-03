@@ -141,7 +141,10 @@ func TestExtractControllerEgressCandidateAllowsOrdinaryHostCharacters(t *testing
 			t.Errorf("valid hostname %q rejected: %v", host, err)
 		}
 	}
-	for _, raw := range []string{"https://bind.v2net.cc\r", "https://bind.v2net.cc\n"} {
+	for _, raw := range []string{
+		"https://bind.v2net.cc\r", "https://bind.v2net.cc\n",
+		"https://bind.v2net.cc\t", "https://bind.v2net.cc\x00",
+	} {
 		if _, err := ExtractControllerEgressCandidate(raw); err == nil {
 			t.Errorf("expected control character rejection: %q", raw)
 		}
