@@ -165,6 +165,23 @@ def build_plan(manifest, trust, *, config_digest: str, generation: int,
     return plan.validate_plan(result, now=current, expected_config_sha256=config_digest)
 
 
+def _ensure_distinct_paths(args):
+    roles = {
+        "manifest": args.manifest,
+        "trust store": args.trust_store,
+        "active config": args.config_file,
+        "generation state": args.generation_state,
+        "generation lock": args.generation_state.with_name(args.generation_state.name + ".lock"),
+        "plan output": args.output,
+    }
+    resolved = {}
+    for role, path in roles.items():
+        canonical = Path(path).resolve()
+        if canonical in resolved:
+            raise GeneratorError(f"{role} path aliases {resolved[canonical]}; input, state and output paths must be distinct")
+        resolved[canonical] = role
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
@@ -175,6 +192,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
+        _ensure_distinct_paths(args)
         manifest = _load_manifest(args.manifest)
         trust = evidence._strict_file(args.trust_store, 64 * 1024, "DNS trust store", require_root=True)
         config_raw = plan._read_bounded_regular_file(args.config_file, 16 * 1024 * 1024, "active config artifact")
