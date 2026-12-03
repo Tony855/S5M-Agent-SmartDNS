@@ -349,6 +349,18 @@ func ExtractMihomoEgressCandidates(document string) ([]MihomoEgressCandidate, er
 			return nil, fmt.Errorf("dns must be a mapping")
 		}
 	}
+	// Mihomo falls back to the host system resolver when its DNS module is
+	// disabled. That path is outside this exact endpoint inventory and cannot
+	// be treated as a routed/controlled DNS configuration.
+	if enabled, exists := dns["enable"]; exists {
+		value, ok := enabled.(bool)
+		if !ok {
+			return nil, fmt.Errorf("dns.enable must be a boolean")
+		}
+		if !value {
+			return nil, fmt.Errorf("dns.enable=false delegates resolution to the host system resolver, which is not modeled by the egress plan")
+		}
+	}
 	for _, key := range []string{"default-nameserver", "proxy-server-nameserver"} {
 		if value, exists := dns[key]; exists {
 			if err := collectBootstrapDNSEndpoints(&out, value, "dns."+key); err != nil {

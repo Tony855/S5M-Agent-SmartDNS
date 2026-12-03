@@ -415,3 +415,18 @@ func TestExtractMihomoEgressRejectsMalformedProxyServerNameserverPolicy(t *testi
 		t.Fatal("expected malformed proxy-server-nameserver-policy to fail closed")
 	}
 }
+
+
+func TestExtractMihomoEgressRejectsSystemResolverFallback(t *testing.T) {
+	for _, config := range []string{
+		"dns:\n  enable: false\n",
+		"dns:\n  enable: \"false\"\n",
+	} {
+		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
+			t.Errorf("expected unmodeled system resolver fallback to fail closed: %q", config)
+		}
+	}
+	if _, err := ExtractMihomoEgressCandidates("dns:\n  enable: true\n  nameserver:\n    - https://1.1.1.1/dns-query\n"); err != nil {
+		t.Fatalf("enabled DNS module with explicit upstream should be inventoried: %v", err)
+	}
+}
