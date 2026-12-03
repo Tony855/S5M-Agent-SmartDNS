@@ -43,7 +43,7 @@ dns:
     - 127.0.0.1:6053
   nameserver-policy:
     # Keep controller lookups independent from the local SmartDNS daemon.
-    "+.v2net.cc":
+    "bind.v2net.cc":
       - tls://223.5.5.5
       - tls://223.6.6.6
     "geosite:cn": 127.0.0.1:6054
