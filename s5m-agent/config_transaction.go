@@ -404,13 +404,13 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 		if err := atomicWriteFile(mihomoPath+".previous", oldMihomo, 0600); err != nil {
 			rollbackErrors = append(rollbackErrors, fmt.Errorf("重建 Mihomo 回滚备份失败: %w", err))
 		}
-		if err := restoreFileSnapshot(mihomoPath, oldMihomo, hadMihomo); err != nil {
+		if err := transactionRestoreFileSnapshot(mihomoPath, oldMihomo, hadMihomo); err != nil {
 			rollbackErrors = append(rollbackErrors, fmt.Errorf("恢复 Mihomo 配置失败: %w", err))
 		}
-		if err := restoreFileSnapshot(managedPath, oldManaged, hadManaged); err != nil {
+		if err := transactionRestoreFileSnapshot(managedPath, oldManaged, hadManaged); err != nil {
 			rollbackErrors = append(rollbackErrors, fmt.Errorf("恢复 managed CIDR 记录失败: %w", err))
 		}
-		if err := restoreFileSnapshot(controllerPath, oldController, hadController); err != nil {
+		if err := transactionRestoreFileSnapshot(controllerPath, oldController, hadController); err != nil {
 			rollbackErrors = append(rollbackErrors, fmt.Errorf("恢复主控配置哈希失败: %w", err))
 		}
 		restored, restoreErr := restoreSmartDNSConfigVerified(smartPath, oldSmartDNS, hadSmartDNS)
