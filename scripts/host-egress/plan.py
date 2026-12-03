@@ -65,8 +65,8 @@ def _host(value: Any, label: str) -> str:
         if value != host or not HOST_RE.fullmatch(host):
             raise PlanError(f"{label} must be a lowercase exact hostname; wildcards, suffixes and URLs are forbidden")
         return host
-    if str(ip) != value or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
-        raise PlanError(f"{label} must be a canonical unicast IP literal")
+    if str(ip) != value or not ip.is_global or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+        raise PlanError(f"{label} must be a canonical public global-unicast IP literal")
     return str(ip)
 
 
@@ -103,8 +103,8 @@ def _endpoint(value: Any, label: str, *, transports: set[str], purposes: set[str
             address = ipaddress.ip_address(raw)
         except ValueError as exc:
             raise PlanError(f"{label}.resolved_addresses entries must be IP literals") from exc
-        if str(address) != raw or address.is_unspecified or address.is_loopback or address.is_link_local or address.is_multicast or address.is_reserved:
-            raise PlanError(f"{label}.resolved_addresses contains a non-canonical or non-unicast address")
+        if str(address) != raw or not address.is_global or address.is_unspecified or address.is_loopback or address.is_link_local or address.is_multicast or address.is_reserved:
+            raise PlanError(f"{label}.resolved_addresses contains a non-canonical, non-public or non-unicast address")
         if raw in parsed_addresses:
             raise PlanError(f"{label}.resolved_addresses contains a duplicate address")
         parsed_addresses.append(raw)
