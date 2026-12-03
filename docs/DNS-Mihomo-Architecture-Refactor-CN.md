@@ -223,3 +223,26 @@ Validator 应返回稳定的错误码、JSON path、风险等级和修复提示�
 - golden fixtures 覆盖全部 flavor/lifecycle/routing mode；测试配置结构，不只测试字符串。
 - 加入 DNS 请求与 egress packet capture / network namespace tests，证明失败关闭且没有未经授权的直连。
 - 对每个配置记录 source、schema version、revision、SHA256、SmartDNS mode、routing mode、validator version 与 ACK；回滚只能回滚到最近一次已验证配置。
+
+
+### 9.6 主控生成规则的额外风险（基线 c902594）
+
+源码中的 `BuildConfigForMachine` 按 routing mode 生成不同的终端规则。审计必须把“业务流量策略”和“DNS 专用出口策略”拆开：
+
+- `split` 模式在没有可用节点时生成 `MATCH,DIRECT`；这会让所有未命中流量直连。即使业务模式暂时保留该兼容行为，也必须确保 DNS socket 在更高优先级规则中被独立强制隔离，且绝不继承这个 DIRECT。
+- `return` 模式对 CN 使用代理、其余流量使用 DIRECT；当前代码没有在该模式生成统一的 SmartDNS process rule。DNS 上游不能因此自动继承普通业务的 DIRECT 规则。
+- `game` 模式保留普通流量 DIRECT；DNS 专用出口同样不能继承这个业务例外。
+- 当前共享模式使用 `PROCESS-NAME,smartdns,<proxy>` 将整个 SmartDNS 进程送往一个出口。该规则无法按 6053 与 6054 listener 区分同一进程发出的上游连接；因此仅靠同一进程名无法证明国际/国内两个 DNS listener 使用不同出口。
+- `per-client` 模式的 Mihomo SOCKS listener 与 SmartDNS 客户端组映射必须端到端验证；不能把“listener 已创建”视为 DNS 请求一定从对应 listener 发出。
+
+重构必须为 DNS egress 建立独立策略域，并明确回答：是否要求 6053/6054 使用不同代理出口？若是，必须采用可区分的进程/UID/cgroup/网络命名空间或等价隔离，不允许依赖同一进程名规则实现伪隔离。无论业务 routing mode 是 `global`、`rule`、`split`、`return` 或 `game`，DNS 的 fail-closed 约束都不能被覆盖。
+
+### 9.7 默认配置的 Bootstrap 例外必须可审计
+
+当前默认配置为让 Agent 首次连接主控，使用字面 IP 的 AliDNS DoT（223.5.5.5 / 223.6.6.6）解析 `v2net.cc`，并配置了相应的 DIRECT 规则。它不是明文 DNS，但仍然是向指定第三方解析器发送 DNS 查询。产品文档和 UI 必须将其标记为“受限 bootstrap resolver”，而不是笼统声称所有 DNS 查询都不会离开代理隧道。
+
+最终策略应允许管理员选择：
+- 通过 out-of-band 固定主控 IP / 证书 pinning 的 bootstrap（避免向公共 resolver 查询主控域名）；
+- 受控的加密 bootstrap resolver（明确 resolver、查询域名范围、目标 IP、TLS SNI、日志与出口 ACL）。
+
+如果用户要求绝对不向第三方 resolver 暴露查询，则必须提供固定主控 IP/可信本地 resolver/预置安全隧道等方案；在没有任何带外引导信息时，首次解析主控域名在逻辑上无法做到“零第三方可见性”。此限制必须在产品中明确，而不是以不可能的保证误导用户。
