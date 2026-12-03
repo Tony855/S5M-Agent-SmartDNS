@@ -77,6 +77,30 @@ class EventFilterTests(unittest.TestCase):
         # then the matching lifecycle event must all be observed.
         self.assertEqual(rec.call_count,3)
 
+    def test_monitor_reconnects_after_event_stream_disconnect(self):
+        class EmptyProcess:
+            stdout=io.StringIO("")
+            def wait(self): return 0
+            def poll(self): return 0
+        class StopAfterSecondDisconnect(Exception): pass
+        starts=[]
+        sleeps=[]
+        def fake_popen(*args,**kwargs):
+            starts.append(args[0])
+            return EmptyProcess()
+        def fake_sleep(delay):
+            sleeps.append(delay)
+            if len(sleeps)==2:
+                raise StopAfterSecondDisconnect()
+        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \\
+             patch.object(events,"reconcile",return_value=True) as rec:
+            with self.assertRaises(StopAfterSecondDisconnect):
+                events.monitor(Path("/unused"),popen=fake_popen,sleep=fake_sleep)
+        self.assertEqual(len(starts),2)
+        self.assertEqual(sleeps,[2,4])
+        # Each new stream gets an initial full reconciliation.
+        self.assertEqual(rec.call_count,2)
+
     def test_monitor_reconciles_on_start_and_matching_event(self):
         event=json.dumps({"Type":"container","Action":"start","Actor":{"Attributes":{"name":"s5m-agent"}}})+"\n"
         class FakeProcess:
