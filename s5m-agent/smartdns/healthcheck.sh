@@ -30,7 +30,7 @@ run_dns_response_probe() {
   fi
   # dig normally prints a DNS header status; accept a valid AAAA answer too
   # because compatible dig wrappers may return answer-only output.
-  if ! printf '%s\n' "$output" | grep -Eq 'status: (NOERROR|NXDOMAIN)|^[[:space:]]*[0-9a-fA-F]*:[0-9a-fA-F:]+([[:space:]]|$)'; then
+  if ! printf '%s\n' "$output" | grep -Eq 'status: NOERROR|^[[:space:]]*[0-9a-fA-F]*:[0-9a-fA-F:]+([[:space:]]|$)'; then
     fail "$label returned no valid DNS response: $output"
   fi
 }
