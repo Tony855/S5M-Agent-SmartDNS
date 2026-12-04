@@ -172,6 +172,47 @@ class PlanGeneratorTests(unittest.TestCase):
         with self.assertRaises(generator.GeneratorError):
             self.build(manifest=manifest)
 
+    def test_assembles_go_dns_extractor_output_with_explicit_evidence_map(self):
+        upstreams = [{
+            "host": "resolver.example.com", "port": 443,
+            "endpoint_role": "routed-upstream", "protocol": "doh",
+            "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
+            "source_path": "dns.nameserver[0]", "evidence": [],
+        }]
+        manifest = generator.assemble_manifest_v2(
+            self.manifest(), upstreams, {"dns.nameserver[0]": ["dns-a.json"]}
+        )
+        self.assertEqual(manifest["schema_version"], 2)
+        self.assertEqual(manifest["dns_upstreams"][0]["evidence"], ["dns-a.json"])
+        self.assertEqual(manifest["dns_upstreams"][0]["proxy_group"], "DNS-PROXY")
+
+    def test_dns_extractor_adapter_rejects_missing_or_unused_evidence_paths(self):
+        upstreams = [{
+            "host": "resolver.example.com", "port": 443,
+            "endpoint_role": "routed-upstream", "protocol": "doh",
+            "routing_intent": "rules", "proxy_group": None,
+            "source_path": "dns.nameserver[0]", "evidence": [],
+        }]
+        with self.assertRaises(generator.GeneratorError):
+            generator.assemble_manifest_v2(self.manifest(), upstreams, {})
+        with self.assertRaises(generator.GeneratorError):
+            generator.assemble_manifest_v2(
+                self.manifest(), upstreams,
+                {"dns.nameserver[0]": ["dns-a.json"], "dns.fallback[0]": ["unused.json"]}
+            )
+
+    def test_dns_extractor_adapter_keeps_literal_endpoints_evidence_free(self):
+        upstreams = [{
+            "host": "1.1.1.1", "port": 853,
+            "endpoint_role": "bootstrap", "protocol": "dot",
+            "routing_intent": "direct", "proxy_group": None,
+            "source_path": "dns.default-nameserver[0]", "evidence": [],
+        }]
+        manifest = generator.assemble_manifest_v2(
+            self.manifest(), upstreams, {"dns.default-nameserver[0]": []}
+        )
+        self.assertEqual(manifest["dns_upstreams"][0]["evidence"], [])
+
     def test_generates_v2_dns_upstream_with_verified_signed_document_digest(self):
         manifest = self.manifest()
         manifest["schema_version"] = 2
