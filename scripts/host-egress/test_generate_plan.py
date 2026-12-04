@@ -186,8 +186,10 @@ class PlanGeneratorTests(unittest.TestCase):
         endpoint = result["dns_upstreams"][0]
         self.assertEqual(result["schema_version"], 2)
         self.assertEqual(endpoint["resolved_addresses"], ["1.1.1.1"])
+        expected_evidence_set = "S5M-DNS-EVIDENCE-SET-v1\\nA:" + evidence.canonical_signed_document_sha256(doc) + "\\n"
+        import hashlib
         self.assertEqual(endpoint["evidence_sha256"],
-                         evidence.canonical_signed_document_sha256(doc))
+                         hashlib.sha256(expected_evidence_set.encode("ascii")).hexdigest())
         self.assertEqual(endpoint["routing_intent"], "proxy")
 
     def test_v2_literal_dns_endpoint_requires_no_evidence_and_is_exactly_pinned(self):
