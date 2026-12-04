@@ -241,6 +241,17 @@ template, source fragment, or an unmerged provider file. The plan validator
 does not discover the active file, resolve DNS, authenticate the plan issuer,
 or prove that the artifact is the one currently loaded by Mihomo. Those
 runtime identity and provenance checks remain separate integration work.
+## Trusted DNS Evidence signer requirements
+
+The normative production trust boundary and signer/key lifecycle contract is
+documented in
+[`docs/HOST-EGRESS-DNS-EVIDENCE-SIGNER-CONTRACT.md`](../../docs/HOST-EGRESS-DNS-EVIDENCE-SIGNER-CONTRACT.md).
+It is a design contract, not a signer implementation. Do not create production
+Evidence by signing caller-supplied DNS answers or by keeping an unrestricted
+private key on the Agent host. The signer must resolve independently through
+an administratively provisioned resolver, authenticate its caller, enforce
+generation/replay controls, and protect its private key outside the Agent host.
+
 ## Independent schema-v2 DNS evidence verification (staging tool)
 
 `verify_plan_evidence.py` independently reopens every signed DNS evidence
