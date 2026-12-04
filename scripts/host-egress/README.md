@@ -241,6 +241,17 @@ template, source fragment, or an unmerged provider file. The plan validator
 does not discover the active file, resolve DNS, authenticate the plan issuer,
 or prove that the artifact is the one currently loaded by Mihomo. Those
 runtime identity and provenance checks remain separate integration work.
+## Plan v2 trusted apply boundary
+
+The future Controller integration contract is documented in
+[`docs/HOST-EGRESS-PLAN-V2-CONTROLLER-APPLY-CONTRACT.md`](../../docs/HOST-EGRESS-PLAN-V2-CONTROLLER-APPLY-CONTRACT.md).
+It requires independent Plan/Evidence verification before any mutation,
+typed extractor parity, immutable container/config identity checks, routing-
+aware policy compilation, atomic nftables replacement, read-back and rollback.
+These are requirements, not current capabilities. The existing controller
+continues to use its narrow v1 configuration; Plan v2 is not accepted by
+`apply`, and no Plan v2 firewall policy is currently enforced.
+
 ## Independent schema-v2 DNS evidence verification (staging tool)
 
 `verify_plan_evidence.py` independently reopens every signed DNS evidence
