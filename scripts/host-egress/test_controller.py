@@ -248,9 +248,9 @@ class ControllerLockConcurrencyTests(unittest.TestCase):
                 except Exception as exc:
                     errors.append(exc)
 
-            with patch.object(guard, "LOCK", lock_path), \\
-                 patch.object(Path, "lstat", return_value=directory_stat), \\
-                 patch.object(guard.os, "fstat", return_value=file_stat):
+            with (patch.object(guard, "LOCK", lock_path),
+                  patch.object(Path, "lstat", return_value=directory_stat),
+                  patch.object(guard.os, "fstat", return_value=file_stat)):
                 first = threading.Thread(target=first_worker)
                 second = threading.Thread(target=second_worker)
                 first.start()
