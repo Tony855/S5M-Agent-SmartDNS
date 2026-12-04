@@ -654,3 +654,75 @@ func TestRejectDuplicateJSONKeysChecksNestedObjectsWithoutCrossObjectCollisions(
 		t.Fatal("escaped duplicate member in nested array object must be rejected")
 	}
 }
+
+func TestRecoverCommittedConfigTransactionRetainsJournalWhenJournalRemovalFails(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	oldRemove := transactionRemoveRecoveryJournal
+	t.Cleanup(func() { transactionRemoveRecoveryJournal = oldRemove })
+
+	removeErr := errors.New("injected recovery journal unlink failure")
+	transactionRemoveRecoveryJournal = func(string) error { return removeErr }
+	record := configTransactionRecoveryRecord{
+		Version: 1, Phase: "committed",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{},
+		ManagedRoutes: transactionRecoveryFile{},
+		Controller: transactionRecoveryFile{},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := recoverInterruptedConfigTransaction(); !errors.Is(err, removeErr) {
+		t.Fatalf("expected journal removal error, got %v", err)
+	}
+	if _, err := os.Lstat(configTransactionRecoveryPath()); err != nil {
+		t.Fatalf("committed journal must remain after unlink failure: %v", err)
+	}
+}
+
+func TestRecoverCommittedConfigTransactionRestoresJournalWhenDirectorySyncFails(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	oldSync := transactionSyncRecoveryDirectory
+	t.Cleanup(func() { transactionSyncRecoveryDirectory = oldSync })
+
+	syncErr := errors.New("injected recovery directory fsync failure")
+	syncCalls := 0
+	transactionSyncRecoveryDirectory = func(path string) error {
+		syncCalls++
+		if syncCalls == 1 {
+			return syncErr
+		}
+		return syncTransactionDirectory(path)
+	}
+	record := configTransactionRecoveryRecord{
+		Version: 1, Phase: "committed",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{},
+		ManagedRoutes: transactionRecoveryFile{},
+		Controller: transactionRecoveryFile{},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := recoverInterruptedConfigTransaction(); !errors.Is(err, syncErr) {
+		t.Fatalf("expected directory sync error, got %v", err)
+	}
+	if _, err := os.Lstat(configTransactionRecoveryPath()); err != nil {
+		t.Fatalf("journal must be restored after directory sync failure: %v", err)
+	}
+	recovered, err := readConfigTransactionRecoveryRecord()
+	if err != nil {
+		t.Fatalf("restored journal must remain parseable for retry: %v", err)
+	}
+	if recovered.Phase != "committed" {
+		t.Fatalf("restored journal phase = %q, want committed", recovered.Phase)
+	}
+
+	transactionSyncRecoveryDirectory = syncTransactionDirectory
+	if err := recoverInterruptedConfigTransaction(); err != nil {
+		t.Fatalf("retry committed journal cleanup after sync recovers: %v", err)
+	}
+	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
+		t.Fatalf("journal should be removed after successful retry: %v", err)
+	}
+}
