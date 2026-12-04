@@ -152,6 +152,14 @@ def _dns_upstream(value: Any, label: str) -> dict:
         raise PlanError(f"{label} bootstrap endpoints must use direct routing")
     if role == "direct-upstream" and intent != "direct":
         raise PlanError(f"{label} direct-upstream endpoints must use direct routing")
+    if role == "direct-upstream":
+        # Schema v2 has no independently validated authorization object. A
+        # routing label alone is not permission to bypass the proxy path.
+        # Keep direct-nameserver fail-closed until a versioned, exact-endpoint
+        # authorization contract is implemented and consumed by the controller.
+        raise PlanError(
+            f"{label} direct-upstream is not authorized: schema v2 has no explicit direct-DNS authorization contract"
+        )
     if role == "routed-upstream" and intent == "direct":
         raise PlanError(f"{label} routed-upstream endpoints cannot silently become direct")
     allowed_ports = {
