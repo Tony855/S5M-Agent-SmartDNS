@@ -95,7 +95,7 @@ class EventFilterTests(unittest.TestCase):
         with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \
              patch.object(events,"reconcile",return_value=True) as rec:
             with self.assertRaises(StopAfterSecondDisconnect):
-                events.monitor(Path("/unused"),popen=fake_popen,sleep=fake_sleep,\n                                    monotonic=lambda: next(elapsed))
+                events.monitor(Path("/unused"),popen=fake_popen,sleep=fake_sleep)
         self.assertEqual(len(starts),2)
         self.assertEqual(sleeps,[2,4])
         # Each new stream gets an initial full reconciliation.
@@ -122,7 +122,8 @@ class EventFilterTests(unittest.TestCase):
              patch.object(events,"reconcile",return_value=True):
             with patch.object(events.time,"monotonic",side_effect=lambda: next(elapsed)):
                 with self.assertRaisesRegex(RuntimeError,"stop test loop"):
-                    events.monitor(Path("/unused"),popen=fake_popen,sleep=fake_sleep)
+                    events.monitor(Path("/unused"),popen=fake_popen,sleep=fake_sleep,
+                                    monotonic=lambda: next(elapsed))
         self.assertEqual(len(starts),3)
         self.assertEqual(sleeps,[2,2,4])
 
