@@ -19,6 +19,20 @@ run_dns_probe() {
 }
 
 agent_state="$(wget -q -T 3 -O - http://127.0.0.1:80/api/config)" || fail "Agent API is not ready"
+
+# A clean data volume has no registration credentials yet. Keep the
+# container available for first-time binding, but do not claim DNS readiness:
+# SmartDNS upstream traffic remains fail-closed until the Master sends a route.
+if printf '%s\n' "$agent_state" | grep -Eq '"config_exists"[[:space:]]*:[[:space:]]*false' &&
+   printf '%s\n' "$agent_state" | grep -Eq '"config_readable"[[:space:]]*:[[:space:]]*true' &&
+   printf '%s\n' "$agent_state" | grep -Eq '"config_valid"[[:space:]]*:[[:space:]]*true' &&
+   printf '%s\n' "$agent_state" | grep -Eq '"has_token"[[:space:]]*:[[:space:]]*false'; then
+  # SmartDNS intentionally stays stopped until the host restores a fresh ingress proof.
+  printf 'Bootstrap pending: Agent is not bound; DNS remains fail-closed until Master configuration arrives\n'
+  exit 0
+fi
+
+
 pidof mihomo >/dev/null 2>&1 || fail "Mihomo process is not running"
 
 # A deliberate disable is healthy only after SmartDNS has fully stopped.
@@ -47,18 +61,6 @@ if [ -f /data/smartdns.disabled ]; then
     run_dns_probe "fallback UDP AAAA" '^[0-9a-fA-F:]+$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
     run_dns_probe "fallback TCP AAAA" '^[0-9a-fA-F:]+$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
   fi
-  exit 0
-fi
-
-# A clean data volume has no registration credentials yet. Keep the
-# container available for first-time binding, but do not claim DNS readiness:
-# SmartDNS upstream traffic remains fail-closed until the Master sends a route.
-if printf '%s\n' "$agent_state" | grep -Eq '"config_exists"[[:space:]]*:[[:space:]]*false' &&
-   printf '%s\n' "$agent_state" | grep -Eq '"config_readable"[[:space:]]*:[[:space:]]*true' &&
-   printf '%s\n' "$agent_state" | grep -Eq '"config_valid"[[:space:]]*:[[:space:]]*true' &&
-   printf '%s\n' "$agent_state" | grep -Eq '"has_token"[[:space:]]*:[[:space:]]*false'; then
-  # SmartDNS intentionally stays stopped until the host restores a fresh ingress proof.
-  printf 'Bootstrap pending: Agent is not bound; DNS remains fail-closed until Master configuration arrives\n'
   exit 0
 fi
 
