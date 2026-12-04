@@ -3,6 +3,8 @@
 状态：Draft / implementation contract  
 目标仓库：`Tony855/S5M-Agent-SmartDNS`
 
+> 2026-12-05 更新：默认/生成/runtime DNS 配置审计的代码阶段已随 PR #371 于 2026-12-04 合并，精确 head 的 Server/Agent、AMD64/ARM64 构建与运行检查通过。本文件仍是架构合同，不表示全出口策略已应用或完成真实主机抓包验收。
+
 ## 1. 目标与安全边界
 
 本重构不以“DNS 查询有响应”作为唯一成功条件。每条解析链必须同时证明：
