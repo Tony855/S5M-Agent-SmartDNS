@@ -20,6 +20,13 @@ from pathlib import Path
 EVIDENCE_KEYS = {"schema_version", "resolver_id", "qname", "qtype", "answers",
                  "observed_at", "expires_at", "config_sha256", "generation",
                  "key_id", "signature"}
+EVIDENCE_KEYS_V2 = EVIDENCE_KEYS | {"source_path", "port", "protocol", "endpoint_role"}
+DNS_PROTOCOL_PORTS = {
+    "udp": {53}, "tcp": {53}, "dot": {853},
+    "doh": {443, 8443}, "doq": {853, 784, 8853},
+    "doh3": {443, 8443},
+}
+DNS_SOURCE_PATH_RE = re.compile(r"^dns\.[a-z0-9-]+(?:\[[0-9]+\])?(?:\.[a-z0-9-]+)*$")
 ANSWER_KEYS = {"family", "address", "ttl_seconds"}
 KEY_KEYS = {"key_id", "resolver_id", "public_key_pem", "not_before", "not_after", "revoked"}
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -122,18 +129,44 @@ def _verify_ed25519(public_key_pem: str, payload: bytes, signature: bytes):
 
 def canonical_signed_document_sha256(evidence) -> str:
     """Hash the canonical complete signed evidence document, including signature."""
-    if not isinstance(evidence, dict) or set(evidence) != EVIDENCE_KEYS:
-        raise EvidenceError("DNS evidence must be a complete signed document")
+    if not isinstance(evidence, dict) or set(evidence) not in (EVIDENCE_KEYS, EVIDENCE_KEYS_V2):
+        raise EvidenceError("DNS evidence must be a complete signed v1 or v2 document")
     payload = json.dumps(evidence, sort_keys=True, separators=(",", ":"),
                          ensure_ascii=True).encode("ascii")
     return hashlib.sha256(payload).hexdigest()
 
 def verify_evidence(evidence, trust_store, *, expected_qname: str,
                     expected_qtype: str, expected_config_sha256: str,
-                    expected_generation: int, now: datetime | None = None):
-    _exact(evidence, EVIDENCE_KEYS, "DNS evidence")
-    if type(evidence["schema_version"]) is not int or evidence["schema_version"] != 1:
+                    expected_generation: int, expected_source_path: str | None = None,
+                    expected_port: int | None = None, expected_protocol: str | None = None,
+                    expected_endpoint_role: str | None = None,
+                    now: datetime | None = None):
+    if not isinstance(evidence, dict) or type(evidence.get("schema_version")) is not int:
+        raise EvidenceError("DNS evidence schema_version must be an integer")
+    schema_version = evidence["schema_version"]
+    expected_keys = EVIDENCE_KEYS if schema_version == 1 else EVIDENCE_KEYS_V2 if schema_version == 2 else set()
+    if not expected_keys:
         raise EvidenceError("unsupported DNS evidence schema_version")
+    _exact(evidence, expected_keys, "DNS evidence")
+    context_expected = (expected_source_path, expected_port, expected_protocol, expected_endpoint_role)
+    if any(value is not None for value in context_expected):
+        if schema_version != 2 or any(value is None for value in context_expected):
+            raise EvidenceError("endpoint-bound DNS evidence v2 is required for this DNS upstream")
+    if schema_version == 2:
+        source_path, port, protocol, endpoint_role = (
+            evidence["source_path"], evidence["port"], evidence["protocol"], evidence["endpoint_role"])
+        if not isinstance(source_path, str) or not DNS_SOURCE_PATH_RE.fullmatch(source_path):
+            raise EvidenceError("source_path is not a canonical DNS configuration path")
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise EvidenceError("endpoint-bound DNS evidence port is invalid")
+        if not isinstance(protocol, str) or protocol not in DNS_PROTOCOL_PORTS or port not in DNS_PROTOCOL_PORTS[protocol]:
+            raise EvidenceError("endpoint-bound DNS evidence protocol and port are incompatible")
+        if not isinstance(endpoint_role, str) or endpoint_role not in {"bootstrap", "routed-upstream", "direct-upstream"}:
+            raise EvidenceError("endpoint-bound DNS evidence endpoint_role is invalid")
+        if (source_path, port, protocol, endpoint_role) != context_expected and any(
+            value is not None for value in context_expected
+        ):
+            raise EvidenceError("signed DNS evidence endpoint identity does not match source_path/port/protocol/role")
     resolver_id, key_id = evidence["resolver_id"], evidence["key_id"]
     if not isinstance(resolver_id, str) or not resolver_id or len(resolver_id) > 128:
         raise EvidenceError("resolver_id is invalid")
@@ -211,10 +244,13 @@ def verify_evidence(evidence, trust_store, *, expected_qname: str,
     if len(signature) != 64:
         raise EvidenceError("Ed25519 signature must be exactly 64 bytes")
     _verify_ed25519(pem, _canonical_payload(evidence), signature)
-    return {"valid": True, "resolver_id": resolver_id, "qname": qname, "qtype": qtype,
-            "answers": answers, "generation": expected_generation,
-            "config_sha256": expected_config_sha256, "expires_at": evidence["expires_at"],
-            "document_sha256": canonical_signed_document_sha256(evidence)}
+    result = {"valid": True, "resolver_id": resolver_id, "qname": qname, "qtype": qtype,
+              "answers": answers, "generation": expected_generation,
+              "config_sha256": expected_config_sha256, "expires_at": evidence["expires_at"],
+              "document_sha256": canonical_signed_document_sha256(evidence)}
+    if schema_version == 2:
+        result.update({key: evidence[key] for key in ("source_path", "port", "protocol", "endpoint_role")})
+    return result
 
 
 def main(argv=None):

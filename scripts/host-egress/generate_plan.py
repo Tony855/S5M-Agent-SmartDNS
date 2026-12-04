@@ -137,7 +137,10 @@ def _resolved_dns_upstream(item, label, *, base, trust, config_digest, generatio
     for doc in _evidence_paths(item["evidence"], base):
         verified = evidence.verify_evidence(
             doc, trust, expected_qname=host, expected_qtype=doc["qtype"],
-            expected_config_sha256=config_digest, expected_generation=generation, now=now)
+            expected_config_sha256=config_digest, expected_generation=generation,
+            expected_source_path=item["source_path"], expected_port=item["port"],
+            expected_protocol=item["protocol"], expected_endpoint_role=item["endpoint_role"],
+            now=now)
         for answer in verified["answers"]:
             if answer["address"] not in addresses:
                 addresses.append(answer["address"])
