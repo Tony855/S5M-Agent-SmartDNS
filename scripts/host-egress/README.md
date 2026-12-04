@@ -228,7 +228,7 @@ answer addresses, TTL and expiry, then recomputes the exact evidence-set
 digest and compares the result with the plan. Literal-IP endpoints remain
 evidence-free and must be exactly pinned by the plan.
 
-The evidence map is a root-owned JSON file (mode 0600 or stricter). Its keys
+The plan, active config, trust store, evidence map and each evidence document must be root-owned bounded regular files (mode 0600 or stricter), with root-owned non-writable parent directories. The evidence map is a root-owned JSON file (mode 0600 or stricter). Its keys
 must exactly match hostname DNS endpoint `source_path` values; values are one
 or two relative evidence paths (A and/or AAAA) resolved relative to the map
 file. The trust store and each evidence document are also root-owned bounded
