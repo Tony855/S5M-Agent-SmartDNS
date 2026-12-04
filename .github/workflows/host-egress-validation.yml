@@ -1,0 +1,37 @@
+name: Host Egress Python validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/host-egress/**"
+      - ".github/workflows/host-egress-validation.yml"
+  push:
+    branches: [refactor/dns-mihomo-control-plane]
+    paths:
+      - "scripts/host-egress/**"
+      - ".github/workflows/host-egress-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-egress-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-tests:
+    name: Host egress plan, evidence and controller tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify runtime prerequisites
+        run: |
+          python3 --version
+          openssl version
+      - name: Compile host egress Python modules
+        run: python3 -m compileall -q scripts/host-egress
+      - name: Run host egress unit tests
+        run: python3 -m unittest discover -s scripts/host-egress -p 'test_*.py' -v
