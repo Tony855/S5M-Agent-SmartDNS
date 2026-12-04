@@ -2,10 +2,12 @@ import importlib.util
 import ipaddress
 import json
 import os
+import stat
 import tempfile
 from contextlib import nullcontext
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 MODULE = Path(__file__).with_name("controller.py")
@@ -212,11 +214,6 @@ class ReconciliationTests(unittest.TestCase):
         self.assertTrue(run.call_args.kwargs["check_only"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-
 class ControllerLockConcurrencyTests(unittest.TestCase):
     def test_independent_reconciliations_serialize_on_the_same_lock_file(self):
         import threading
@@ -227,39 +224,53 @@ class ControllerLockConcurrencyTests(unittest.TestCase):
             release_first = threading.Event()
             second_entered = threading.Event()
             errors = []
+            # The production lock deliberately requires root ownership. The
+            # CI runner is unprivileged, so fake only the ownership metadata;
+            # the actual open() and flock() still operate on the temp file.
+            directory_stat = SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=0)
+            file_stat = SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_uid=0)
 
             def first_worker():
                 try:
                     with guard.controller_lock():
                         first_entered.set()
-                        if not release_first.wait(timeout=3):
+                        if not release_first.wait(timeout=10):
                             raise AssertionError("timed out waiting to release first controller")
                 except Exception as exc:
                     errors.append(exc)
 
             def second_worker():
                 try:
-                    if not first_entered.wait(timeout=3):
+                    if not first_entered.wait(timeout=5):
                         raise AssertionError("first controller never acquired the lock")
                     with guard.controller_lock():
                         second_entered.set()
                 except Exception as exc:
                     errors.append(exc)
 
-            with patch.object(guard, "LOCK", lock_path):
+            with patch.object(guard, "LOCK", lock_path), \\
+                 patch.object(Path, "lstat", return_value=directory_stat), \\
+                 patch.object(guard.os, "fstat", return_value=file_stat):
                 first = threading.Thread(target=first_worker)
                 second = threading.Thread(target=second_worker)
                 first.start()
-                second.start()
-                self.assertTrue(first_entered.wait(timeout=3))
-                # The second open() must block on flock until the first
-                # reconciliation exits its critical section.
-                self.assertFalse(second_entered.wait(timeout=0.15))
-                release_first.set()
-                first.join(timeout=3)
-                second.join(timeout=3)
+                try:
+                    self.assertTrue(first_entered.wait(timeout=5))
+                    second.start()
+                    # The second open() must block on flock until the first
+                    # reconciliation exits its critical section.
+                    self.assertFalse(second_entered.wait(timeout=0.2))
+                finally:
+                    release_first.set()
+                first.join(timeout=5)
+                if second.ident is not None:
+                    second.join(timeout=5)
 
             self.assertFalse(first.is_alive(), "first controller thread did not exit")
             self.assertFalse(second.is_alive(), "second controller thread did not exit")
             self.assertFalse(errors, errors)
             self.assertTrue(second_entered.is_set())
+
+
+if __name__ == "__main__":
+    unittest.main()
