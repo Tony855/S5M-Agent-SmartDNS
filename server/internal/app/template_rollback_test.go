@@ -76,7 +76,7 @@ func TestRollbackNodeTemplateRejectsUnsafeHistoricalTemplateWithoutMutation(t *t
 		t.Fatalf("seed current config: %v", err)
 	}
 	unsafe := strings.Replace(defaultMihomoTemplate, "MATCH,REJECT", "MATCH,DIRECT", 1)
-	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", unsafe, 7, "template", "then"); err != nil {
+	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", unsafe, 7, "template", "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatalf("seed unsafe history: %v", err)
 	}
 	rec := callRollbackNodeTemplate(a)
@@ -106,7 +106,7 @@ func TestRollbackNodeTemplateRejectsInvalidIndependentProxyGraphWithoutMutation(
 		t.Fatalf("seed current config: %v", err)
 	}
 	invalidIndependent := strings.Replace(defaultMihomoTemplate, "MATCH,REJECT", "MATCH,missing-proxy-group", 1)
-	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", invalidIndependent, 0, "independent", "then"); err != nil {
+	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", invalidIndependent, 0, "independent", "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatalf("seed invalid independent history: %v", err)
 	}
 	rec := callRollbackNodeTemplate(a)
@@ -137,7 +137,7 @@ func TestRollbackNodeTemplateRejectsBlankHistoricalSourceWithoutMutation(t *test
 			if _, err := a.store.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES('node-a','current-yaml','now')`); err != nil {
 				t.Fatalf("seed current config: %v", err)
 			}
-			if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", defaultMihomoTemplate, 7, source, "then"); err != nil {
+			if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", defaultMihomoTemplate, 7, source, "2026-01-01T00:00:00Z"); err != nil {
 				t.Fatalf("seed blank-source history: %v", err)
 			}
 			rec := callRollbackNodeTemplate(a)
@@ -168,7 +168,7 @@ func TestRollbackNodeTemplateRejectsUnknownHistoricalSourceWithoutMutation(t *te
 	if _, err := a.store.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES('node-a','current-yaml','now')`); err != nil {
 		t.Fatalf("seed current config: %v", err)
 	}
-	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", defaultMihomoTemplate, 7, "legacy-unknown", "then"); err != nil {
+	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", defaultMihomoTemplate, 7, "legacy-unknown", "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatalf("seed unknown-source history: %v", err)
 	}
 	rec := callRollbackNodeTemplate(a)
