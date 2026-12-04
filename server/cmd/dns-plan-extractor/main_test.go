@@ -50,8 +50,8 @@ proxy-groups:
 	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 		t.Fatalf("extractor output is not JSON: %v\n%s", err, stdout.String())
 	}
-	if len(got) != 2 {
-		t.Fatalf("expected bootstrap and routed DNS entries, got %+v", got)
+	if len(got) != 3 {
+		t.Fatalf("expected bootstrap, rules-routed and proxy-group DNS entries, got %+v", got)
 	}
 	if got[0].EndpointRole != "bootstrap" || got[0].SourcePath != "dns.default-nameserver[0]" ||
 		got[0].Protocol != "dot" || got[0].RoutingIntent != "direct" {
