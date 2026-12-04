@@ -726,3 +726,49 @@ func TestRecoverCommittedConfigTransactionRestoresJournalWhenDirectorySyncFails(
 		t.Fatalf("journal should be removed after successful retry: %v", err)
 	}
 }
+
+func TestRecoverCommittedConfigTransactionRetriesBackupCleanupBeforeRemovingJournal(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	oldRemove := transactionRemoveBackup
+	t.Cleanup(func() { transactionRemoveBackup = oldRemove })
+
+	cleanupErr := errors.New("injected one-time backup cleanup failure")
+	calls := 0
+	transactionRemoveBackup = func(string) error {
+		calls++
+		if calls == 1 {
+			return cleanupErr
+		}
+		return nil
+	}
+	record := configTransactionRecoveryRecord{
+		Version: 1, Phase: "committed",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{Data: []byte("old-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{Data: []byte("old-routes"), Existed: true},
+		Controller: transactionRecoveryFile{Data: []byte("old-controller"), Existed: true},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := recoverInterruptedConfigTransaction(); !errors.Is(err, cleanupErr) {
+		t.Fatalf("first cleanup attempt must report injected failure, got %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("first cleanup attempt should stop at the first failed backup, calls=%d", calls)
+	}
+	if _, err := os.Lstat(configTransactionRecoveryPath()); err != nil {
+		t.Fatalf("journal must remain available for retry: %v", err)
+	}
+
+	if err := recoverInterruptedConfigTransaction(); err != nil {
+		t.Fatalf("retry committed backup cleanup: %v", err)
+	}
+	if calls != 5 {
+		t.Fatalf("retry should revisit the failed backup and clean all four snapshots, total calls=%d want 5", calls)
+	}
+	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
+		t.Fatalf("journal should be removed only after retry cleans every backup: %v", err)
+	}
+}
