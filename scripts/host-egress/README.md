@@ -219,3 +219,39 @@ template, source fragment, or an unmerged provider file. The plan validator
 does not discover the active file, resolve DNS, authenticate the plan issuer,
 or prove that the artifact is the one currently loaded by Mihomo. Those
 runtime identity and provenance checks remain separate integration work.
+## Independent schema-v2 DNS evidence verification (staging tool)
+
+`verify_plan_evidence.py` independently reopens every signed DNS evidence
+document referenced by a schema-v2 plan. It verifies the Ed25519 signature,
+resolver trust binding, active config digest, generation, query name/type,
+answer addresses, TTL and expiry, then recomputes the exact evidence-set
+digest and compares the result with the plan. Literal-IP endpoints remain
+evidence-free and must be exactly pinned by the plan.
+
+The evidence map is a root-owned JSON file (mode 0600 or stricter). Its keys
+must exactly match hostname DNS endpoint `source_path` values; values are one
+or two relative evidence paths (A and/or AAAA) resolved relative to the map
+file. The trust store and each evidence document are also root-owned bounded
+regular files. Example map:
+
+```json
+{
+  "dns.nameserver[0]": ["evidence/resolver-a.json", "evidence/resolver-aaaa.json"]
+}
+```
+
+Run the independent verifier on a disposable/staging host:
+
+```sh
+sudo python3 scripts/host-egress/verify_plan_evidence.py /etc/s5m-agent-egress/plan.json \
+  --config-file /etc/s5m-agent-egress/active.yaml \
+  --trust-store /etc/s5m-agent-egress/dns-trust.json \
+  --evidence-map /etc/s5m-agent-egress/dns-evidence-map.json
+```
+
+This is an independent validation primitive only. The current nftables
+controller still consumes its legacy narrow v1 config and does not consume
+schema-v2 plans or this verifier's result. A successful verifier invocation
+does not authorize firewall changes, prove proxy/TUN routing, or constitute
+readiness attestation. Controller integration must preserve these checks
+inside the trusted apply path before any policy compilation or mutation.
