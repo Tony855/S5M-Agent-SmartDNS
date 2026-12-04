@@ -82,3 +82,39 @@ The v2 change is not complete until all stages agree on the same canonical objec
 ## Current verification boundary
 
 The Python v2 manifest-to-plan producer and validator are implemented and covered by CI tests, including signed evidence digest binding and rejection of fabricated evidence for literal-IP endpoints. The Go extractor-to-Python manifest contract, Controller v2 consumption, firewall policy compilation from typed DNS intent, signed runtime attestation, Agent readiness integration and packet-capture acceptance are not yet implemented end to end. No production configuration was changed. Real host, Docker and RouterOS acceptance remains deferred where no isolated environment is available.
+
+## Mihomo DNS URL modifier compatibility boundary
+
+The DNS extractor must preserve Mihomo's URL-fragment routing modifiers rather
+than treating the fragment as an opaque URL option. Mihomo documents
+`#RULES` as routing through the normal rules, and supports an existing proxy
+or proxy-group name, `#DIRECT`, and interface selection. The `h3=true`
+parameter forces HTTP/3 for an HTTPS DNS endpoint. These are distinct from the
+DNS application protocol and from the proxy node's outer transport.
+
+The current Go inventory parser recognizes `h3=true` (including the
+fragment spelling) but deliberately rejects `#RULES`, `#DIRECT`, proxy/group
+selection, and interface selection. Do not weaken that rejection or map these
+modifiers to a guessed default. A typed extractor must:
+
+- emit `routing_intent=rules` for explicit `#RULES`;
+- emit `routing_intent=direct` for explicit `#DIRECT` and direct-nameserver
+  semantics;
+- emit `routing_intent=proxy` plus the exact existing proxy/group name for
+  an explicit proxy selection;
+- reject interface selection until the Plan schema has an explicit,
+  validated interface field;
+- keep DoH/HTTP3 (`h3=true`) distinct from DoQ (`quic://`) and DoT
+  (`tls://`); both HTTP/3 and DoQ use QUIC/UDP but are different DNS
+  application protocols;
+- reject unknown, duplicate, mixed, or ambiguous modifier combinations.
+
+Policy map entries must use stable indexed source paths such as
+`dns.nameserver-policy[0]`, not embed arbitrary domain keys in the path.
+This keeps the Go-to-Python contract canonical while retaining the policy key
+as separate metadata in a future schema extension. No modifier support is
+considered complete until tests cover parsing, group existence, protocol
+mapping, JSON serialization, and Python Plan v2 validation.
+
+This section records the required compatibility boundary; it does not claim
+that the typed extractor or runtime enforcement has been implemented.
