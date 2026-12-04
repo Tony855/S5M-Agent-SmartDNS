@@ -1450,6 +1450,48 @@ tun:
 	}
 }
 
+func TestApplyAgentRuntimeDNSRemovesFallbackForBothSmartDNSListenerModes(t *testing.T) {
+	input := `dns:
+  enable: true
+  nameserver:
+    - https://dns.cloudflare.com/dns-query
+  nameserver-policy:
+    geosite:cn:
+      - https://dns.alidns.com/dns-query
+  fallback:
+    - https://dns.google/dns-query
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+`
+	for _, tc := range []struct {
+		name string
+		domestic bool
+	}{
+		{name: "primary and domestic listeners", domestic: true},
+		{name: "primary listener only", domestic: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := applyAgentRuntimeDNS(input, true, tc.domestic)
+			if err != nil { t.Fatalf("apply healthy SmartDNS: %v", err) }
+			var config map[string]any
+			if err := yaml.Unmarshal([]byte(got), &config); err != nil { t.Fatalf("decode config: %v", err) }
+			dns := config["dns"].(map[string]any)
+			if _, exists := dns["fallback"]; exists { t.Fatalf("parallel fallback remained: %#v", dns["fallback"]) }
+			if _, exists := dns["fallback-filter"]; exists { t.Fatalf("fallback-filter remained: %#v", dns["fallback-filter"]) }
+		})
+	}
+	unhealthy, err := applyAgentRuntimeDNS(input, false)
+	if err != nil { t.Fatalf("apply unhealthy SmartDNS fallback: %v", err) }
+	var fallbackConfig map[string]any
+	if err := yaml.Unmarshal([]byte(unhealthy), &fallbackConfig); err != nil { t.Fatalf("decode fallback config: %v", err) }
+	fallbackDNS := fallbackConfig["dns"].(map[string]any)
+	if got, ok := fallbackDNS["fallback"].([]any); !ok || len(got) != 1 || got[0] != "https://dns.google/dns-query" {
+		t.Fatalf("unhealthy SmartDNS must retain configured Mihomo fallback: %#v", fallbackDNS["fallback"])
+	}
+	if _, exists := fallbackDNS["fallback-filter"]; !exists { t.Fatal("unhealthy SmartDNS must retain fallback-filter") }
+}
+
 func TestAgentHasHealthySmartDNSRequiresFreshProcessAndDNSProbe(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-capability.db"))
 	if err != nil { t.Fatalf("OpenStore: %v", err) }
