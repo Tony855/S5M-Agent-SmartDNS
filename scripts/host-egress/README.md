@@ -18,7 +18,10 @@ host `inet` family with separate `input` and `forward` base chains:
 - It does not change Docker networks, routes, NAT, or any other nftables table.
 
 The rules are scoped to the Agent container's current bridge IP addresses.
-Re-run `apply` after container recreation or network-address changes.
+When the optional systemd event and timer units are not installed, re-run
+`apply` after container recreation or network-address changes. When those
+units are installed, they reconcile on lifecycle events and every 15 seconds,
+but this is eventual reconciliation rather than a readiness guarantee.
 
 ### Optional systemd reconciliation
 
@@ -128,8 +131,10 @@ Before enabling this guard in production, use a disposable Docker host to:
    reconciliation.
 
 A host-side source-IP rule is not accepted as proof for Docker embedded DNS
-until these packet captures demonstrate the forwarding path. The current
-controller does not yet perform this audit or automatic reconciliation.
+until these packet captures demonstrate the forwarding path. The controller
+does not perform this packet-capture audit automatically. Optional systemd
+event and timer units do provide eventual rule reconciliation, but they do not
+prove the embedded-DNS forwarding path or provide a signed readiness result.
 
 ## What it does not enforce
 
