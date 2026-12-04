@@ -1,12 +1,12 @@
 # DNS Runtime Plan v2 — design contract
 
-Status: proposed design, not an implemented or accepted runtime format.
+Status: partially implemented contract; not an accepted end-to-end runtime format.
 
-This document records the cross-layer contract required before changing the host-egress plan schema. The current `scripts/host-egress/plan.py` accepts schema version 1 only. Do not emit v2 documents until the Go extractor, plan generator, evidence verifier, nftables compiler, installer and Agent readiness consumer have been updated together.
+The Python `scripts/host-egress/plan.py` validator and `generate_plan.py` generator now accept schema v1 and v2, and v2 carries a typed `dns_upstreams` collection with signed hostname-evidence binding. This is a producer-side milestone only. The Go Mihomo extractor still emits the legacy `MihomoEgressCandidate` inventory and does not preserve DNS endpoint role, protocol, routing intent or proxy-group identity. The Controller does not yet consume the v2 DNS collection, and nftables compilation, host attestation and Agent readiness are not wired to it. Do not treat a generated v2 document as enforced runtime policy or readiness proof.
 
 ## Why a version is required
 
-The Go Mihomo inventory already distinguishes routed DNS upstreams, direct DNS upstreams, bootstrap DoT endpoints and the system-resolver fallback. The current Python plan has only `controller`, `bootstrap`, `proxy_endpoints` and `data_sources`. Folding DNS endpoints into proxy endpoints loses the distinction between DNS application traffic and a proxy node's outer transport. A port-only firewall rule also cannot prove that a DNS request used the intended proxy path.
+The current Go inventory labels some DNS candidates by broad purpose (for example routed upstream, direct upstream and bootstrap DoT), but its serialized candidate type does not carry the v2 role/protocol/routing-intent/proxy-group contract. The Python v2 plan now has a separate `dns_upstreams` collection, while v1 retains only `controller`, `bootstrap`, `proxy_endpoints` and `data_sources`. Folding DNS endpoints into proxy endpoints loses the distinction between DNS application traffic and a proxy node's outer transport. A port-only firewall rule also cannot prove that a DNS request used the intended proxy path.
 
 ## Required v2 top-level model
 
@@ -81,4 +81,4 @@ The v2 change is not complete until all stages agree on the same canonical objec
 
 ## Current verification boundary
 
-This is an architecture contract only. No v2 runtime schema, firewall behavior, production configuration, or packet-capture result is implemented by adding this document. Real host, Docker and RouterOS acceptance remains deferred where no isolated environment is available.
+The Python v2 manifest-to-plan producer and validator are implemented and covered by CI tests, including signed evidence digest binding and rejection of fabricated evidence for literal-IP endpoints. The Go extractor-to-Python manifest contract, Controller v2 consumption, firewall policy compilation from typed DNS intent, signed runtime attestation, Agent readiness integration and packet-capture acceptance are not yet implemented end to end. No production configuration was changed. Real host, Docker and RouterOS acceptance remains deferred where no isolated environment is available.
