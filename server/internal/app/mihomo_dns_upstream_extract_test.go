@@ -114,6 +114,7 @@ func TestExtractMihomoDNSUpstreamsRejectsUnmodeledModifiers(t *testing.T) {
 		"https://dns.example.net/dns-query#MISSING-GROUP",
 		"https://dns.example.net/dns-query?h3=true",
 		"https://dns.example.net/dns-query#h3=true&h3=true",
+		"https://*.example.net/dns-query#RULES",
 		"quic://dns.example.net#h3=true",
 		"http://dns.example.net/dns-query",
 	} {

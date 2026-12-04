@@ -316,6 +316,16 @@ func parseMihomoDNSURL(raw, forcedIntent string, outboundNames map[string]bool, 
 	if host == "" {
 		return "", 0, "", "", "", fmt.Errorf("DNS endpoint host is required")
 	}
+	// Reuse the strict exact-host parser for URL authorities too; url.Parse
+	// alone accepts wildcard and otherwise invalid DNS host labels.
+	validatedHost, validatedPort, _, hostErr := candidateHostPort(net.JoinHostPort(host, strconv.Itoa(port)), port)
+	if hostErr != nil {
+		return "", 0, "", "", "", fmt.Errorf("invalid exact DNS endpoint host: %w", hostErr)
+	}
+	host, port = validatedHost, validatedPort
+	if address, parseErr := netip.ParseAddr(host); parseErr == nil && !isPublicUnicastAddress(address) {
+		return "", 0, "", "", "", fmt.Errorf("DNS endpoint literal IP must be public global-unicast")
+	}
 	allowedPorts := map[string]map[int]bool{
 		"udp": {53: true}, "tcp": {53: true}, "dot": {853: true},
 		"doh": {443: true, 8443: true}, "doh3": {443: true, 8443: true},
