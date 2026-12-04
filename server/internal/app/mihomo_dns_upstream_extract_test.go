@@ -127,7 +127,7 @@ func TestExtractMihomoDNSUpstreamsRejectsUnmodeledModifiers(t *testing.T) {
 
 func TestExtractMihomoDNSUpstreamsRejectsInvalidBootstrap(t *testing.T) {
 	for _, endpoint := range []string{"tls://resolver.example.net", "https://223.5.5.5/dns-query", "tls://192.0.2.53"} {
-		config := "dns:\n  respect-rules: true\n  nameserver: [\"" + endpoint + "\"]\n"
+		config := "dns:\n  default-nameserver: [\"" + endpoint + "\"]\n"
 		if _, err := ExtractMihomoDNSUpstreams(config); err == nil {
 			t.Errorf("invalid bootstrap endpoint must fail closed: %q", endpoint)
 		}
@@ -146,7 +146,7 @@ func TestExtractMihomoDNSUpstreamsRejectsDanglingProxyAndDirectOverride(t *testi
 }
 
 func TestExtractMihomoDNSUpstreamsJSONMatchesPlanV2ManifestContract(t *testing.T) {
-	config := "dns:\n  respect-rules: true\n  nameserver: [https://dns.example.net/dns-query]\n"
+		config := "dns:\n  default-nameserver: [\"" + endpoint + "\"]\n"
 	got, err := ExtractMihomoDNSUpstreams(config)
 	if err != nil {
 		t.Fatal(err)
