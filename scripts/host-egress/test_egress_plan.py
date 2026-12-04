@@ -229,6 +229,39 @@ class EgressPlanTests(unittest.TestCase):
         self.assertEqual(parsed["dns_upstreams"][0]["routing_intent"], "proxy")
         self.assertEqual(parsed["dns_upstreams"][0]["proxy_group"], "DNS-PROXY")
 
+    def test_schema_v2_accepts_pinned_literal_ip_without_fake_dns_evidence(self):
+        item = valid_plan()
+        item["schema_version"] = 2
+        item["dns_upstreams"] = [{
+            "host": "1.1.1.1", "port": 853,
+            "endpoint_role": "bootstrap", "protocol": "dot",
+            "routing_intent": "direct", "proxy_group": None,
+            "source_path": "dns.default-nameserver[0]",
+            "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 7200,
+            "evidence_sha256": None,
+        }]
+        parsed = planmod.validate_plan(item, now=NOW)
+        self.assertEqual(parsed["dns_upstreams"][0]["host"], "1.1.1.1")
+        self.assertEqual(parsed["dns_upstreams"][0]["resolved_addresses"], ["1.1.1.1"])
+        self.assertIsNone(parsed["dns_upstreams"][0]["evidence_sha256"])
+
+    def test_schema_v2_rejects_literal_ip_evidence_or_address_mismatch(self):
+        for field, value in (("evidence_sha256", "c" * 64),
+                             ("resolved_addresses", ["8.8.8.8"])):
+            item = valid_plan()
+            item["schema_version"] = 2
+            item["dns_upstreams"] = [{
+                "host": "1.1.1.1", "port": 853,
+                "endpoint_role": "bootstrap", "protocol": "dot",
+                "routing_intent": "direct", "proxy_group": None,
+                "source_path": "dns.default-nameserver[0]",
+                "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 7200,
+                "evidence_sha256": None,
+            }]
+            item["dns_upstreams"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(planmod.PlanError):
+                planmod.validate_plan(item, now=NOW)
+
     def test_schema_v2_rejects_dns_role_routing_and_protocol_mismatch(self):
         mutations = [
             ("endpoint_role", "unknown"), ("protocol", "https"),

@@ -129,11 +129,9 @@ def _dns_upstream(value: Any, label: str) -> dict:
     _exact_keys(value, keys, label)
     host = _host(value["host"], f"{label}.host")
     try:
-        ipaddress.ip_address(host)
+        literal_host = ipaddress.ip_address(host)
     except ValueError:
-        pass
-    else:
-        raise PlanError(f"{label}.host must be a hostname; literal endpoints belong in explicit bootstrap inventory")
+        literal_host = None
     port = _port(value["port"], f"{label}.port")
     role, protocol, intent = value["endpoint_role"], value["protocol"], value["routing_intent"]
     if not isinstance(role, str) or role not in {"bootstrap", "routed-upstream", "direct-upstream"}:
@@ -183,7 +181,13 @@ def _dns_upstream(value: Any, label: str) -> dict:
     if type(ttl) is not int or not 1 <= ttl <= 86400:
         raise PlanError(f"{label}.resolution_ttl_seconds must be from 1 to 86400")
     evidence_digest = value["evidence_sha256"]
-    if not isinstance(evidence_digest, str) or not SHA256_RE.fullmatch(evidence_digest):
+    if literal_host is not None:
+        # A literal endpoint needs no DNS lookup evidence. Pin it exactly and
+        # use null rather than a fabricated digest; _host already rejects
+        # private, special-use and non-canonical addresses.
+        if parsed != [str(literal_host)] or evidence_digest is not None:
+            raise PlanError(f"{label} literal host must be the sole resolved address and have null evidence_sha256")
+    elif not isinstance(evidence_digest, str) or not SHA256_RE.fullmatch(evidence_digest):
         raise PlanError(f"{label}.evidence_sha256 must bind the signed DNS evidence artifact")
     return {"host": host, "port": port, "endpoint_role": role, "protocol": protocol,
             "routing_intent": intent, "proxy_group": proxy_group,
