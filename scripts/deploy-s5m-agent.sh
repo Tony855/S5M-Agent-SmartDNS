@@ -45,8 +45,30 @@ CAP_ADD=(
 # 额外环境变量（成对: -e KEY=VALUE）
 EXTRA_ENVS=()
 
-# 若存在配置文件则加载（可持久化交互式修改）
-if [[ -f "${CONFIG_FILE}" ]]; then
+# The config is executable Bash input because this script sources it as root.
+# Accept only a root-owned regular file, reject symlinks and group/world-writable
+# files, and tighten legacy readable files before sourcing.
+if [[ -e "${CONFIG_FILE}" || -L "${CONFIG_FILE}" ]]; then
+  if [[ -L "${CONFIG_FILE}" || ! -f "${CONFIG_FILE}" ]]; then
+    printf '[x] 拒绝加载非普通文件或符号链接配置：%s\n' "${CONFIG_FILE}" >&2
+    exit 1
+  fi
+  config_uid="$(stat -c '%u' -- "${CONFIG_FILE}")" || {
+    printf '[x] 无法检查配置文件所有者：%s\n' "${CONFIG_FILE}" >&2
+    exit 1
+  }
+  config_mode="$(stat -c '%a' -- "${CONFIG_FILE}")" || {
+    printf '[x] 无法检查配置文件权限：%s\n' "${CONFIG_FILE}" >&2
+    exit 1
+  }
+  if [[ "${config_uid}" != "0" ]] || (( (8#${config_mode}) & 022 )); then
+    printf '[x] 配置文件必须由 root 拥有且不得允许组或其他用户写入：%s\n' "${CONFIG_FILE}" >&2
+    exit 1
+  fi
+  chmod 0600 -- "${CONFIG_FILE}" || {
+    printf '[x] 无法将配置文件权限收紧为 0600：%s\n' "${CONFIG_FILE}" >&2
+    exit 1
+  }
   # shellcheck disable=SC1090
   source "${CONFIG_FILE}"
 fi
@@ -317,39 +339,53 @@ check_port_conflict() {
 }
 
 # ---------- 配置持久化 ----------
+write_config_array() {
+  local array_name="$1" value
+  local -n values="$array_name"
+  printf '%s=(\n' "$array_name"
+  for value in "${values[@]}"; do
+    printf '  %q\n' "$value"
+  done
+  printf ')\n'
+}
+
+# Build a complete private temporary file in the same directory, then atomically
+# replace the previous config. A failed write must never truncate the last
+# known-good deployment settings.
 save_config() {
-  {
-    echo "# s5m-agent 配置文件（由 deploy-s5m-agent.sh 自动生成）"
-    echo "CONTAINER_NAME=$(printf '%q' "${CONTAINER_NAME}")"
-    echo "IMAGE=$(printf '%q' "${IMAGE}")"
-    echo "DATA_DIR=$(printf '%q' "${DATA_DIR}")"
-    echo "TZ_VAL=$(printf '%q' "${TZ_VAL}")"
-    echo "RESTART_POLICY=$(printf '%q' "${RESTART_POLICY}")"
-    echo "ENABLE_PER_CLIENT_INGRESS=$(printf '%q' "${ENABLE_PER_CLIENT_INGRESS}")"
-    echo "ENABLE_PER_CLIENT_INGRESS_IPV6=$(printf '%q' "${ENABLE_PER_CLIENT_INGRESS_IPV6}")"
-    echo "PORT_MAP=("
-    local i
-    if [[ ${#PORT_MAP[@]} -gt 0 ]]; then
-      for i in "${PORT_MAP[@]}"; do echo "  $(printf '%q' "${i}")"; done
-    fi
-    echo ")"
-    echo "DEVICE_MAP=("
-    if [[ ${#DEVICE_MAP[@]} -gt 0 ]]; then
-      for i in "${DEVICE_MAP[@]}"; do echo "  $(printf '%q' "${i}")"; done
-    fi
-    echo ")"
-    echo "CAP_ADD=("
-    if [[ ${#CAP_ADD[@]} -gt 0 ]]; then
-      for i in "${CAP_ADD[@]}"; do echo "  $(printf '%q' "${i}")"; done
-    fi
-    echo ")"
-    echo "EXTRA_ENVS=("
-    if [[ ${#EXTRA_ENVS[@]} -gt 0 ]]; then
-      for i in "${EXTRA_ENVS[@]}"; do echo "  $(printf '%q' "${i}")"; done
-    fi
-    echo ")"
-  } > "${CONFIG_FILE}"
-  log "配置已保存到 ${CONFIG_FILE}"
+  local config_dir temp_file
+  config_dir="$(dirname -- "$CONFIG_FILE")"
+  [[ -d "$config_dir" ]] || { err "配置目录不存在：$config_dir"; return 1; }
+  temp_file="$(mktemp "${CONFIG_FILE}.tmp.XXXXXX")" || {
+    err "无法创建临时配置文件"
+    return 1
+  }
+
+  if ! {
+    printf '# s5m-agent 配置文件（由 deploy-s5m-agent.sh 自动生成）\n'
+    printf 'CONTAINER_NAME=%q\n' "$CONTAINER_NAME"
+    printf 'IMAGE=%q\n' "$IMAGE"
+    printf 'DATA_DIR=%q\n' "$DATA_DIR"
+    printf 'TZ_VAL=%q\n' "$TZ_VAL"
+    printf 'RESTART_POLICY=%q\n' "$RESTART_POLICY"
+    printf 'ENABLE_PER_CLIENT_INGRESS=%q\n' "$ENABLE_PER_CLIENT_INGRESS"
+    printf 'ENABLE_PER_CLIENT_INGRESS_IPV6=%q\n' "$ENABLE_PER_CLIENT_INGRESS_IPV6"
+    write_config_array PORT_MAP
+    write_config_array DEVICE_MAP
+    write_config_array CAP_ADD
+    write_config_array EXTRA_ENVS
+  } > "$temp_file"; then
+    rm -f -- "$temp_file"
+    err "写入临时配置失败，旧配置保持不变"
+    return 1
+  fi
+
+  if ! chmod 0600 -- "$temp_file" || ! mv -f -- "$temp_file" "$CONFIG_FILE"; then
+    rm -f -- "$temp_file"
+    err "保存配置失败，旧配置保持不变"
+    return 1
+  fi
+  log "配置已安全保存到 ${CONFIG_FILE}"
 }
 
 # Persist a legacy image-name migration immediately so the retired alias is

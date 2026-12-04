@@ -38,23 +38,34 @@ DOCKER
 chmod +x "$TMP/bin/docker"
 
 run_menu() {
-  local config="$1"
+  local config="$1" status=0
   shift
-  printf '20\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
+  sudo chown root:root "$config"
+  sudo chmod 0600 "$config"
+  if ! printf '20\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" "$@" \
-    bash "$SCRIPT" menu >"$TMP/output.log" 2>&1 || {
-      cat "$TMP/output.log" >&2
-      cat "$TMP/docker.log" >&2
-      return 1
-    }
+    bash "$SCRIPT" menu >"$TMP/output.log" 2>&1; then
+    cat "$TMP/output.log" >&2
+    cat "$TMP/docker.log" >&2
+    status=1
+  fi
+  sudo chown "$(id -u):$(id -g)" "$config" 2>/dev/null || true
+  sudo chmod 0600 "$config" 2>/dev/null || true
+  return "$status"
 }
 
-
 run_menu_exit() {
-  local config="$1"
-  printf '0\n' | sudo env PATH="$TMP/bin:$PATH" \
+  local config="$1" status=0
+  sudo chown root:root "$config"
+  sudo chmod 0600 "$config"
+  if ! printf '0\n' | sudo env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" \
-    bash "$SCRIPT" menu >"$TMP/output.log" 2>&1
+    bash "$SCRIPT" menu >"$TMP/output.log" 2>&1; then
+    status=1
+  fi
+  sudo chown "$(id -u):$(id -g)" "$config" 2>/dev/null || true
+  sudo chmod 0600 "$config" 2>/dev/null || true
+  return "$status"
 }
 
 # Retired generic image references are migrated to the canonical no-SmartDNS
@@ -214,3 +225,65 @@ if grep -Eq '^(stop|rm|run|pull|rmi|image prune) ' "$TMP/docker.log"; then
 fi
 grep -Fq 'ALLOW_DATA_WIPE=true' "$TMP/auto-reset.log"
 
+
+# Config is executable shell input: reject writable files and symlinks before source.
+cat > "$TMP/insecure.conf" <<'CONF'
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+CONF
+sudo chown root:root "$TMP/insecure.conf"
+sudo chmod 0666 "$TMP/insecure.conf"
+if sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/insecure.conf" \
+  DOCKER_CALL_LOG="$TMP/docker.log" bash "$SCRIPT" menu </dev/null >"$TMP/insecure.log" 2>&1; then
+  echo "group/world-writable config unexpectedly loaded" >&2
+  exit 1
+fi
+grep -Fq '配置文件必须由 root 拥有且不得允许组或其他用户写入' "$TMP/insecure.log"
+
+cat > "$TMP/symlink-target.conf" <<'CONF'
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+CONF
+sudo chown root:root "$TMP/symlink-target.conf"
+sudo chmod 0600 "$TMP/symlink-target.conf"
+ln -s "$TMP/symlink-target.conf" "$TMP/config-link.conf"
+if sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/config-link.conf" \
+  DOCKER_CALL_LOG="$TMP/docker.log" bash "$SCRIPT" menu </dev/null >"$TMP/symlink.log" 2>&1; then
+  echo "symlink config unexpectedly loaded" >&2
+  exit 1
+fi
+grep -Fq '拒绝加载非普通文件或符号链接配置' "$TMP/symlink.log"
+
+# Legacy root-owned readable config remains loadable but is tightened before source.
+cat > "$TMP/legacy-readable.conf" <<'CONF'
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+CONF
+sudo chown root:root "$TMP/legacy-readable.conf"
+sudo chmod 0644 "$TMP/legacy-readable.conf"
+printf '0\n' | sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/legacy-readable.conf" \
+  DOCKER_CALL_LOG="$TMP/docker.log" bash "$SCRIPT" menu >"$TMP/legacy-readable.log" 2>&1
+sudo test "$(stat -c '%a' "$TMP/legacy-readable.conf")" = "600"
+
+# Atomic save must preserve array entries containing spaces and keep mode 0600.
+cat > "$TMP/roundtrip.conf" <<'CONF'
+CONTAINER_NAME='agent test'
+IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+PORT_MAP=("-p" "127.0.0.1:8080:80/tcp")
+DEVICE_MAP=("--device" "/dev/net/tun:/dev/net/tun")
+CAP_ADD=("--cap-add" "NET_ADMIN")
+EXTRA_ENVS=("-e" "CUSTOM_VALUE=hello world")
+CONF
+sudo chown root:root "$TMP/roundtrip.conf"
+sudo chmod 0600 "$TMP/roundtrip.conf"
+printf '21\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
+  CONFIG_FILE="$TMP/roundtrip.conf" DOCKER_CALL_LOG="$TMP/docker.log" \
+  bash "$SCRIPT" menu >"$TMP/roundtrip.log" 2>&1
+sudo test "$(stat -c '%a' "$TMP/roundtrip.conf")" = "600"
+sudo bash -c '
+  source "$1"
+  [[ "$CONTAINER_NAME" == "agent test" ]]
+  [[ "${PORT_MAP[*]}" == "-p 127.0.0.1:8080:80/tcp" ]]
+  [[ "${DEVICE_MAP[*]}" == "--device /dev/net/tun:/dev/net/tun" ]]
+  [[ "${CAP_ADD[*]}" == "--cap-add NET_ADMIN" ]]
+  [[ "${EXTRA_ENVS[*]}" == "-e CUSTOM_VALUE=hello world" ]]
+' _ "$TMP/roundtrip.conf"
+
+echo "Config ownership, symlink rejection, private permissions and atomic array round-trip tests passed."
