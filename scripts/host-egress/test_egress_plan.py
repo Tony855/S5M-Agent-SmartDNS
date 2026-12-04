@@ -262,6 +262,43 @@ class EgressPlanTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(planmod.PlanError):
                 planmod.validate_plan(item, now=NOW)
 
+    def test_schema_v2_rejects_direct_upstream_without_explicit_authorization(self):
+        # A direct routing label is descriptive, not an authorization grant.
+        # Schema v2 has no exact-endpoint authorization object, so both
+        # hostname and literal-IP direct-upstreams must remain fail-closed.
+        for host, port, protocol, addresses, evidence_digest in (
+            ("resolver.example.net", 853, "dot", ["1.1.1.1"], "c" * 64),
+            ("1.1.1.1", 853, "dot", ["1.1.1.1"], None),
+        ):
+            item = valid_plan()
+            item["schema_version"] = 2
+            item["dns_upstreams"] = [{
+                "host": host, "port": port,
+                "endpoint_role": "direct-upstream", "protocol": protocol,
+                "routing_intent": "direct", "proxy_group": None,
+                "source_path": "dns.direct-nameserver[0]",
+                "resolved_addresses": addresses, "resolution_ttl_seconds": 7200,
+                "evidence_sha256": evidence_digest,
+            }]
+            with self.subTest(host=host), self.assertRaisesRegex(
+                planmod.PlanError, "no explicit direct-DNS authorization contract"
+            ):
+                planmod.validate_plan(item, now=NOW)
+
+    def test_schema_v2_keeps_bootstrap_direct_exception_separate(self):
+        item = valid_plan()
+        item["schema_version"] = 2
+        item["dns_upstreams"] = [{
+            "host": "1.1.1.1", "port": 853,
+            "endpoint_role": "bootstrap", "protocol": "dot",
+            "routing_intent": "direct", "proxy_group": None,
+            "source_path": "dns.default-nameserver[0]",
+            "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 7200,
+            "evidence_sha256": None,
+        }]
+        parsed = planmod.validate_plan(item, now=NOW)
+        self.assertEqual(parsed["dns_upstreams"][0]["endpoint_role"], "bootstrap")
+
     def test_schema_v2_rejects_dns_role_routing_and_protocol_mismatch(self):
         mutations = [
             ("endpoint_role", "unknown"), ("protocol", "https"),
