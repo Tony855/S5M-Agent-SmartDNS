@@ -175,6 +175,7 @@ class PlanGeneratorTests(unittest.TestCase):
     def test_generates_v2_dns_upstream_with_verified_signed_document_digest(self):
         manifest = self.manifest()
         manifest["schema_version"] = 2
+        manifest["controller"]["host"] = "resolver.example.com"
         manifest["dns_upstreams"] = [{
             "host": "resolver.example.com", "port": 443,
             "endpoint_role": "routed-upstream", "protocol": "doh",
