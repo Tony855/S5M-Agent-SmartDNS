@@ -42,7 +42,7 @@ def reconcile(config_path: Path) -> bool:
         LOG.exception("egress reconciliation failed: %s", exc)
         return False
 
-def monitor(config_path: Path, *, popen=subprocess.Popen, sleep=time.sleep, max_backoff=30, stop_after_disconnect=False) -> int:
+def monitor(config_path: Path, *, popen=subprocess.Popen, sleep=time.sleep, monotonic=time.monotonic, max_backoff=30, stable_stream_seconds=60, stop_after_disconnect=False) -> int:
     cfg = controller.load_config(config_path)
     name = cfg["container"]
     backoff = 2
@@ -52,6 +52,7 @@ def monitor(config_path: Path, *, popen=subprocess.Popen, sleep=time.sleep, max_
             proc = popen(["docker","events","--filter","type=container","--filter","type=network",
                           "--format","{{json .}}"],
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            connected_at = monotonic()
             reconcile(config_path)
             if proc.stdout is None: raise OSError("Docker event stream has no stdout")
             for line in proc.stdout:
@@ -65,6 +66,10 @@ def monitor(config_path: Path, *, popen=subprocess.Popen, sleep=time.sleep, max_
                     reconcile(config_path)
             code = proc.wait()
             if stop_after_disconnect: return code or 0
+            # Reset exponential backoff only after a genuinely stable stream.
+            # Short-lived reconnect loops keep their accumulated delay.
+            if monotonic() - connected_at >= stable_stream_seconds:
+                backoff = 2
             LOG.warning("Docker event stream ended (%s); reconnecting", code)
         except (OSError, subprocess.SubprocessError) as exc:
             LOG.error("Docker event stream unavailable: %s", exc)
