@@ -212,8 +212,9 @@ rollback_install() {
     echo "⚠️ Mihomo 未能确认停止；跳过 Mihomo 二进制恢复。" >&2
   fi
   if [[ -f "$BACKUP/mihomo-config.md5" ]]; then _rollback_fs "恢复 Mihomo 配置校验文件" cp -a "$BACKUP/mihomo-config.md5" "$MIHOMO_HASH_FILE"; elif [[ -f "$BACKUP/mihomo-hash-absent" ]]; then _rollback_fs "清理本次新建的 Mihomo 配置校验文件" rm -f "$MIHOMO_HASH_FILE"; fi
-  if (( SERVER_STOPPED )) && [[ -f "$BACKUP/s5m.dump" ]]; then
-    ROLLBACK_DATABASE_NAME="${DATABASE_NAME}_rollback_${STAMP//-/}"
+  if (( SERVER_STOPPED )); then
+    if [[ -f "$BACKUP/s5m.dump" ]]; then
+      ROLLBACK_DATABASE_NAME="${DATABASE_NAME}_rollback_${STAMP//-/}"
     if ! PGPASSWORD="$DB_ADMIN_PASSWORD" psql --host=127.0.0.1 --port="$PG_PORT" --username="$DATABASE_ADMIN_USER" --dbname=postgres --set=ON_ERROR_STOP=1 --command="CREATE DATABASE \"$ROLLBACK_DATABASE_NAME\" OWNER \"$DATABASE_USER\""; then
       _record_rollback_error "创建 PostgreSQL 回滚隔离数据库"
     elif ! PGPASSWORD="$DB_PASSWORD" pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --host=127.0.0.1 --port="$PG_PORT" --username="$DATABASE_USER" --dbname="$ROLLBACK_DATABASE_NAME" "$BACKUP/s5m.dump"; then
@@ -224,7 +225,7 @@ rollback_install() {
     elif ! PGPASSWORD="$DB_ADMIN_PASSWORD" psql --host=127.0.0.1 --port="$PG_PORT" --username="$DATABASE_ADMIN_USER" --dbname=postgres --set=ON_ERROR_STOP=1 --command="ALTER DATABASE \"$ROLLBACK_DATABASE_NAME\" RENAME TO \"$DATABASE_NAME\""; then
       _record_rollback_error "切换回安装前 PostgreSQL 数据库"
     fi
-  fi
+    fi
   elif [[ -f "$BACKUP/s5m.dump" ]]; then
     echo "⚠️ S5M-Server 未停止；跳过 PostgreSQL 数据库恢复，备份保留在：$BACKUP/s5m.dump" >&2
   fi
