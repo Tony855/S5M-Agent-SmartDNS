@@ -58,7 +58,11 @@ func TestRunEmitsPlanV2DNSExtractorJSON(t *testing.T) {
 func TestRunRejectsSymlinkedConfig(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.yaml")
-	if err := os.WriteFile(target, []byte("dns:\n  enable: true\n  respect-rules: true\n  nameserver: [\\"https://resolver.example.net/dns-query#RULES\\"]\n"), 0600); err != nil {
+	if err := os.WriteFile(target, []byte(`dns:
+  enable: true
+  respect-rules: true
+  nameserver: ["https://resolver.example.net/dns-query#RULES"]
+`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	link := filepath.Join(dir, "active.yaml")
