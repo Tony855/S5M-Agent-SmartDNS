@@ -95,7 +95,12 @@ def verify_plan_evidence(plan_value: dict, trust_store: dict, evidence_map: dict
                     document, trust_store, expected_qname=endpoint["host"],
                     expected_qtype=qtype,
                     expected_config_sha256=validated["config_sha256"],
-                    expected_generation=validated["generation"], now=current)
+                    expected_generation=validated["generation"],
+                    expected_source_path=endpoint["source_path"],
+                    expected_port=endpoint["port"],
+                    expected_protocol=endpoint["protocol"],
+                    expected_endpoint_role=endpoint["endpoint_role"],
+                    now=current)
             except evidence.EvidenceError as exc:
                 raise PlanEvidenceError(f"{source} evidence verification failed: {exc}") from exc
             verified_count += 1
