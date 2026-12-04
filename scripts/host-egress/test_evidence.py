@@ -72,6 +72,45 @@ class SignedEvidenceTests(unittest.TestCase):
         self.assertTrue(result["valid"])
         self.assertEqual(result["answers"][0]["address"], "1.1.1.1")
 
+    def test_v2_signature_binds_exact_dns_endpoint_identity(self):
+        doc = self.evidence()
+        doc.update({
+            "schema_version": 2, "source_path": "dns.nameserver[0]",
+            "port": 443, "protocol": "doh", "endpoint_role": "routed-upstream",
+        })
+        signed = self.sign(doc)
+        result = self.verify(
+            signed, expected_source_path="dns.nameserver[0]", expected_port=443,
+            expected_protocol="doh", expected_endpoint_role="routed-upstream",
+        )
+        self.assertEqual(result["source_path"], "dns.nameserver[0]")
+        self.assertEqual(result["port"], 443)
+        self.assertEqual(result["protocol"], "doh")
+        self.assertEqual(result["endpoint_role"], "routed-upstream")
+
+        for overrides in (
+            {"expected_source_path": "dns.fallback[0]"},
+            {"expected_port": 853},
+            {"expected_protocol": "dot"},
+            {"expected_endpoint_role": "bootstrap"},
+        ):
+            with self.subTest(overrides=overrides), self.assertRaisesRegex(
+                mod.EvidenceError, "endpoint identity"
+            ):
+                expected = {
+                    "expected_source_path": "dns.nameserver[0]", "expected_port": 443,
+                    "expected_protocol": "doh", "expected_endpoint_role": "routed-upstream",
+                }
+                expected.update(overrides)
+                self.verify(signed, **expected)
+
+    def test_endpoint_context_rejects_legacy_v1_evidence(self):
+        with self.assertRaisesRegex(mod.EvidenceError, "evidence v2 is required"):
+            self.verify(
+                expected_source_path="dns.nameserver[0]", expected_port=443,
+                expected_protocol="doh", expected_endpoint_role="routed-upstream",
+            )
+
     def test_rejects_tampering_after_signing(self):
         evidence = self.sign(self.evidence())
         evidence["answers"][0]["address"] = "8.8.8.8"
