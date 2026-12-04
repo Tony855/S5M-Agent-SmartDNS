@@ -7,6 +7,19 @@ rollback = source[source.index("rollback_install() {"):source.index("on_install_
 
 assert 'local -a ROLLBACK_ERRORS=()' in rollback
 assert '_rollback_systemctl() {' in rollback
+assert '_rollback_stop_service() {' in rollback
+assert 'systemctl show --property=ActiveState --value "$unit"' in rollback
+assert '停止后仍未确认服务已停止' in rollback
+assert '_rollback_stop_service "停止 S5M-Server 以安全恢复程序和数据库" "$UNIT"' in rollback
+assert '_rollback_stop_service "停止 Mihomo 以安全恢复程序文件" mihomo' in rollback
+assert 'if (( SERVER_STOPPED )); then' in rollback
+assert 'if (( MIHOMO_STOPPED )); then' in rollback
+assert 'elif [[ -f "$BACKUP/s5m.dump" ]]; then' in rollback
+assert 'systemctl stop "$UNIT" 2>/dev/null || true' not in rollback
+assert 'systemctl stop mihomo 2>/dev/null || true' not in rollback
+assert rollback.index('_rollback_stop_service "停止 S5M-Server') < rollback.index('恢复 S5M-Server 二进制文件')
+assert rollback.index('_rollback_stop_service "停止 Mihomo') < rollback.index('恢复 Mihomo 二进制文件')
+assert rollback.index('_rollback_stop_service "停止 S5M-Server') < rollback.index('将 PostgreSQL 备份恢复到隔离数据库')
 assert '_rollback_fs() {' in rollback
 assert 'if ! "$@"; then' in rollback
 assert '_record_rollback_error "$description"' in rollback
