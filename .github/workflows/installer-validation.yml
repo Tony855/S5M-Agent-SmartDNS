@@ -5,6 +5,7 @@ on:
     branches: [main, "fix/**"]
     paths:
       - "docs/DEPLOYMENT_GUIDE_CN.md"
+      - "docs/INSTALL_DEPLOY_RUNBOOK_CN.md"
       - "docs/ROUTEROS_NATIVE_AGENT_CN.md"
       - "scripts/routeros/**"
       - "scripts/tests/routeros-deploy-script.test.py"
@@ -56,6 +57,7 @@ on:
   pull_request:
     paths:
       - "docs/DEPLOYMENT_GUIDE_CN.md"
+      - "docs/INSTALL_DEPLOY_RUNBOOK_CN.md"
       - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
