@@ -145,6 +145,32 @@ func TestExtractMihomoDNSUpstreamsRejectsDanglingProxyAndDirectOverride(t *testi
 	}
 }
 
+
+func TestExtractMihomoDNSUpstreamsExcludesOnlyAgentLocalSmartDNSStubs(t *testing.T) {
+	config := `dns:
+  enable: true
+  respect-rules: true
+  nameserver:
+    - 127.0.0.1:6053
+    - https://dns.example.net/dns-query
+  nameserver-policy:
+    "geosite:cn": 127.0.0.1:6054
+`
+	got, err := ExtractMihomoDNSUpstreams(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Host != "dns.example.net" || got[0].SourcePath != "dns.nameserver[1]" {
+		t.Fatalf("only the remote DNS endpoint should enter the egress plan: %+v", got)
+	}
+	for _, endpoint := range []string{"127.0.0.1:53", "192.168.1.1:6053", "127.0.0.1:6055"} {
+		invalid := "dns:\\n  respect-rules: true\\n  nameserver: [" + endpoint + "]\\n"
+		if _, err := ExtractMihomoDNSUpstreams(invalid); err == nil {
+			t.Errorf("non-Agent-local DNS endpoint must remain rejected: %s", endpoint)
+		}
+	}
+}
+
 func TestExtractMihomoDNSUpstreamsJSONMatchesPlanV2ManifestContract(t *testing.T) {
 	endpoint := "https://dns.example.net/dns-query#RULES"
 	config := "dns:\n  respect-rules: true\n  nameserver: [\"" + endpoint + "\"]\n"
