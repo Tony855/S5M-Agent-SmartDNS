@@ -220,7 +220,7 @@ class EgressPlanTests(unittest.TestCase):
             "endpoint_role": "routed-upstream", "protocol": "doh",
             "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
             "source_path": "dns.nameserver[0]",
-            "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 600,
+            "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 7200,
             "evidence_sha256": "c" * 64,
         }]
         parsed = planmod.validate_plan(item, now=NOW)
@@ -244,7 +244,7 @@ class EgressPlanTests(unittest.TestCase):
                 "endpoint_role": "routed-upstream", "protocol": "doh",
                 "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
                 "source_path": "dns.nameserver[0]",
-                "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 600,
+                "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 7200,
                 "evidence_sha256": "c" * 64,
             }
             endpoint[field] = value
@@ -271,7 +271,7 @@ class EgressPlanTests(unittest.TestCase):
                 "endpoint_role": role, "protocol": "dot",
                 "routing_intent": intent, "proxy_group": "DNS-PROXY" if intent == "proxy" else None,
                 "source_path": "dns.default-nameserver[0]",
-                "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 600,
+                "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 7200,
                 "evidence_sha256": "c" * 64,
             }]
             with self.subTest(role=role, intent=intent), self.assertRaises(planmod.PlanError):
