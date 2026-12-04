@@ -1,6 +1,8 @@
-# DNS 全出口白名单实施前审计（PR #371）
+# DNS 全出口白名单审计与实现状态（PR #371）
 
 > 状态：审计基线，不是已启用的防火墙策略。本文只记录当前代码/配置可确认的出站类别和实施约束；不代表已经实现全出口隔离，也不构成零泄漏证明。
+>
+> 2026-12-05 状态更新：PR #371 已于 2026-12-04 合并到 main；其精确 head 的 Agent、Server、AMD64/ARM64 构建、运行冒烟、安装器、Host egress plan/evidence/controller、DNS ingress 和 SmartDNS routed-group 检查均通过。相关章节中的“CI pending”已更新为合并后验证状态。**这不代表全出口防火墙策略已启用，也不构成真实主机零泄漏证明。**
 
 ## 1. 已确认的出站类别
 
@@ -118,7 +120,7 @@ Egress Plan 中的 `resolved_addresses` 和 `resolution_ttl_seconds` 目前只�
 作为静态结构校验结果，不能授权防火墙变更。
 
 
-## 7. Ed25519 DNS evidence verifier (implemented; CI pending)
+## 7. Ed25519 DNS evidence verifier (implemented; PR #371 CI passed)
 
 `scripts/host-egress/evidence.py` now validates the v1 signed evidence envelope
 and verifies Ed25519 signatures through the system OpenSSL `pkeyutl` verifier.
@@ -144,7 +146,7 @@ verification behavior are checked by CI; no production trust store or keys
 have been installed.
 
 
-## 8. Egress Plan generation from signed evidence (implemented; CI pending)
+## 8. Egress Plan generation from signed evidence (implemented; PR #371 CI passed)
 
 `scripts/host-egress/generate_plan.py` consumes a strict, root-owned manifest,
 the root-owned Ed25519 trust store, the exact active merged Mihomo config
@@ -187,7 +189,7 @@ This does not replace independent provenance/signature verification of the
 upstream release metadata itself.
 
 
-## 10. Monotonic generation state (implemented; CI pending)
+## 10. Monotonic generation state (implemented; PR #371 CI passed)
 
 `scripts/host-egress/generation.py` now persists the last accepted generation
 under an exclusive advisory lock. It rejects replay and rollback, rejects
