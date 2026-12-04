@@ -892,9 +892,9 @@ func routeAgentDNSViaSmartDNSWithDomestic(yml string) (string, error) {
 		if root.Content[i].Value == "dns" { dns = root.Content[i+1]; break }
 	}
 	if dns == nil || dns.Kind != yaml.MappingNode {
-	removeSmartDNSFallback(dns)
 		return "", fmt.Errorf("Agent DNS 配置缺少 dns 对象")
 	}
+	removeSmartDNSFallback(dns)
 	setScalar := func(mapping *yaml.Node, key, value string) error {
 		if mapping == nil || mapping.Kind != yaml.MappingNode { return fmt.Errorf("%s 必须是 YAML 对象", key) }
 		for i := 0; i+1 < len(mapping.Content); i += 2 {
