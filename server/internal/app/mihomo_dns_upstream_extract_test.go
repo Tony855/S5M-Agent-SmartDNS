@@ -164,7 +164,7 @@ func TestExtractMihomoDNSUpstreamsExcludesOnlyAgentLocalSmartDNSStubs(t *testing
 		t.Fatalf("only the remote DNS endpoint should enter the egress plan: %+v", got)
 	}
 	for _, endpoint := range []string{"127.0.0.1:53", "192.168.1.1:6053", "127.0.0.1:6055"} {
-		invalid := "dns:\\n  respect-rules: true\\n  nameserver: [" + endpoint + "]\\n"
+		invalid := "dns:\n  respect-rules: true\n  nameserver: [" + endpoint + "]\n"
 		if _, err := ExtractMihomoDNSUpstreams(invalid); err == nil {
 			t.Errorf("non-Agent-local DNS endpoint must remain rejected: %s", endpoint)
 		}
