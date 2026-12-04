@@ -17,8 +17,10 @@ spec.loader.exec_module(consumer)
 
 NOW = datetime(2026, 12, 3, 10, 0, 0, tzinfo=timezone.utc)
 CONFIG = "a" * 64
-DOC_A = {"qtype": "A", "marker": "signed-a"}
-DOC_AAAA = {"qtype": "AAAA", "marker": "signed-aaaa"}
+DOC_A = {"qtype": "A", "marker": "signed-a", "source_path": "dns.nameserver[0]",
+         "port": 443, "protocol": "doh", "endpoint_role": "routed-upstream"}
+DOC_AAAA = {"qtype": "AAAA", "marker": "signed-aaaa", "source_path": "dns.nameserver[0]",
+            "port": 443, "protocol": "doh", "endpoint_role": "routed-upstream"}
 
 
 def make_plan():
@@ -70,13 +72,20 @@ class VerifyPlanEvidenceTests(unittest.TestCase):
         }
         self.patches = [
             patch.object(consumer, "_load_documents", return_value=[DOC_A, DOC_AAAA]),
-            patch.object(consumer.evidence, "verify_evidence",
-                         side_effect=lambda doc, *_a, **_kw: self.verified[
-                             "resolver-a.json" if doc["qtype"] == "A" else "resolver-aaaa.json"]),
+            patch.object(consumer.evidence, "verify_evidence", side_effect=self.verify_document),
         ]
         for item in self.patches:
             item.start()
             self.addCleanup(item.stop)
+
+    def verify_document(self, document, *_args, **kwargs):
+        for key in ("source_path", "port", "protocol", "endpoint_role"):
+            expected_key = "expected_" + key
+            if document.get(key) != kwargs.get(expected_key):
+                raise evidence.EvidenceError("signed DNS evidence endpoint identity does not match")
+        return self.verified[
+            "resolver-a.json" if document["qtype"] == "A" else "resolver-aaaa.json"
+        ]
 
     def verify(self):
         return consumer.verify_plan_evidence(
@@ -110,6 +119,12 @@ class VerifyPlanEvidenceTests(unittest.TestCase):
     def test_rejects_plan_expiry_after_signed_evidence_expiry(self):
         self.verified["resolver-a.json"]["expires_at"] = "2026-12-03T09:30:00Z"
         with self.assertRaisesRegex(consumer.PlanEvidenceError, "expiry exceeds"):
+            self.verify()
+
+    def test_rejects_signed_evidence_replay_across_source_paths(self):
+        self.plan["dns_upstreams"][0]["source_path"] = "dns.fallback[0]"
+        self.mapping = {"dns.fallback[0]": ["resolver-a.json", "resolver-aaaa.json"]}
+        with self.assertRaisesRegex(consumer.PlanEvidenceError, "endpoint identity"):
             self.verify()
 
     def test_rejects_wrong_evidence_digest(self):
