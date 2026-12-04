@@ -118,12 +118,13 @@ class EventFilterTests(unittest.TestCase):
             sleeps.append(delay)
             if len(sleeps)==3:
                 raise RuntimeError("stop test loop")
-        with patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}), \\
-             patch.object(events,"reconcile",return_value=True):
-            with patch.object(events.time,"monotonic",side_effect=lambda: next(elapsed)):
-                with self.assertRaisesRegex(RuntimeError,"stop test loop"):
-                    events.monitor(Path("/unused"),popen=fake_popen,sleep=fake_sleep,
-                                    monotonic=lambda: next(elapsed))
+        with (
+            patch.object(events.controller,"load_config",return_value={"container":"s5m-agent"}),
+            patch.object(events,"reconcile",return_value=True),
+        ):
+            with self.assertRaisesRegex(RuntimeError,"stop test loop"):
+                events.monitor(Path("/unused"),popen=fake_popen,sleep=fake_sleep,
+                               monotonic=lambda: next(elapsed))
         self.assertEqual(len(starts),3)
         self.assertEqual(sleeps,[2,2,4])
 
