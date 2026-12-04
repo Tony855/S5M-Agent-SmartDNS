@@ -252,6 +252,17 @@ These are requirements, not current capabilities. The existing controller
 continues to use its narrow v1 configuration; Plan v2 is not accepted by
 `apply`, and no Plan v2 firewall policy is currently enforced.
 
+## Trusted DNS Evidence signer requirements
+
+The normative production trust boundary and signer/key lifecycle contract is
+documented in
+[`docs/HOST-EGRESS-DNS-EVIDENCE-SIGNER-CONTRACT.md`](../../docs/HOST-EGRESS-DNS-EVIDENCE-SIGNER-CONTRACT.md).
+It is a design contract, not a signer implementation. Do not create production
+Evidence by signing caller-supplied DNS answers or by keeping an unrestricted
+private key on the Agent host. The signer must resolve independently through
+an administratively provisioned resolver, authenticate its caller, enforce
+generation/replay controls, and protect its private key outside the Agent host.
+
 ## Independent schema-v2 DNS evidence verification (staging tool)
 
 `verify_plan_evidence.py` independently reopens every signed DNS evidence
