@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "scripts/host-egress/**"
+      - "docs/HOST-EGRESS-DNS-EVIDENCE-SIGNER-CONTRACT.md"
       - ".github/workflows/host-egress-validation.yml"
   push:
     branches: [refactor/dns-mihomo-control-plane]
