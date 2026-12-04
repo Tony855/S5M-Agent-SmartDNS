@@ -164,12 +164,34 @@ func appendMihomoBootstrapDNS(out *[]MihomoDNSUpstream, raw any, key string) err
 	return nil
 }
 
+
+// isMihomoLocalSmartDNSStub recognizes only the two loopback listeners that
+// the Agent config generator owns. Other private/loopback literals remain
+// rejected by parseMihomoDNSURL.
+func isMihomoLocalSmartDNSStub(endpoint string) bool {
+	if strings.Contains(endpoint, "://") {
+		return false
+	}
+	host, port, _, err := candidateHostPort(strings.TrimSpace(endpoint), 53)
+	if err != nil || port != 6053 && port != 6054 {
+		return false
+	}
+	address, err := netip.ParseAddr(host)
+	return err == nil && address.IsLoopback() && address.Is4() && address.String() == "127.0.0.1"
+}
+
 func appendMihomoDNSValues(out *[]MihomoDNSUpstream, raw any, sourcePath, role, forcedIntent string, respectRules bool, outboundNames map[string]bool) error {
 	values, err := mihomoDNSStrings(raw, sourcePath)
 	if err != nil {
 		return err
 	}
 	for index, endpoint := range values {
+		// The Agent intentionally points Mihomo at its own SmartDNS listeners.
+		// These loopback stubs are local service hops, not public DNS egress
+		// endpoints, so keep them out of the Plan v2 upstream inventory.
+		if isMihomoLocalSmartDNSStub(endpoint) {
+			continue
+		}
 		path := sourcePath
 		if strings.HasSuffix(sourcePath, "]") {
 			// Policy-map paths already carry a stable, sorted entry index.
