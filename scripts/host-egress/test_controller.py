@@ -214,3 +214,52 @@ class ReconciliationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class ControllerLockConcurrencyTests(unittest.TestCase):
+    def test_independent_reconciliations_serialize_on_the_same_lock_file(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as temp:
+            lock_path = Path(temp) / "run" / "controller.lock"
+            first_entered = threading.Event()
+            release_first = threading.Event()
+            second_entered = threading.Event()
+            errors = []
+
+            def first_worker():
+                try:
+                    with guard.controller_lock():
+                        first_entered.set()
+                        if not release_first.wait(timeout=3):
+                            raise AssertionError("timed out waiting to release first controller")
+                except Exception as exc:
+                    errors.append(exc)
+
+            def second_worker():
+                try:
+                    if not first_entered.wait(timeout=3):
+                        raise AssertionError("first controller never acquired the lock")
+                    with guard.controller_lock():
+                        second_entered.set()
+                except Exception as exc:
+                    errors.append(exc)
+
+            with patch.object(guard, "LOCK", lock_path):
+                first = threading.Thread(target=first_worker)
+                second = threading.Thread(target=second_worker)
+                first.start()
+                second.start()
+                self.assertTrue(first_entered.wait(timeout=3))
+                # The second open() must block on flock until the first
+                # reconciliation exits its critical section.
+                self.assertFalse(second_entered.wait(timeout=0.15))
+                release_first.set()
+                first.join(timeout=3)
+                second.join(timeout=3)
+
+            self.assertFalse(first.is_alive(), "first controller thread did not exit")
+            self.assertFalse(second.is_alive(), "second controller thread did not exit")
+            self.assertFalse(errors, errors)
+            self.assertTrue(second_entered.is_set())
