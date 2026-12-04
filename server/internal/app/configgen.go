@@ -2029,7 +2029,7 @@ func mergeManagedProxySections(customYAML, generatedYAML string) (string, error)
 	if err := validateMihomoProxyGraph(mergedYAML, false); err != nil {
 		return "", fmt.Errorf("合并后的 Mihomo 代理图无效: %w", err)
 	}
-	return []byte(mergedYAML), nil
+	return mergedYAML, nil
 }
 
 // syncConfigDirectory persists directory-entry changes made by rename/remove.
