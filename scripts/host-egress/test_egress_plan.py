@@ -214,3 +214,68 @@ class EgressPlanTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_schema_v2_accepts_explicit_dns_protocol_and_routing_identity(self):
+        item = valid_plan()
+        item["schema_version"] = 2
+        item["dns_upstreams"] = [{
+            "host": "resolver.example.net", "port": 443,
+            "endpoint_role": "routed-upstream", "protocol": "doh",
+            "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
+            "source_path": "dns.nameserver[0]",
+            "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 600,
+            "evidence_sha256": "c" * 64,
+        }]
+        parsed = planmod.validate_plan(item, now=NOW)
+        self.assertEqual(parsed["schema_version"], 2)
+        self.assertEqual(parsed["dns_upstreams"][0]["protocol"], "doh")
+        self.assertEqual(parsed["dns_upstreams"][0]["routing_intent"], "proxy")
+        self.assertEqual(parsed["dns_upstreams"][0]["proxy_group"], "DNS-PROXY")
+
+    def test_schema_v2_rejects_dns_role_routing_and_protocol_mismatch(self):
+        mutations = [
+            ("endpoint_role", "unknown"), ("protocol", "https"),
+            ("routing_intent", "direct"), ("proxy_group", None),
+            ("source_path", "dns.nameserver[*]"), ("evidence_sha256", "not-a-digest"),
+            ("port", 853), ("resolved_addresses", ["127.0.0.1"]),
+        ]
+        for field, value in mutations:
+            item = valid_plan()
+            item["schema_version"] = 2
+            endpoint = {
+                "host": "resolver.example.net", "port": 443,
+                "endpoint_role": "routed-upstream", "protocol": "doh",
+                "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
+                "source_path": "dns.nameserver[0]",
+                "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 600,
+                "evidence_sha256": "c" * 64,
+            }
+            endpoint[field] = value
+            item["dns_upstreams"] = [endpoint]
+            with self.subTest(field=field), self.assertRaises(planmod.PlanError):
+                planmod.validate_plan(item, now=NOW)
+
+    def test_schema_v2_requires_dns_inventory_and_exact_keys(self):
+        item = valid_plan()
+        item["schema_version"] = 2
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+        item["dns_upstreams"] = []
+        item["unexpected"] = True
+        with self.assertRaises(planmod.PlanError):
+            planmod.validate_plan(item, now=NOW)
+
+    def test_schema_v2_bootstrap_and_direct_upstream_cannot_be_routed(self):
+        for role, intent in (("bootstrap", "proxy"), ("direct-upstream", "rules")):
+            item = valid_plan()
+            item["schema_version"] = 2
+            item["dns_upstreams"] = [{
+                "host": "resolver.example.net", "port": 853,
+                "endpoint_role": role, "protocol": "dot",
+                "routing_intent": intent, "proxy_group": "DNS-PROXY" if intent == "proxy" else None,
+                "source_path": "dns.default-nameserver[0]",
+                "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 600,
+                "evidence_sha256": "c" * 64,
+            }]
+            with self.subTest(role=role, intent=intent), self.assertRaises(planmod.PlanError):
+                planmod.validate_plan(item, now=NOW)
