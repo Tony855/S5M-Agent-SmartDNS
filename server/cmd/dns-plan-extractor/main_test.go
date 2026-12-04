@@ -28,6 +28,16 @@ func TestRunEmitsPlanV2DNSExtractorJSON(t *testing.T) {
     - tls://223.5.5.5
   nameserver:
     - "https://resolver.example.net/dns-query#RULES"
+    - "https://proxy.example.net/dns-query#DNS-OUT"
+proxies:
+  - name: edge-node
+    type: vless
+    server: node.example.net
+    port: 443
+proxy-groups:
+  - name: DNS-OUT
+    type: select
+    proxies: [edge-node]
 `)
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"--config-file", path}, &stdout, &stderr); code != 0 {
@@ -52,6 +62,11 @@ func TestRunEmitsPlanV2DNSExtractorJSON(t *testing.T) {
 		got[1].Protocol != "doh" || got[1].RoutingIntent != "rules" ||
 		got[1].Evidence == nil || len(got[1].Evidence) != 0 {
 		t.Fatalf("routed DNS identity was not preserved: %+v", got[1])
+	}
+	if got[2].EndpointRole != "routed-upstream" || got[2].SourcePath != "dns.nameserver[1]" ||
+		got[2].Host != "proxy.example.net" || got[2].RoutingIntent != "proxy" ||
+		got[2].ProxyGroup == nil || *got[2].ProxyGroup != "DNS-OUT" {
+		t.Fatalf("proxy-group DNS identity was not preserved: %+v", got[2])
 	}
 }
 
