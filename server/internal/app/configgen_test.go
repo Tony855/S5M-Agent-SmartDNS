@@ -2913,8 +2913,8 @@ func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
 		"agent_mihomo_secret_node-b": "secret-b",
 	}); err != nil { t.Fatalf("UpdateSettings: %v", err) }
 	configs := map[string]string{
-		"node-a": "secret: secret-a\ntun:\n  enable: false\ndns:\n  enable: true\n",
-		"node-b": "secret: secret-b\ntun:\n  enable: true\ndns:\n  enable: false\n",
+		"node-a": "secret: secret-a\ntun:\n  enable: false\ndns:\n  enable: true\n  ipv6: true\n",
+		"node-b": "secret: secret-b\ntun:\n  enable: true\ndns:\n  enable: true\n  ipv6: false\n",
 	}
 	for code, yamlText := range configs {
 		if err := store.SaveNodeConfig(code, yamlText); err != nil { t.Fatalf("SaveNodeConfig(%s): %v", code, err) }
@@ -2937,6 +2937,7 @@ func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
 		var gotDNS any
 		if dnsOK { gotDNS = dns["enable"] }
 		if !dnsOK || gotDNS != want.dns { t.Errorf("%s DNS enable=%#v, want %v", code, gotDNS, want.dns) }
+		if !dnsOK || dns["ipv6"] != want.ipv6 { t.Errorf("%s DNS ipv6=%#v, want %v", code, dns["ipv6"], want.ipv6) }
 	}
 }
 
