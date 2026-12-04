@@ -61,14 +61,28 @@ func candidateHostPort(raw string, defaultPort int) (string, int, string, error)
 			params = fragment
 		}
 		h3 := false
-		if len(params) > 0 {
-			if len(params) != 1 || len(params["h3"]) != 1 || !strings.EqualFold(params.Get("h3"), "true") {
-				return "", 0, "", fmt.Errorf("unsupported endpoint URL parameters")
+		routingModifiers := 0
+		for key, values := range params {
+			if strings.EqualFold(key, "h3") {
+				if len(values) != 1 || !strings.EqualFold(values[0], "true") || h3 {
+					return "", 0, "", fmt.Errorf("unsupported or duplicate endpoint URL parameter %q", key)
+				}
+				h3 = true
+				continue
 			}
-			if !strings.EqualFold(u.Scheme, "https") {
-				return "", 0, "", fmt.Errorf("h3=true is supported only for HTTPS DNS endpoints")
+			if strings.EqualFold(key, "interface") {
+				return "", 0, "", fmt.Errorf("DNS interface modifier is not represented by the egress inventory")
 			}
-			h3 = true
+			if len(values) != 1 || values[0] != "" {
+				return "", 0, "", fmt.Errorf("unsupported endpoint URL parameter %q", key)
+			}
+			routingModifiers++
+			if routingModifiers > 1 {
+				return "", 0, "", fmt.Errorf("multiple DNS routing modifiers")
+			}
+		}
+		if h3 && !strings.EqualFold(u.Scheme, "https") {
+			return "", 0, "", fmt.Errorf("h3=true is supported only for HTTPS DNS endpoints")
 		}
 		switch strings.ToLower(u.Scheme) {
 		case "https":

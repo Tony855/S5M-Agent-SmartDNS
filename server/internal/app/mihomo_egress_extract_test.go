@@ -109,14 +109,27 @@ func TestExtractMihomoDNSRejectsUnmodeledURLParameters(t *testing.T) {
 		"https://dns.example.net/dns-query?h3=false",
 		"http://dns.example.net/dns-query?h3=true",
 		"https://dns.example.net/dns-query?h3=true&ecs=1.2.3.0/24",
-		"https://dns.example.net/dns-query#proxy",
-		"https://dns.example.net/dns-query#RULES",
 		"https://dns.example.net/dns-query#h3=true&ecs=1.2.3.0/24",
 		"https://dns.example.net/dns-query?h3=true#h3=true",
 	} {
 		config := "dns:\n  nameserver:\n    - " + endpoint + "\n"
 		if _, err := ExtractMihomoEgressCandidates(config); err == nil {
 			t.Errorf("expected unmodeled DNS URL option to fail closed: %s", endpoint)
+		}
+	}
+}
+
+
+func TestExtractMihomoEgressInventoryAcceptsExplicitDNSRouteModifiers(t *testing.T) {
+	for _, endpoint := range []string{
+		"https://dns.example.net/dns-query#RULES",
+		"https://dns.example.net/dns-query#DIRECT",
+		"https://dns.example.net/dns-query#DNS-OUT",
+		"https://dns.example.net/dns-query#RULES&h3=true",
+	} {
+		config := "dns:\\n  nameserver:\\n    - '" + endpoint + "'\\n"
+		if _, err := ExtractMihomoEgressCandidates(config); err != nil {
+			t.Errorf("known DNS routing modifier must remain inventoryable: %s: %v", endpoint, err)
 		}
 	}
 }

@@ -287,6 +287,9 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	// Validate the endpoint inventory alongside the proxy graph. This keeps
 	// malformed or insecure remote downloads out of every generated candidate.
 	// Inventory is not authorization: providers and data sources remain routed-only.
+	if _, err := ExtractMihomoDNSUpstreams(document); err != nil {
+		return fmt.Errorf("Mihomo DNS 上游语义校验失败: %w", err)
+	}
 	if _, err := ExtractMihomoEgressCandidates(document); err != nil {
 		return fmt.Errorf("Mihomo 出口端点盘点失败: %w", err)
 	}

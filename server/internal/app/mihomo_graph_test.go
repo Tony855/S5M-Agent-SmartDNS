@@ -25,6 +25,51 @@ rules:
 	}
 }
 
+
+func TestValidateMihomoProxyGraphAcceptsTypedDNSRoutingModifiers(t *testing.T) {
+	input := `dns:
+  respect-rules: false
+  nameserver:
+    - https://dns.example.net/dns-query#RULES
+    - https://direct.example.net/dns-query#DIRECT
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err != nil {
+		t.Fatalf("explicit DNS routing modifiers should pass typed validation: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsAmbiguousDNSRouting(t *testing.T) {
+	input := `dns:
+  nameserver:
+    - https://dns.example.net/dns-query
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("unmodified DNS upstream without respect-rules must fail closed")
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDanglingDNSProxyTarget(t *testing.T) {
+	input := `dns:
+  nameserver:
+    - https://dns.example.net/dns-query#MISSING-GROUP
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("DNS upstream must not reference a missing proxy or proxy-group")
+	}
+}
+
 func TestValidateMihomoProxyGraphRejectsDanglingGroupMember(t *testing.T) {
 	input := `proxies: []
 proxy-groups:
