@@ -779,6 +779,10 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenMihomoReloadFails(
 	t.Cleanup(func() { transactionReloadMihomo = oldReload })
 	reloadErr := errors.New("injected Mihomo runtime reload failure")
 	transactionReloadMihomo = func() error { return reloadErr }
+	// Keep recovery focused on the Mihomo reload failure; never invoke the
+	// supervised SmartDNS service or wait on a real daemon from this unit test.
+	transactionRestartSmartDNS = func() error { return nil }
+	transactionWaitSmartDNSHealthy = func(time.Duration) bool { return true }
 
 	record := configTransactionRecoveryRecord{
 		Version: 1, Phase: "prepared",
