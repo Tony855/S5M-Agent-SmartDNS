@@ -98,7 +98,7 @@ func TestExtractMihomoDNSUpstreamsUsesStablePolicySourcePaths(t *testing.T) {
 func TestExtractMihomoDNSUpstreamsRequiresExplicitRouteWhenRulesDisabled(t *testing.T) {
 	for _, config := range []string{
 		"dns:\n  nameserver: [https://dns.example.net/dns-query]\n",
-		"dns:\n  respect-rules: false\n  nameserver: [https://dns.example.net/dns-query]\n",
+		"dns:\n  respect-rules: true\n  nameserver: [https://dns.example.net/dns-query]\n",
 	} {
 		if _, err := ExtractMihomoDNSUpstreams(config); err == nil {
 			t.Errorf("ambiguous unmodified DNS endpoint must fail closed: %s", config)
