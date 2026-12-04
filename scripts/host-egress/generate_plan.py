@@ -283,7 +283,7 @@ def _ensure_evidence_paths_distinct(manifest, args):
                     candidate = (Path(args.manifest).parent / raw_path).resolve()
                     if candidate in protected:
                         raise GeneratorError(f"DNS evidence path aliases {protected[candidate]}; evidence inputs must remain immutable")
-    for section in ("proxy_endpoints", "data_sources"):
+    for section in ("proxy_endpoints", "data_sources", "dns_upstreams"):
         items = manifest.get(section, []) if isinstance(manifest, dict) else []
         if not isinstance(items, list):
             continue
