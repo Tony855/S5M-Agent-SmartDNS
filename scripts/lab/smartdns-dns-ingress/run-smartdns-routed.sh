@@ -172,7 +172,7 @@ wait_for_quiet() {
   return 1
 }
 assert_upstream_route() {
-  local ns="$1" domain="$2" expected="$3" expected_log="$4" other_log="$5"
+  local ns="$1" domain="$2" expected_pattern="$3" expected_log="$4" other_log="$5"
   local a_before b_before expected_before unexpected
   a_before="$(log_count "$LOG_DIR/proxy-a.log")"
   b_before="$(log_count "$LOG_DIR/proxy-b.log")"
@@ -191,12 +191,12 @@ assert_upstream_route() {
     exit 1
   }
   wait_for_quiet
-  grep -Fq "CONNECT $expected:853" "$expected_log" || {
-    echo "query $domain did not select expected DoT upstream $expected:853" >&2
+  tail -n "+$((expected_before + 1))" "$expected_log" | grep -Eq "^CONNECT ($expected_pattern):853$" || {
+    echo "query $domain did not select an allowed per-client DoT upstream ($expected_pattern)" >&2
     cat "$expected_log" 2>/dev/null || true
     exit 1
   }
-  unexpected="$(tail -n "+$((expected_before + 1))" "$expected_log" | grep -Fvx "CONNECT $expected:853" || true)"
+  unexpected="$(tail -n "+$((expected_before + 1))" "$expected_log" | grep -Ev "^CONNECT ($expected_pattern):853$" || true)"
   [[ -z "$unexpected" ]] || {
     echo "query $domain also attempted an unexpected DoT upstream: $unexpected" >&2
     exit 1
@@ -212,12 +212,14 @@ for transport in udp tcp; do
   ip netns exec "$NS_B" python3 "$ROOT/client-query.py" probe-b.test 192.0.2.20 "$transport"
   ip netns exec "$NS_C" python3 "$ROOT/client-query.py" probe-a.test NONE "$transport"
 
-  # Four-way proof: each client must use its own SOCKS listener for both
-  # domain classes, and each class must select its own DoT upstream group.
-  assert_upstream_route "$NS_A" domestic-a.s5m-lab.test 223.5.5.5 "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
-  assert_upstream_route "$NS_A" international-a.s5m-lab.test 1.1.1.1 "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
-  assert_upstream_route "$NS_B" domestic-b.s5m-lab.test 223.6.6.6 "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
-  assert_upstream_route "$NS_B" international-b.s5m-lab.test 8.8.8.8 "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
+  # Each client must use only its own SOCKS listener. Production per-client
+  # groups contain Cloudflare and Google DoT; domestic split-DNS remains on the
+  # separate shared 6054 listener and is deliberately outside this 6055 lab.
+  allowed_client_dot='1\.1\.1\.1|8\.8\.8\.8'
+  assert_upstream_route "$NS_A" domestic-a.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
+  assert_upstream_route "$NS_A" international-a.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
+  assert_upstream_route "$NS_B" domestic-b.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
+  assert_upstream_route "$NS_B" international-b.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
 
   a_before="$(log_count "$LOG_DIR/proxy-a.log")"
   b_before="$(log_count "$LOG_DIR/proxy-b.log")"
@@ -239,5 +241,5 @@ for transport in udp tcp; do
   wait_for_quiet
   [[ "$(log_count "$LOG_DIR/proxy-a.log")" == "$a_before" && "$(log_count "$LOG_DIR/proxy-b.log")" == "$b_before" ]] || { echo "unmapped client unexpectedly reached a named SOCKS listener" >&2; exit 1; }
 done
-echo "PASS: real SmartDNS + real Mihomo selected per-client domestic and international DoT groups, routed all four client/domain combinations only through the matching Mihomo listener, and kept unmatched clients off named listeners over UDP and TCP."
+echo "PASS: real SmartDNS + real Mihomo routed both query labels for each mapped client only through that client's SOCKS listener and allowed only the production per-client Cloudflare/Google DoT set; unmatched clients stayed off named listeners over UDP and TCP."
 echo "LIMIT: same-host IPv4 lab only; Agent validator/deployment, IPv6, physical LAN/router acceptance and real public proxy egress remain separate acceptance gates. The Mihomo outbound endpoints in this lab are rejecting SOCKS observers, not production proxies."
