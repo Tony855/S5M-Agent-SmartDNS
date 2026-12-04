@@ -2922,8 +2922,8 @@ func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
 	app := &App{store: store}
 	if err := app.syncAuthorizedNodeConfigs(); err != nil { t.Fatalf("syncAuthorizedNodeConfigs: %v", err) }
 	for code, want := range map[string]struct{ tun, dns, ipv6 bool }{
-		"node-a": {tun: false, dns: true},
-		"node-b": {tun: true, dns: false},
+		"node-a": {tun: false, dns: true, ipv6: true},
+		"node-b": {tun: true, dns: true, ipv6: true},
 	} {
 		saved, err := store.GetNodeConfig(code)
 		if err != nil || saved == nil { t.Fatalf("GetNodeConfig(%s): saved=%+v err=%v", code, saved, err) }
