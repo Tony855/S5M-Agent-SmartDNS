@@ -448,6 +448,14 @@ rules:
             observation_deadline = time.monotonic() + 45
             while time.monotonic() < observation_deadline and "atyp" not in observed and not observed.get("error"):
                 time.sleep(0.05)
+            if observed.get("error") or "atyp" not in observed:
+                print("--- Mihomo IPv6 SOCKS diagnostic logs ---", file=sys.stderr)
+                subprocess.run(
+                    ["docker", "logs", name],
+                    check=False,
+                    stdout=sys.stderr,
+                    stderr=sys.stderr,
+                )
             if observed.get("error"):
                 raise RuntimeError(f"fake SOCKS5 upstream failed during {observed.get('stage', 'unknown stage')}: {observed['error']}")
             if "atyp" not in observed:
