@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -299,6 +301,66 @@ def _ensure_evidence_paths_distinct(manifest, args):
                     if candidate in protected:
                         raise GeneratorError(f"DNS evidence path aliases {protected[candidate]}; evidence inputs must remain immutable")
 
+EXTRACTOR_DNS_KEYS = {"host", "port", "endpoint_role", "protocol", "routing_intent", "proxy_group", "source_path", "evidence"}
+SOURCE_PATH_RE = re.compile(r"^dns\\.[a-z-]+(?:\\[\\d+\\])+$")
+
+
+def assemble_manifest_v2(base_manifest, extracted_upstreams, evidence_map):
+    """Bind Go extractor output to explicit signed-evidence paths; never resolve names here."""
+    _exact(base_manifest, MANIFEST_KEYS_V1, "base manifest")
+    if base_manifest["schema_version"] != 1:
+        raise GeneratorError("base manifest must use schema_version 1 before DNS v2 assembly")
+    if not isinstance(extracted_upstreams, list) or not 1 <= len(extracted_upstreams) <= 128:
+        raise GeneratorError("DNS extractor output must contain 1 to 128 upstreams")
+    if not isinstance(evidence_map, dict):
+        raise GeneratorError("DNS evidence map must be an object keyed by exact source_path")
+    assembled, seen_paths = [], set()
+    for index, item in enumerate(extracted_upstreams):
+        _exact(item, EXTRACTOR_DNS_KEYS, f"dns extractor output[{index}]")
+        host, port, role = item["host"], item["port"], item["endpoint_role"]
+        protocol, intent, group = item["protocol"], item["routing_intent"], item["proxy_group"]
+        source_path, embedded_evidence = item["source_path"], item["evidence"]
+        if not isinstance(host, str) or not host or isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+            raise GeneratorError(f"dns extractor output[{index}] has invalid host or port")
+        if role not in ("bootstrap", "routed-upstream", "direct-upstream"):
+            raise GeneratorError(f"dns extractor output[{index}] has unsupported endpoint_role")
+        if protocol not in ("udp", "tcp", "dot", "doh", "doq", "doh3"):
+            raise GeneratorError(f"dns extractor output[{index}] has unsupported protocol")
+        if intent not in ("rules", "proxy", "direct"):
+            raise GeneratorError(f"dns extractor output[{index}] has unsupported routing_intent")
+        if not isinstance(source_path, str) or not SOURCE_PATH_RE.fullmatch(source_path) or source_path in seen_paths:
+            raise GeneratorError(f"dns extractor output[{index}] has invalid or duplicate source_path")
+        seen_paths.add(source_path)
+        if embedded_evidence != []:
+            raise GeneratorError("Go extractor evidence field must remain empty; supply paths through the explicit evidence map")
+        if intent == "proxy":
+            if not isinstance(group, str) or not group:
+                raise GeneratorError(f"dns extractor output[{index}] proxy routing requires proxy_group")
+        elif group is not None:
+            raise GeneratorError(f"dns extractor output[{index}] non-proxy routing must not name proxy_group")
+        paths = evidence_map.get(source_path)
+        try:
+            ipaddress.ip_address(host)
+            is_literal = True
+        except ValueError:
+            is_literal = False
+        if not isinstance(paths, list) or len(paths) > 2 or any(
+            not isinstance(path, str) or not path or Path(path).is_absolute() or ".." in Path(path).parts
+            for path in paths
+        ):
+            raise GeneratorError(f"DNS evidence map entry {source_path} must be a list of safe relative paths")
+        if is_literal and paths:
+            raise GeneratorError(f"literal DNS endpoint {source_path} must not have signed hostname evidence")
+        if not is_literal and not 1 <= len(paths) <= 2:
+            raise GeneratorError(f"hostname DNS endpoint {source_path} requires one or two signed evidence paths")
+        assembled.append({key: item[key] for key in (
+            "host", "port", "endpoint_role", "protocol", "routing_intent", "proxy_group", "source_path"
+        )} | {"evidence": paths})
+    if set(evidence_map) != seen_paths:
+        raise GeneratorError("DNS evidence map contains missing or unused source_path entries")
+    return {**base_manifest, "schema_version": 2, "dns_upstreams": assembled}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
@@ -307,10 +369,18 @@ def main(argv=None):
     parser.add_argument("--generation", type=int, required=True)
     parser.add_argument("--generation-state", type=Path, required=True, help="root-owned monotonic generation state file")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--dns-extractor-json", type=Path, help="root-owned JSON array emitted by the Go Mihomo DNS extractor")
+    parser.add_argument("--dns-evidence-map", type=Path, help="root-owned JSON object mapping each source_path to signed evidence paths")
     args = parser.parse_args(argv)
     try:
         _ensure_distinct_paths(args)
         manifest = _load_manifest(args.manifest)
+        if bool(args.dns_extractor_json) != bool(args.dns_evidence_map):
+            raise GeneratorError("--dns-extractor-json and --dns-evidence-map must be supplied together")
+        if args.dns_extractor_json:
+            extracted = evidence._strict_file(args.dns_extractor_json, 256 * 1024, "Go DNS extractor output", require_root=True)
+            evidence_map = evidence._strict_file(args.dns_evidence_map, 64 * 1024, "DNS evidence path map", require_root=True)
+            manifest = assemble_manifest_v2(manifest, extracted, evidence_map)
         _ensure_evidence_paths_distinct(manifest, args)
         trust = evidence._strict_file(args.trust_store, 64 * 1024, "DNS trust store", require_root=True)
         config_raw = plan._read_bounded_regular_file(args.config_file, 16 * 1024 * 1024, "active config artifact")
