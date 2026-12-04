@@ -772,3 +772,40 @@ func TestRecoverCommittedConfigTransactionRetriesBackupCleanupBeforeRemovingJour
 		t.Fatalf("journal should be removed only after retry cleans every backup: %v", err)
 	}
 }
+
+func TestRecoverInterruptedConfigTransactionRetainsJournalWhenMihomoReloadFails(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	oldReload := transactionReloadMihomo
+	t.Cleanup(func() { transactionReloadMihomo = oldReload })
+	reloadErr := errors.New("injected Mihomo runtime reload failure")
+	transactionReloadMihomo = func() error { return reloadErr }
+
+	record := configTransactionRecoveryRecord{
+		Version: 1, Phase: "prepared",
+		SmartDNS: transactionRecoveryFile{Data: []byte("previous-smartdns"), Existed: true},
+		Mihomo: transactionRecoveryFile{Data: []byte("previous-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{Data: []byte("previous-routes"), Existed: true},
+		Controller: transactionRecoveryFile{Data: []byte("previous-controller"), Existed: true},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
+		t.Fatal(err)
+	}
+
+	err := recoverInterruptedConfigTransaction()
+	if !errors.Is(err, reloadErr) {
+		t.Fatalf("expected Mihomo runtime reload failure, got %v", err)
+	}
+	if _, statErr := os.Stat(configTransactionRecoveryPath()); statErr != nil {
+		t.Fatalf("journal must remain until recovered Mihomo passes runtime validation: %v", statErr)
+	}
+	for path, want := range map[string]string{
+		mihomoConfigPath(): "previous-mihomo",
+		managedRouteCIDRsPath(): "previous-routes",
+		controllerConfigPath(): "previous-controller",
+	} {
+		got, readErr := os.ReadFile(path)
+		if readErr != nil || string(got) != want {
+			t.Fatalf("restored %s = %q, err=%v; want %q", path, got, readErr, want)
+		}
+	}
+}
