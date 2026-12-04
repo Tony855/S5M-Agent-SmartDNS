@@ -257,6 +257,10 @@ def _ensure_distinct_paths(args):
         "generation lock": args.generation_state.with_name(args.generation_state.name + ".lock"),
         "plan output": args.output,
     }
+    if getattr(args, "dns_extractor_json", None):
+        roles["Go DNS extractor output"] = args.dns_extractor_json
+    if getattr(args, "dns_evidence_map", None):
+        roles["DNS evidence path map"] = args.dns_evidence_map
     resolved = {}
     for role, path in roles.items():
         canonical = Path(path).resolve()
@@ -275,6 +279,10 @@ def _ensure_evidence_paths_distinct(manifest, args):
         Path(args.generation_state).with_name(Path(args.generation_state).name + ".lock").resolve(): "generation lock",
         Path(args.output).resolve(): "plan output",
     }
+    if getattr(args, "dns_extractor_json", None):
+        protected[Path(args.dns_extractor_json).resolve()] = "Go DNS extractor output"
+    if getattr(args, "dns_evidence_map", None):
+        protected[Path(args.dns_evidence_map).resolve()] = "DNS evidence path map"
     for section in ("controller",):
         items = [manifest.get(section)] if isinstance(manifest, dict) else []
         for item in items:
