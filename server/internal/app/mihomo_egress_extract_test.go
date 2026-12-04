@@ -127,7 +127,7 @@ func TestExtractMihomoEgressInventoryAcceptsExplicitDNSRouteModifiers(t *testing
 		"https://dns.example.net/dns-query#DNS-OUT",
 		"https://dns.example.net/dns-query#RULES&h3=true",
 	} {
-		config := "dns:\\n  nameserver:\\n    - '" + endpoint + "'\\n"
+		config := "dns:\n  nameserver:\n    - '" + endpoint + "'\n"
 		if _, err := ExtractMihomoEgressCandidates(config); err != nil {
 			t.Errorf("known DNS routing modifier must remain inventoryable: %s: %v", endpoint, err)
 		}
@@ -438,7 +438,7 @@ func TestExtractMihomoEgressTreatsBareDNSAddressesAsUDP(t *testing.T) {
 func TestExtractMihomoEgressRejectsUnmodeledDNSURLModifiersAndMalformedDNSMaps(t *testing.T) {
 	for _, config := range []string{
 		"dns:\n  nameserver:\n    - https://resolver.example.net/dns-query?interface=wan\n",
-		"dns:\n  nameserver:\n    - https://resolver.example.net/dns-query#proxy\n",
+		"dns:\n  nameserver:\n    - https://resolver.example.net/dns-query#ecs=1.2.3.0/24\n",
 		"dns: []\n",
 		"dns:\n  nameserver-policy: []\n",
 	} {
