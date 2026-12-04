@@ -172,6 +172,50 @@ class PlanGeneratorTests(unittest.TestCase):
         with self.assertRaises(generator.GeneratorError):
             self.build(manifest=manifest)
 
+    def test_generates_v2_dns_upstream_with_verified_signed_document_digest(self):
+        manifest = self.manifest()
+        manifest["schema_version"] = 2
+        manifest["dns_upstreams"] = [{
+            "host": "resolver.example.com", "port": 443,
+            "endpoint_role": "routed-upstream", "protocol": "doh",
+            "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
+            "source_path": "dns.nameserver[0]", "evidence": ["dns-a.json"],
+        }]
+        doc = self.signed("resolver.example.com")
+        result = self.build(manifest=manifest, docs=[doc])
+        endpoint = result["dns_upstreams"][0]
+        self.assertEqual(result["schema_version"], 2)
+        self.assertEqual(endpoint["resolved_addresses"], ["1.1.1.1"])
+        self.assertEqual(endpoint["evidence_sha256"],
+                         evidence.canonical_signed_document_sha256(doc))
+        self.assertEqual(endpoint["routing_intent"], "proxy")
+
+    def test_v2_literal_dns_endpoint_requires_no_evidence_and_is_exactly_pinned(self):
+        manifest = self.manifest()
+        manifest["schema_version"] = 2
+        manifest["dns_upstreams"] = [{
+            "host": "1.1.1.1", "port": 853,
+            "endpoint_role": "bootstrap", "protocol": "dot",
+            "routing_intent": "direct", "proxy_group": None,
+            "source_path": "dns.default-nameserver[0]", "evidence": [],
+        }]
+        result = self.build(manifest=manifest)
+        endpoint = result["dns_upstreams"][0]
+        self.assertIsNone(endpoint["evidence_sha256"])
+        self.assertEqual(endpoint["resolved_addresses"], ["1.1.1.1"])
+
+    def test_v2_literal_dns_endpoint_rejects_fabricated_evidence(self):
+        manifest = self.manifest()
+        manifest["schema_version"] = 2
+        manifest["dns_upstreams"] = [{
+            "host": "1.1.1.1", "port": 853,
+            "endpoint_role": "bootstrap", "protocol": "dot",
+            "routing_intent": "direct", "proxy_group": None,
+            "source_path": "dns.default-nameserver[0]", "evidence": ["fake.json"],
+        }]
+        with self.assertRaises(generator.GeneratorError):
+            self.build(manifest=manifest)
+
 
 if __name__ == "__main__":
     unittest.main()
