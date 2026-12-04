@@ -1122,9 +1122,12 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 			// receive loopback DNS endpoints; switch to normal Mihomo upstreams.
 			yml, err = routeAgentDNSFallbackIfSmartDNS(yml)
 			if err != nil { return "", fmt.Errorf("清理不可用 SmartDNS Agent 的 DNS 配置失败: %w", err) }
-			yml, err = setAgentDNSRespectRules(yml)
-			if err != nil { return "", fmt.Errorf("设置普通 Agent DNS 规则路由失败: %w", err) }
 		}
+		// All Agent DNS endpoints must follow Mihomo's generated routing rules.
+		// Do not inherit respect-rules=false from a controller/global template:
+		// that would bypass the proxy policy for DoT/DoH/DoQ fallback resolvers.
+		yml, err = setAgentDNSRespectRules(yml)
+		if err != nil { return "", fmt.Errorf("设置 Agent DNS 规则路由失败: %w", err) }
 	}
 	// Validate the complete proxy graph only after all managed routing and
 	// Agent-specific DNS transformations have been applied. Shared SmartDNS must
@@ -1250,6 +1253,12 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 		generated, err = normalizeAgentProxyConfig(generated)
 		if err != nil {
 			return fmt.Errorf("机器 %s 的透明代理配置校正失败: %w", machineCode, err)
+		}
+		// The stored per-node DNS block is authoritative for resolver choices,
+		// but not allowed to disable policy-aware routing of those resolvers.
+		generated, err = setAgentDNSRespectRules(generated)
+		if err != nil {
+			return fmt.Errorf("机器 %s 的 DNS 规则路由校正失败: %w", machineCode, err)
 		}
 		if err := validateMihomoProxyGraph(generated, false); err != nil {
 			return fmt.Errorf("机器 %s 的最终 Mihomo 代理图无效: %w", machineCode, err)
