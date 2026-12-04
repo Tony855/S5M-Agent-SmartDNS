@@ -37,7 +37,7 @@ The official `#h3=true` marker must produce protocol `doh3` (QUIC/UDP semantics)
 ## Validation and fail-closed rules
 
 1. Reject unknown schema versions, fields, roles, protocols, routing intents and proxy-group references.
-2. Reject `direct` routing unless an explicit policy section authorizes that exact source and endpoint.
+2. Schema v2 currently has no explicit direct-DNS authorization object. Therefore reject every `direct-upstream` endpoint (hostname or literal IP), even when it declares `routing_intent=direct`. The separately typed `bootstrap` role remains the only narrow direct exception. Do not re-enable direct-nameserver until a versioned authorization contract binds the exact source path, host, port, protocol, policy identity and active config generation, and the trusted Controller verifies it before enforcement.
 3. Reject `rules` and `proxy` entries that are translated into direct destination allowlist rules.
 4. Reject hostname endpoints without fresh signed evidence bound to config SHA, generation, expiry and source path.
 5. Reject stale, duplicate, special-purpose, malformed or family-mismatched resolved addresses.
@@ -46,6 +46,24 @@ The official `#h3=true` marker must produce protocol `doh3` (QUIC/UDP semantics)
 8. Keep proxy-node outer transport endpoints separate from DNS resolver endpoints.
 9. Do not globally block UDP/443: Hysteria/TUIC and DoQ/HTTP3 have different ownership and routing requirements. Policy must be endpoint- and intent-aware.
 10. A syntactically valid plan is not proof that packets used the requested path. Readiness requires fresh host enforcement attestation and runtime probes.
+
+
+## Direct DNS authorization status (2026-12-04)
+
+The v2 validator now rejects all `direct-upstream` endpoints. Previously, the
+presence of `routing_intent=direct` was accepted as if it were an authorization
+grant. That was insufficient: a routing label describes intended behavior but
+does not establish operator approval for bypassing the proxy path. Bootstrap
+resolvers remain a distinct, explicitly typed exception and must not be
+reclassified as ordinary direct upstreams.
+
+Re-enabling direct-nameserver requires a new, versioned authorization contract
+that binds the exact `source_path`, hostname or literal address, port, DNS
+protocol, policy identity, active config digest and generation. The signed or
+otherwise trusted authorization producer must be identified and integrated;
+the Controller must verify the binding before any firewall policy is compiled.
+Until those pieces exist, rejection is intentional and fail-closed. This is a
+validator hardening step, not Controller enforcement or readiness proof.
 
 ## Cross-layer migration order
 
