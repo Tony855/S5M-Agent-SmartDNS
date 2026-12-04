@@ -35,21 +35,21 @@ proxy-groups:
 		t.Fatalf("expected seven DNS endpoints, got %d: %+v", len(got), got)
 	}
 	want := []struct{ protocol, intent, role string }{
+		{"dot", "direct", "bootstrap"},
 		{"doh", "rules", "routed-upstream"},
 		{"doh", "direct", "direct-upstream"},
 		{"doh3", "rules", "routed-upstream"},
 		{"doq", "rules", "routed-upstream"},
 		{"dot", "rules", "routed-upstream"},
 		{"udp", "rules", "routed-upstream"},
-		{"dot", "direct", "bootstrap"},
 	}
 	for i, expected := range want {
 		if got[i].Protocol != expected.protocol || got[i].RoutingIntent != expected.intent || got[i].EndpointRole != expected.role {
 			t.Errorf("endpoint %d mismatch: got %+v, want %+v", i, got[i], expected)
 		}
 	}
-	if got[2].Port != 443 {
-		t.Errorf("DoH3 must retain HTTPS port 443: %+v", got[2])
+	if got[3].Port != 443 {
+		t.Errorf("DoH3 must retain HTTPS port 443: %+v", got[3])
 	}
 	if got[0].Host != "223.5.5.5" || got[0].SourcePath != "dns.proxy-server-nameserver[0]" {
 		t.Errorf("bootstrap endpoint was not preserved: %+v", got[0])
