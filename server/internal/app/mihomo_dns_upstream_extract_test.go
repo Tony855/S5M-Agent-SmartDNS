@@ -5,7 +5,7 @@ import "testing"
 func TestExtractMihomoDNSUpstreamsPreservesRoutingAndProtocols(t *testing.T) {
 	config := `dns:
   enable: true
-  respect-rules: false
+  respect-rules: true
   nameserver:
     - https://rules.example.net/dns-query#RULES
     - https://direct.example.net/dns-query#DIRECT
@@ -98,7 +98,7 @@ func TestExtractMihomoDNSUpstreamsUsesStablePolicySourcePaths(t *testing.T) {
 func TestExtractMihomoDNSUpstreamsRequiresExplicitRouteWhenRulesDisabled(t *testing.T) {
 	for _, config := range []string{
 		"dns:\n  nameserver: [https://dns.example.net/dns-query]\n",
-		"dns:\n  respect-rules: true\n  nameserver: [https://dns.example.net/dns-query]\n",
+		"dns:\n  respect-rules: false\n  nameserver: [https://dns.example.net/dns-query]\n",
 	} {
 		if _, err := ExtractMihomoDNSUpstreams(config); err == nil {
 			t.Errorf("ambiguous unmodified DNS endpoint must fail closed: %s", config)
