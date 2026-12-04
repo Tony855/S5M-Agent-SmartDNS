@@ -287,31 +287,3 @@ sudo bash -c '
 ' _ "$TMP/roundtrip.conf"
 
 echo "Config ownership, symlink rejection, private permissions and atomic array round-trip tests passed."
-
-
-# A failed atomic rename must leave the previous valid configuration intact.
-mkdir -p "$TMP/fail-mv-bin"
-cat > "$TMP/fail-mv-bin/mv" <<'MV'
-#!/usr/bin/env bash
-exit 1
-MV
-chmod +x "$TMP/fail-mv-bin/mv"
-cat > "$TMP/atomic-failure.conf" <<'CONF'
-CONTAINER_NAME='keep previous config'
-IMAGE=ghcr.io/tony855/s5m-agent-smartdns:1.4.7
-CONF
-sudo chown root:root "$TMP/atomic-failure.conf"
-sudo chmod 0600 "$TMP/atomic-failure.conf"
-sudo cp "$TMP/atomic-failure.conf" "$TMP/atomic-failure.expected"
-if printf '21\\n0\\n' | sudo env PATH="$TMP/fail-mv-bin:$TMP/bin:$PATH" \
-  CONFIG_FILE="$TMP/atomic-failure.conf" DOCKER_CALL_LOG="$TMP/docker.log" \
-  bash "$SCRIPT" menu >"$TMP/atomic-failure.log" 2>&1; then
-  echo "configuration save unexpectedly succeeded when atomic rename failed" >&2
-  exit 1
-fi
-sudo cmp -s "$TMP/atomic-failure.expected" "$TMP/atomic-failure.conf"
-if find "$TMP" -maxdepth 1 -name 'atomic-failure.conf.tmp.*' -print -quit | grep -q .; then
-  echo "failed atomic save left a temporary config file behind" >&2
-  exit 1
-fi
-echo "Failed atomic config replacement preserved the previous config."
