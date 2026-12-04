@@ -136,11 +136,11 @@ def _dns_upstream(value: Any, label: str) -> dict:
         raise PlanError(f"{label}.host must be a hostname; literal endpoints belong in explicit bootstrap inventory")
     port = _port(value["port"], f"{label}.port")
     role, protocol, intent = value["endpoint_role"], value["protocol"], value["routing_intent"]
-    if role not in {"bootstrap", "routed-upstream", "direct-upstream"}:
+    if not isinstance(role, str) or role not in {"bootstrap", "routed-upstream", "direct-upstream"}:
         raise PlanError(f"{label}.endpoint_role is not allowed")
-    if protocol not in {"udp", "tcp", "dot", "doh", "doq", "doh3"}:
+    if not isinstance(protocol, str) or protocol not in {"udp", "tcp", "dot", "doh", "doq", "doh3"}:
         raise PlanError(f"{label}.protocol is not allowed")
-    if intent not in {"rules", "proxy", "direct"}:
+    if not isinstance(intent, str) or intent not in {"rules", "proxy", "direct"}:
         raise PlanError(f"{label}.routing_intent is not allowed")
     if not isinstance(value["source_path"], str) or not re.fullmatch(r"dns\.[a-z0-9-]+(?:\[[0-9]+\])?(?:\.[a-z0-9-]+)*", value["source_path"]):
         raise PlanError(f"{label}.source_path must identify an exact DNS configuration path")

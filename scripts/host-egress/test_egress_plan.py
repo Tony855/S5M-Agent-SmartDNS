@@ -212,9 +212,6 @@ class EgressPlanTests(unittest.TestCase):
                 planmod.load_plan(path, now=NOW)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_schema_v2_accepts_explicit_dns_protocol_and_routing_identity(self):
         item = valid_plan()
         item["schema_version"] = 2
@@ -279,3 +276,8 @@ if __name__ == "__main__":
             }]
             with self.subTest(role=role, intent=intent), self.assertRaises(planmod.PlanError):
                 planmod.validate_plan(item, now=NOW)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
