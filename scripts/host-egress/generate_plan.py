@@ -19,7 +19,9 @@ import evidence
 import generation
 import plan
 
-MANIFEST_KEYS = {"schema_version", "controller", "bootstrap", "proxy_endpoints", "data_sources"}
+MANIFEST_KEYS_V1 = {"schema_version", "controller", "bootstrap", "proxy_endpoints", "data_sources"}
+MANIFEST_KEYS_V2 = MANIFEST_KEYS_V1 | {"dns_upstreams"}
+DNS_MANIFEST_KEYS = {"host", "port", "endpoint_role", "protocol", "routing_intent", "proxy_group", "source_path", "evidence"}
 ENDPOINT_KEYS = {"host", "port", "transport", "purpose", "source", "evidence"}
 DATA_SOURCE_KEYS = ENDPOINT_KEYS | {"sha256"}
 
@@ -100,11 +102,70 @@ def _resolved_endpoint(item, label, *, base, trust, config_digest, generation, n
     }, min(expiries)
 
 
+def _resolved_dns_upstream(item, label, *, base, trust, config_digest, generation, now):
+    _exact(item, DNS_MANIFEST_KEYS, label)
+    host = item["host"]
+    if not isinstance(host, str):
+        raise GeneratorError(f"{label}.host must be a string")
+    try:
+        import ipaddress
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if item["evidence"] != []:
+            raise GeneratorError(f"{label} literal IP must not carry fabricated DNS evidence")
+        endpoint = {
+            "host": host, "port": item["port"], "endpoint_role": item["endpoint_role"],
+            "protocol": item["protocol"], "routing_intent": item["routing_intent"],
+            "proxy_group": item["proxy_group"], "source_path": item["source_path"],
+            "resolved_addresses": [str(literal)], "resolution_ttl_seconds": 86400,
+            "evidence_sha256": None,
+        }
+        plan._dns_upstream(endpoint, label)
+        return endpoint, None
+    if host != host.lower():
+        raise GeneratorError(f"{label}.host must be a canonical lowercase hostname")
+    try:
+        if host.encode("idna").decode("ascii") != host:
+            raise GeneratorError(f"{label}.host must already be canonical ASCII IDNA")
+    except UnicodeError as exc:
+        raise GeneratorError(f"{label}.host is not valid IDNA") from exc
+    addresses, ttls, expiries, digests = [], [], [], []
+    for doc in _evidence_paths(item["evidence"], base):
+        verified = evidence.verify_evidence(
+            doc, trust, expected_qname=host, expected_qtype=doc["qtype"],
+            expected_config_sha256=config_digest, expected_generation=generation, now=now)
+        for answer in verified["answers"]:
+            if answer["address"] not in addresses:
+                addresses.append(answer["address"])
+            ttls.append(answer["ttl_seconds"])
+        expiries.append(datetime.fromisoformat(verified["expires_at"].replace("Z", "+00:00")))
+        digests.append((verified["qtype"], verified["document_sha256"]))
+    if not addresses:
+        raise GeneratorError(f"{label} has no verified DNS answers")
+    digest_payload = "S5M-DNS-EVIDENCE-SET-v1\\n" + "".join(
+        f"{qtype}:{digest}\\n" for qtype, digest in sorted(digests))
+    endpoint = {
+        "host": host, "port": item["port"], "endpoint_role": item["endpoint_role"],
+        "protocol": item["protocol"], "routing_intent": item["routing_intent"],
+        "proxy_group": item["proxy_group"], "source_path": item["source_path"],
+        "resolved_addresses": addresses, "resolution_ttl_seconds": min(ttls),
+        "evidence_sha256": hashlib.sha256(digest_payload.encode("ascii")).hexdigest(),
+    }
+    plan._dns_upstream(endpoint, label)
+    return endpoint, min(expiries)
+
+
 def build_plan(manifest, trust, *, config_digest: str, generation: int,
                evidence_base: Path, now: datetime | None = None):
-    _exact(manifest, MANIFEST_KEYS, "manifest")
-    if type(manifest["schema_version"]) is not int or manifest["schema_version"] != 1:
+    if not isinstance(manifest, dict) or type(manifest.get("schema_version")) is not int:
+        raise GeneratorError("manifest schema_version must be an integer")
+    manifest_version = manifest["schema_version"]
+    expected_keys = MANIFEST_KEYS_V1 if manifest_version == 1 else MANIFEST_KEYS_V2 if manifest_version == 2 else set()
+    if not expected_keys:
         raise GeneratorError("unsupported manifest schema_version")
+    _exact(manifest, expected_keys, "manifest")
     if type(generation) is not int or generation < 1:
         raise GeneratorError("generation must be a positive integer")
     if not isinstance(config_digest, str) or len(config_digest) != 64 or any(c not in "0123456789abcdef" for c in config_digest):
@@ -148,6 +209,25 @@ def build_plan(manifest, trust, *, config_digest: str, generation: int,
             trust=trust, config_digest=config_digest, generation=generation, now=current)
         parsed_sources.append({**endpoint, "sha256": checksum}); endpoints.append(endpoint); expiries.append(expiry)
 
+    parsed_dns = []
+    if manifest_version == 2:
+        raw_dns = manifest["dns_upstreams"]
+        if not isinstance(raw_dns, list) or not 1 <= len(raw_dns) <= 128:
+            raise GeneratorError("dns_upstreams must contain 1 to 128 explicitly declared DNS endpoints")
+        seen_dns = set()
+        for index, item in enumerate(raw_dns):
+            endpoint, expiry = _resolved_dns_upstream(
+                item, f"dns_upstreams[{index}]", base=evidence_base, trust=trust,
+                config_digest=config_digest, generation=generation, now=current)
+            identity = (endpoint["source_path"], endpoint["host"], endpoint["port"], endpoint["protocol"])
+            if identity in seen_dns:
+                raise GeneratorError("dns_upstreams contains a duplicate endpoint")
+            seen_dns.add(identity)
+            parsed_dns.append(endpoint)
+            endpoints.append(endpoint)
+            if expiry is not None:
+                expiries.append(expiry)
+
     generated = current
     # Keep a safety margin and never outlive any signed evidence or DNS TTL.
     max_ttl_expiry = min(generated + timedelta(seconds=e["resolution_ttl_seconds"]) for e in endpoints)
@@ -155,12 +235,13 @@ def build_plan(manifest, trust, *, config_digest: str, generation: int,
     if expires <= generated:
         raise GeneratorError("verified DNS evidence expires before the plan can be issued")
     result = {
-        "schema_version": 1, "generation": generation,
+        "schema_version": manifest_version, "generation": generation,
         "generated_at": generated.isoformat().replace("+00:00", "Z"),
         "expires_at": expires.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "config_sha256": config_digest, "controller": controller_plan,
         "bootstrap": parsed_bootstrap, "proxy_endpoints": parsed_proxies,
         "data_sources": parsed_sources,
+        **({"dns_upstreams": parsed_dns} if manifest_version == 2 else {}),
     }
     return plan.validate_plan(result, now=current, expected_config_sha256=config_digest)
 
