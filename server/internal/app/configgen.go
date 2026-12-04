@@ -2022,14 +2022,14 @@ func mergeManagedProxySections(customYAML, generatedYAML string) (string, error)
 	}
 	// The merged config is consumed by Mihomo too. Enforce rule-aware DNS
 	// routing here so custom/global fallback resolvers cannot bypass policy.
-	merged, err = setAgentDNSRespectRules(string(merged))
+	mergedYAML, err := setAgentDNSRespectRules(string(merged))
 	if err != nil {
 		return "", fmt.Errorf("设置合并配置 DNS 规则路由失败: %w", err)
 	}
-	if err := validateMihomoProxyGraph(merged, false); err != nil {
+	if err := validateMihomoProxyGraph(mergedYAML, false); err != nil {
 		return "", fmt.Errorf("合并后的 Mihomo 代理图无效: %w", err)
 	}
-	return merged, nil
+	return []byte(mergedYAML), nil
 }
 
 // syncConfigDirectory persists directory-entry changes made by rename/remove.
