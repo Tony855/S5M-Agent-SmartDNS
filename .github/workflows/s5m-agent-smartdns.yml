@@ -35,6 +35,11 @@ on:
       - "s5m-agent/tests/**"
       - "scripts/deploy-agent.sh"
       - "scripts/host-ingress/**"
+      - "scripts/host-egress/**"
+      - "server/internal/app/mihomo_egress_extract*.go"
+      - "docs/HOST-EGRESS-**"
+      - "docs/DNS-EGRESS-**"
+      - "docs/CONFIG-TRANSACTION-**"
       - "scripts/tests/**"
       - "scripts/lib/**"
       - "server/internal/app/agent_websocket.go"
@@ -57,7 +62,7 @@ on:
       - ".github/workflows/s5m-agent-smartdns.yml"
       - ".github/workflows/release.yml"
   push:
-    branches: [main, feat/smartdns-per-client-egress]
+    branches: [main, feat/smartdns-per-client-egress, refactor/dns-mihomo-control-plane]
     paths:
       - "s5m-agent/Dockerfile.smartdns"
       - "s5m-agent/docker-compose.yml"
@@ -79,6 +84,11 @@ on:
       - "scripts/s5m-deploy.sh"
       - "scripts/deploy-agent.sh"
       - "scripts/host-ingress/**"
+      - "scripts/host-egress/**"
+      - "server/internal/app/mihomo_egress_extract*.go"
+      - "docs/HOST-EGRESS-**"
+      - "docs/DNS-EGRESS-**"
+      - "docs/CONFIG-TRANSACTION-**"
       - "s5m-agent/go.mod"
       - "s5m-agent/go.sum"
       - "s5m-agent/index.html"
