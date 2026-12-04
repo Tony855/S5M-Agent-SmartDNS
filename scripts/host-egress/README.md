@@ -241,6 +241,44 @@ template, source fragment, or an unmerged provider file. The plan validator
 does not discover the active file, resolve DNS, authenticate the plan issuer,
 or prove that the artifact is the one currently loaded by Mihomo. Those
 runtime identity and provenance checks remain separate integration work.
+## Read-only Plan v2 Controller preflight
+
+`preflight_plan_v2.py` is the first Controller-side integration boundary. It
+reopens the exact active merged-config artifact, Plan, trust store, Evidence
+map, signed Evidence files and Go extractor JSON as bounded protected files.
+It independently verifies every signed DNS Evidence document and requires an
+exact one-to-one match between the Go extractor's typed DNS endpoints and the
+Plan v2 `dns_upstreams` entries, including source path, host, port, endpoint
+role, protocol, routing intent and proxy-group identity.
+
+Generate the typed extractor output from the same active config bytes:
+
+```sh
+(cd server && go run ./cmd/dns-plan-extractor \
+  --config-file /run/s5m-agent/active-merged-config.yaml) \
+  > /run/s5m-agent/dns-extractor.json
+```
+
+Then run the read-only preflight:
+
+```sh
+sudo python3 scripts/host-egress/preflight_plan_v2.py \
+  /etc/s5m-agent-egress/plan.json \
+  --config-file /run/s5m-agent/active-merged-config.yaml \
+  --trust-store /etc/s5m-agent-egress/dns-trust.json \
+  --evidence-map /etc/s5m-agent-egress/dns-evidence-map.json \
+  --extractor-json /run/s5m-agent/dns-extractor.json
+```
+
+The command is deliberately not called by `controller.py apply`. It never
+invokes nftables, Docker mutation, systemd, or policy installation. Its
+`apply_authorized=false` result is validation only: it does not prove that
+the config artifact is the one currently loaded by Mihomo, bind immutable
+container/network identity, attest proxy routing, or authorize firewall
+changes. The existing v1 controller behavior remains unchanged until those
+independent gates and the atomic transaction/read-back/rollback implementation
+are complete.
+
 ## Plan v2 trusted apply boundary
 
 The future Controller integration contract is documented in
