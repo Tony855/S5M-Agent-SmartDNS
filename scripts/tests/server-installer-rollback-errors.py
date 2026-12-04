@@ -91,7 +91,7 @@ assert 'set +e' in rollback
 assert 'trap - ERR INT TERM HUP' in rollback
 
 # Exercise the fail-closed service-stop helper with a mocked systemctl.
-match = re.search(r"  _rollback_stop_service\\(\\) \\{.*?\\n  \\}", rollback, re.S)
+match = re.search(r"  _rollback_stop_service\(\) \{.*?\n  \}", rollback, re.S)
 assert match, "missing rollback service-stop helper"
 helper = match.group(0)
 harness = """#!/usr/bin/env bash
