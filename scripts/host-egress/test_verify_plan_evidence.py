@@ -28,7 +28,7 @@ def make_plan():
     return {
         "schema_version": 2,
         "generation": 7,
-        "generated_at": "2026-12-03T09:00:00Z",
+        "generated_at": "2026-12-03T09:59:00Z",
         "expires_at": "2026-12-03T10:00:01Z",
         "config_sha256": CONFIG,
         "controller": {
