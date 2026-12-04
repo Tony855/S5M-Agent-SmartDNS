@@ -140,10 +140,15 @@ def main(argv=None) -> int:
                         help="root-owned JSON mapping source_path to relative signed evidence paths")
     args = parser.parse_args(argv)
     try:
-        config_raw = plan._read_bounded_regular_file(
-            args.config_file, 16 * 1024 * 1024, "active config artifact")
+        config_raw = evidence._read_regular(
+            args.config_file, 16 * 1024 * 1024, "active config artifact", require_root=True)
         config_digest = hashlib.sha256(config_raw).hexdigest()
-        plan_value = plan.load_plan(args.plan, expected_config_sha256=config_digest)
+        plan_raw = evidence._read_regular(
+            args.plan, 256 * 1024, "egress plan", require_root=True)
+        try:
+            plan_value = json.loads(plan_raw, object_pairs_hook=plan._unique_object)
+        except (UnicodeDecodeError, json.JSONDecodeError, plan.PlanError) as exc:
+            raise PlanEvidenceError(f"egress plan contains invalid strict JSON: {exc}") from exc
         trust = _load_json(args.trust_store, 64 * 1024, "DNS trust store")
         mapping = _load_json(args.evidence_map, 64 * 1024, "DNS evidence map")
         result = verify_plan_evidence(
@@ -151,7 +156,7 @@ def main(argv=None) -> int:
             expected_config_sha256=config_digest)
         print(json.dumps(result, sort_keys=True))
         return 0
-    except (OSError, plan.PlanError, PlanEvidenceError, ValueError) as exc:
+    except (OSError, evidence.EvidenceError, plan.PlanError, PlanEvidenceError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
