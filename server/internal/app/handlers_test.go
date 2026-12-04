@@ -926,6 +926,32 @@ func TestDecodeLimitedRejectsTrailingJSONAndOversizedBodies(t *testing.T) {
 	}
 }
 
+func TestRemoteAgentMihomoHealthyRequiresRuntimeRuleVerification(t *testing.T) {
+	cases := []struct {
+		name       string
+		online     bool
+		apiHealthy bool
+		status     map[string]any
+		want       bool
+	}{
+		{name: "legacy API-only Agent remains unverified", online: true, apiHealthy: true, status: map[string]any{}, want: false},
+		{name: "verified runtime rules with config snapshot", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64)}, want: true},
+		{name: "runtime rules verified without config snapshot", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true}, want: false},
+		{name: "runtime config snapshot malformed", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": "bad"}, want: false},
+		{name: "runtime rules mismatch", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": false, "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
+		{name: "malformed runtime verification", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": "true", "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
+		{name: "API unavailable", online: true, apiHealthy: false, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
+		{name: "Agent offline", online: false, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := remoteAgentMihomoHealthy(tc.online, tc.apiHealthy, tc.status); got != tc.want {
+				t.Fatalf("remoteAgentMihomoHealthy() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHandleOverviewUsesDashboardRemoteAgentFieldNames(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "overview-agent-fields.db"))
 	if err != nil {
@@ -937,7 +963,7 @@ func TestHandleOverviewUsesDashboardRemoteAgentFieldNames(t *testing.T) {
 	if err := store.UpdateSettings(map[string]string{
 		"agent_token":                 "global-secret",
 		"agent_machine_" + code:       "dedicated-secret",
-		"agent_status_" + code:        `{"received_at":` + strconv.FormatInt(time.Now().Unix(), 10) + `,"mihomo_version":"v1.19.3","mihomo_healthy":true,"connections":4,"download_speed":100,"upload_speed":50,"download_total":1000,"upload_total":2000}`,
+		"agent_status_" + code:        `{"received_at":` + strconv.FormatInt(time.Now().Unix(), 10) + `,"mihomo_version":"v1.19.3","mihomo_healthy":true,"runtime_config_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","connections":4,"download_speed":100,"upload_speed":50,"download_total":1000,"upload_total":2000}`,
 		"agent_machine_blank_token":   "   ",
 		"agent_lastseen_blank_token":  strconv.FormatInt(time.Now().Unix(), 10),
 		"agent_status_blank_token":    `{"received_at":` + strconv.FormatInt(time.Now().Unix(), 10) + `,"mihomo_healthy":true}`,
@@ -975,10 +1001,10 @@ func TestHandleOverviewUsesDashboardRemoteAgentFieldNames(t *testing.T) {
 	for key, want := range map[string]float64{
 		"remote_node_total":     1,
 		"remote_online":         1,
-		"remote_mihomo_healthy": 1,
+		"remote_mihomo_healthy": 0,
 		"agent_total":           1,
 		"agent_online":          1,
-		"mihomo_healthy":        1,
+		"mihomo_healthy":        0,
 	} {
 		if got, ok := payload[key].(float64); !ok || got != want {
 			t.Errorf("%s = %#v, want %v", key, payload[key], want)
@@ -994,6 +1020,12 @@ func TestHandleOverviewUsesDashboardRemoteAgentFieldNames(t *testing.T) {
 	}
 	if node["mihomo_version"] != "v1.19.3" || node["updated_at"] == "" {
 		t.Fatalf("node telemetry missing version or update timestamp: %#v", node)
+	}
+	if node["runtime_config_sha256"] != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" {
+		t.Fatalf("runtime config file hash missing from node telemetry: %#v", node)
+	}
+	if node["online"] != true || node["mihomo_api_online"] != true || node["healthy"] != false {
+		t.Fatalf("legacy Agent must remain online/API-visible but not DNS-healthy without runtime rule proof: %#v", node)
 	}
 }
 

@@ -35,7 +35,13 @@ on:
       - "s5m-agent/tests/**"
       - "scripts/deploy-agent.sh"
       - "scripts/host-ingress/**"
+      - "scripts/host-egress/**"
+      - "server/internal/app/mihomo_egress_extract*.go"
+      - "docs/HOST-EGRESS-**"
+      - "docs/DNS-EGRESS-**"
+      - "docs/CONFIG-TRANSACTION-**"
       - "scripts/tests/**"
+      - "scripts/lib/**"
       - "server/internal/app/agent_websocket.go"
       - "server/internal/app/agent_websocket_concurrency_test.go"
       - "server/internal/app/agent_telemetry_test.go"
@@ -56,7 +62,7 @@ on:
       - ".github/workflows/s5m-agent-smartdns.yml"
       - ".github/workflows/release.yml"
   push:
-    branches: [main, feat/smartdns-per-client-egress]
+    branches: [main, feat/smartdns-per-client-egress, refactor/dns-mihomo-control-plane]
     paths:
       - "s5m-agent/Dockerfile.smartdns"
       - "s5m-agent/docker-compose.yml"
@@ -78,6 +84,11 @@ on:
       - "scripts/s5m-deploy.sh"
       - "scripts/deploy-agent.sh"
       - "scripts/host-ingress/**"
+      - "scripts/host-egress/**"
+      - "server/internal/app/mihomo_egress_extract*.go"
+      - "docs/HOST-EGRESS-**"
+      - "docs/DNS-EGRESS-**"
+      - "docs/CONFIG-TRANSACTION-**"
       - "s5m-agent/go.mod"
       - "s5m-agent/go.sum"
       - "s5m-agent/index.html"
@@ -88,6 +99,7 @@ on:
       - "s5m-agent/routeros/**"
       - "s5m-agent/tests/**"
       - "scripts/tests/**"
+      - "scripts/lib/**"
       - "server/internal/app/agent_websocket.go"
       - "server/internal/app/agent_websocket_concurrency_test.go"
       - "server/internal/app/agent_telemetry_test.go"
@@ -261,7 +273,12 @@ jobs:
           grep -q 'ListMachineProxyModes' server/internal/app/store.go
           grep -q 'GetMachineProxyMode(machineCode)' server/internal/app/configgen.go
           grep -q 'CREATE TABLE IF NOT EXISTS machine_proxy_settings' server/internal/app/store.go
-          grep -q 'DOMAIN-SUFFIX,v2net.cc,DIRECT' server/internal/app/configgen.go
+          ! grep -q 'DOMAIN-SUFFIX,v2net.cc,DIRECT' server/internal/app/configgen.go
+          grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/smartdns/default-config-smartdns.yaml
+          grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config.yaml
+          grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config-no-smartdns.yaml
+          grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config-routeros.yaml
+          ! grep -R -q 'DOMAIN-SUFFIX,v2net.cc,DIRECT' s5m-agent/default-config.yaml s5m-agent/default-config-no-smartdns.yaml s5m-agent/default-config-routeros.yaml s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'PROCESS-NAME,smartdns,%s' server/internal/app/configgen.go
           grep -q 'MATCH,REJECT' s5m-agent/smartdns/default-config-smartdns.yaml
           ! grep -q 'PROCESS-NAME,smartdns,DIRECT' s5m-agent/smartdns/default-config-smartdns.yaml
@@ -484,6 +501,9 @@ jobs:
           # CI-only fixture routes SmartDNS directly while keeping all other
           # traffic fail-closed. Production configs still require a selected proxy.
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" "$data_dir/config.yaml"
+          # CI-only verbose SmartDNS logs expose per-upstream TLS failures; production defaults remain unchanged.
+          install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/smartdns.conf" "$data_dir/smartdns.conf"
+          sed -i "s/^log-level info$/log-level debug/" "$data_dir/smartdns.conf"
 
           # This runtime smoke test models an Agent that has completed Master binding.
           # The separate empty-volume acceptance test above intentionally does not seed this file.
@@ -532,11 +552,26 @@ jobs:
           docker exec "$container" pidof smartdns >/dev/null
           # The Agent system resolver must resolve the controller through TUN DNS hijack,
           # and the Mihomo listener must answer the same v2net.cc-specific DoT policy.
-          docker exec "$container" sh -ec '
+          if ! docker exec "$container" sh -ec '
             set -x
             system_soa="$(dig +short +time=6 +tries=1 v2net.cc SOA)"
             printf "system DNS v2net.cc SOA -> %s\n" "$system_soa"
-            printf "%s\n" "$system_soa" | grep -q .
+            if ! printf "%s\n" "$system_soa" | grep -q .; then
+              echo "System resolver did not return the v2net.cc SOA record; collecting DNS path diagnostics" >&2
+              echo "--- /etc/resolv.conf ---" >&2
+              cat /etc/resolv.conf >&2 || true
+              echo "--- full system SOA response ---" >&2
+              dig +time=6 +tries=1 v2net.cc SOA >&2 || true
+              echo "--- direct Mihomo listener response ---" >&2
+              dig +time=6 +tries=1 @127.0.0.1 -p 5353 v2net.cc SOA >&2 || true
+              echo "--- SmartDNS listener response ---" >&2
+              dig +time=6 +tries=1 @127.0.0.1 -p 6053 v2net.cc SOA >&2 || true
+              echo "--- DNS routes and rules ---" >&2
+              ip rule show >&2 || true
+              ip route show table all >&2 || true
+              echo "--- Agent container logs ---" >&2
+              exit 1
+            fi
             mihomo_soa="$(dig +short +time=6 +tries=1 @127.0.0.1 -p 5353 v2net.cc SOA)"
             printf "Mihomo DNS v2net.cc SOA -> %s\n" "$mihomo_soa"
             printf "%s\n" "$mihomo_soa" | grep -q .
@@ -551,7 +586,13 @@ jobs:
             controller_health="$(wget -O- https://bind.v2net.cc/api/v1/health)"
             printf "Controller HTTPS health: %s\n" "$controller_health"
             printf "%s" "$controller_health" | grep -q "\"status\""
-          '
+          '; then
+            echo "--- combined Agent container logs ---" >&2
+            docker logs "$container" >&2 || true
+            echo "--- container state ---" >&2
+            docker inspect "$container" --format '{{json .State}}' >&2 || true
+            exit 1
+          fi
 
 
           # Prove Mihomo actually installs an IPv6 default route through its TUN
@@ -784,6 +825,9 @@ jobs:
 
           # Use the same isolated, test-only SmartDNS egress fixture as AMD64.
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" "$data_dir/config.yaml"
+          # CI-only verbose SmartDNS logs expose per-upstream TLS failures; production defaults remain unchanged.
+          install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/smartdns.conf" "$data_dir/smartdns.conf"
+          sed -i "s/^log-level info$/log-level debug/" "$data_dir/smartdns.conf"
 
           # This runtime smoke test models an Agent that has completed Master binding.
           # The separate empty-volume acceptance test above intentionally does not seed this file.

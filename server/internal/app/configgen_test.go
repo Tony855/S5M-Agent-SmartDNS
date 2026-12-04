@@ -12,6 +12,50 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+
+func TestSetAgentDNSRespectRulesForcesBooleanTrueAndPreservesResolvers(t *testing.T) {
+	input := `dns:
+  enable: true
+  respect-rules: false
+  nameserver:
+    - https://dns.example.net/dns-query
+`
+	got, err := setAgentDNSRespectRules(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := yaml.Unmarshal([]byte(got), &document); err != nil {
+		t.Fatal(err)
+	}
+	dns, ok := document["dns"].(map[string]any)
+	if !ok {
+		t.Fatalf("dns mapping missing: %#v", document["dns"])
+	}
+	if value, ok := dns["respect-rules"].(bool); !ok || !value {
+		t.Fatalf("respect-rules must be boolean true, got %#v", dns["respect-rules"])
+	}
+	servers, ok := dns["nameserver"].([]any)
+	if !ok || len(servers) != 1 || servers[0] != "https://dns.example.net/dns-query" {
+		t.Fatalf("forcing rule-aware routing must preserve configured resolvers: %#v", dns["nameserver"])
+	}
+}
+
+func TestSetAgentDNSRespectRulesCreatesDNSMappingWhenMissing(t *testing.T) {
+	got, err := setAgentDNSRespectRules("mode: rule\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := yaml.Unmarshal([]byte(got), &document); err != nil {
+		t.Fatal(err)
+	}
+	dns, ok := document["dns"].(map[string]any)
+	if !ok || dns["respect-rules"] != true {
+		t.Fatalf("missing DNS mapping must be created with respect-rules=true: %#v", document["dns"])
+	}
+}
+
 func TestNormalizeAgentProxyConfigRejectsDuplicateMappingKeys(t *testing.T) {
 	cases := []struct {
 		name string
@@ -306,7 +350,10 @@ func TestBuildConfigForMachineExposesOnlyAgentMixedProxyListener(t *testing.T) {
 			t.Errorf("Agent config must not expose additional proxy listener %q:\\n%s", forbidden, agentYAML)
 		}
 	}
-	for _, want := range []string{"allow-lan: false", "external-controller: 127.0.0.1:8088", "listen: 127.0.0.1:5353", "DOMAIN-SUFFIX,v2net.cc,DIRECT", "enable: true", "127.0.0.1:6053"} {
+	if strings.Contains(agentYAML, "DOMAIN-SUFFIX,v2net.cc,DIRECT") {
+		t.Fatalf("generated Agent config must not add a broad controller-domain DIRECT bypass:\\n%s", agentYAML)
+	}
+	for _, want := range []string{"allow-lan: false", "external-controller: 127.0.0.1:8088", "listen: 127.0.0.1:5353", "enable: true", "127.0.0.1:6053"} {
 		if !strings.Contains(agentYAML, want) {
 			t.Errorf("Agent initial config missing %q:\\n%s", want, agentYAML)
 		}
@@ -719,8 +766,7 @@ func TestBuildConfigNormalizesPersistedProxyFields(t *testing.T) {
 
 func TestMergeManagedRuleValuesRequiresOneTerminalMatchAndValidCustomRules(t *testing.T) {
 	generated := []any{
-		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
-		"DOMAIN,controller.example.com,DIRECT",
+				"DOMAIN,controller.example.com,DIRECT",
 		"MATCH,REJECT",
 	}
 	for _, tc := range []struct {
@@ -741,7 +787,7 @@ func TestMergeManagedRuleValuesRequiresOneTerminalMatchAndValidCustomRules(t *te
 		name string
 		generated []any
 	}{
-		{name: "missing terminal", generated: []any{"DOMAIN-SUFFIX,v2net.cc,DIRECT"}},
+		{name: "missing terminal", generated: []any{"DOMAIN,bind.v2net.cc,DIRECT"}},
 		{name: "multiple terminals", generated: []any{"MATCH,DIRECT", "MATCH,REJECT"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -759,8 +805,8 @@ func TestMergeManagedRuleValuesRequiresOneTerminalMatchAndValidCustomRules(t *te
 	if err != nil {
 		t.Fatalf("merge valid custom rules: %v", err)
 	}
-	if len(merged) != 4 || merged[0] != generated[0] || merged[1] != generated[1] ||
-		merged[2] != "DOMAIN-SUFFIX,custom.example,DIRECT" || merged[3] != "MATCH,REJECT" {
+	if len(merged) != 3 || merged[0] != generated[0] ||
+		merged[1] != "DOMAIN-SUFFIX,custom.example,DIRECT" || merged[2] != "MATCH,REJECT" {
 		t.Fatalf("unexpected merged rule order or terminal policy: %#v", merged)
 	}
 }
@@ -782,8 +828,9 @@ mixed-port: 8080
 proxies:
   - name: managed-proxy
     type: http
+    server: proxy.example.net
+    port: 8080
 rules:
-  - DOMAIN-SUFFIX,v2net.cc,DIRECT
   - DOMAIN,controller.example.com,DIRECT
   - MATCH,REJECT
 `
@@ -792,7 +839,7 @@ rules:
 	if err != nil {
 		t.Fatalf("合并全局配置失败: %v", err)
 	}
-	for _, want := range []string{"mode: rule", "mixed-port: 7890", "enable: true", "managed-proxy", "DOMAIN-SUFFIX,v2net.cc,DIRECT", "DOMAIN,controller.example.com,DIRECT", "DOMAIN-SUFFIX,custom.example,DIRECT", "MATCH,REJECT"} {
+	for _, want := range []string{"mode: rule", "mixed-port: 7890", "enable: true", "managed-proxy", "DOMAIN,controller.example.com,DIRECT", "DOMAIN-SUFFIX,custom.example,DIRECT", "MATCH,REJECT"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("合并配置缺少 %q:\n%s", want, got)
 		}
@@ -800,8 +847,7 @@ rules:
 	if strings.Contains(got, "stale-proxy") || strings.Contains(got, "MATCH,DIRECT") || strings.Contains(got, "GEOIP,CN,DIRECT") {
 		t.Fatalf("严格规则模式必须移除旧终结 MATCH/DIRECT 和大陆自动直连:\n%s", got)
 	}
-	if strings.Index(got, "DOMAIN-SUFFIX,v2net.cc,DIRECT") > strings.Index(got, "DOMAIN-SUFFIX,custom.example,DIRECT") ||
-		strings.Index(got, "DOMAIN-SUFFIX,custom.example,DIRECT") > strings.Index(got, "MATCH,REJECT") {
+	if strings.Index(got, "DOMAIN-SUFFIX,custom.example,DIRECT") > strings.Index(got, "MATCH,REJECT") {
 		t.Fatalf("系统直连规则、自定义规则、最终 MATCH 顺序错误:\n%s", got)
 	}
 }
@@ -897,8 +943,8 @@ func TestBuildConfigRoutingModesAndControllerBypass(t *testing.T) {
 	}{
 		{mode: "global", want: []string{"MATCH,PROXY", "DOMAIN,controller.example.com,DIRECT"}},
 		{mode: "split", want: []string{"MATCH,PROXY"}},
-		{mode: "rule", want: []string{"DOMAIN-SUFFIX,v2net.cc,DIRECT", "DOMAIN,controller.example.com,DIRECT", "PROCESS-NAME,smartdns,proxy-a", "MATCH,PROXY"}},
-		{mode: "return", want: []string{"DOMAIN-SUFFIX,v2net.cc,DIRECT", "DOMAIN,controller.example.com,DIRECT", "GEOIP,CN,PROXY", "MATCH,DIRECT"}},
+		{mode: "rule", want: []string{"DOMAIN,controller.example.com,DIRECT", "PROCESS-NAME,smartdns,proxy-a", "MATCH,PROXY"}},
+		{mode: "return", want: []string{"DOMAIN,controller.example.com,DIRECT", "GEOIP,CN,PROXY", "MATCH,DIRECT"}},
 		{mode: "game", want: []string{"DOMAIN-SUFFIX,steampowered.com,PROXY", "MATCH,DIRECT"}},
 	}
 	for _, tt := range tests {
@@ -919,8 +965,7 @@ func TestBuildConfigRoutingModesAndControllerBypass(t *testing.T) {
 				if strings.Contains(got, "GEOIP,CN,DIRECT") || strings.Contains(got, "MATCH,proxy-a") {
 					t.Errorf("return mode must proxy CN and send non-CN traffic direct:\\n%s", got)
 				}
-				if strings.Index(got, "DOMAIN,controller.example.com,DIRECT") > strings.Index(got, "GEOIP,CN,PROXY") ||
-					strings.Index(got, "DOMAIN-SUFFIX,v2net.cc,DIRECT") > strings.Index(got, "GEOIP,CN,PROXY") {
+				if strings.Index(got, "DOMAIN,controller.example.com,DIRECT") > strings.Index(got, "GEOIP,CN,PROXY") {
 					t.Errorf("controller/domain bypasses must precede the CN proxy rule:\\n%s", got)
 				}
 			}
@@ -1108,8 +1153,7 @@ func TestBuildConfigRoutesConfiguredDoHThroughProxy(t *testing.T) {
 		"listen: 127.0.0.1:5353",
 		"fake-ip-range: 198.18.0.1/16",
 		"fake-ip-range6: fdfe:dcba:9876::1/64",
-		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
-		"DOMAIN-SUFFIX,dns.alidns.com,PROXY",
+				"DOMAIN-SUFFIX,dns.alidns.com,PROXY",
 		"DOMAIN-SUFFIX,doh.pub,PROXY",
 		"DOMAIN-SUFFIX,dns.cloudflare.com,PROXY",
 		"DOMAIN-SUFFIX,dns.google,PROXY",
@@ -1125,7 +1169,7 @@ func TestBuildConfigWithoutProxyKeepsDNSBootstrapValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildConfigFromProxies() error = %v", err)
 	}
-	for _, want := range []string{"listen: 127.0.0.1:5353", "nameserver:", "tls://223.5.5.5", "tls://223.6.6.6", "DOMAIN-SUFFIX,v2net.cc,DIRECT"} {
+	for _, want := range []string{"listen: 127.0.0.1:5353", "nameserver:", "tls://223.5.5.5", "tls://223.6.6.6"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("default DNS configuration missing %q:\n%s", want, got)
 		}
@@ -1406,6 +1450,48 @@ tun:
 	}
 }
 
+func TestApplyAgentRuntimeDNSRemovesFallbackForBothSmartDNSListenerModes(t *testing.T) {
+	input := `dns:
+  enable: true
+  nameserver:
+    - https://dns.cloudflare.com/dns-query
+  nameserver-policy:
+    geosite:cn:
+      - https://dns.alidns.com/dns-query
+  fallback:
+    - https://dns.google/dns-query
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+`
+	for _, tc := range []struct {
+		name string
+		domestic bool
+	}{
+		{name: "primary and domestic listeners", domestic: true},
+		{name: "primary listener only", domestic: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := applyAgentRuntimeDNS(input, true, tc.domestic)
+			if err != nil { t.Fatalf("apply healthy SmartDNS: %v", err) }
+			var config map[string]any
+			if err := yaml.Unmarshal([]byte(got), &config); err != nil { t.Fatalf("decode config: %v", err) }
+			dns := config["dns"].(map[string]any)
+			if _, exists := dns["fallback"]; exists { t.Fatalf("parallel fallback remained: %#v", dns["fallback"]) }
+			if _, exists := dns["fallback-filter"]; exists { t.Fatalf("fallback-filter remained: %#v", dns["fallback-filter"]) }
+		})
+	}
+	unhealthy, err := applyAgentRuntimeDNS(input, false)
+	if err != nil { t.Fatalf("apply unhealthy SmartDNS fallback: %v", err) }
+	var fallbackConfig map[string]any
+	if err := yaml.Unmarshal([]byte(unhealthy), &fallbackConfig); err != nil { t.Fatalf("decode fallback config: %v", err) }
+	fallbackDNS := fallbackConfig["dns"].(map[string]any)
+	if got, ok := fallbackDNS["fallback"].([]any); !ok || len(got) != 1 || got[0] != "https://dns.google/dns-query" {
+		t.Fatalf("unhealthy SmartDNS must retain configured Mihomo fallback: %#v", fallbackDNS["fallback"])
+	}
+	if _, exists := fallbackDNS["fallback-filter"]; !exists { t.Fatal("unhealthy SmartDNS must retain fallback-filter") }
+}
+
 func TestAgentHasHealthySmartDNSRequiresFreshProcessAndDNSProbe(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-capability.db"))
 	if err != nil { t.Fatalf("OpenStore: %v", err) }
@@ -1633,6 +1719,18 @@ func TestSmartDNSProcessRoutingRulePrecedesAllTerminalPolicies(t *testing.T) {
 	}
 }
 
+func TestGeneratedAgentConfigScopesBootstrapPolicyToConfiguredControllerHost(t *testing.T) {
+	got, err := buildConfigFromProxiesWithMode(nil, "node-without-proxy", "test-secret", "rule", "control.example.net")
+	if err != nil { t.Fatalf("build config: %v", err) }
+	var config map[string]any
+	if err := yaml.Unmarshal([]byte(got), &config); err != nil { t.Fatalf("decode generated config: %v", err) }
+	dns := config["dns"].(map[string]any)
+	policy := dns["nameserver-policy"].(map[string]any)
+	if _, ok := policy["control.example.net"]; !ok { t.Fatalf("configured controller hostname lacks exact bootstrap policy: %#v", policy) }
+	if _, ok := policy["+.v2net.cc"]; ok { t.Fatalf("broad v2net.cc bootstrap policy must not exist: %#v", policy) }
+	if len(policy) != 2 { t.Fatalf("unexpected DNS policy keys: %#v", policy) }
+}
+
 func TestGeneratedAgentConfigKeepsControllerDNSBootstrapPolicy(t *testing.T) {
 	got, err := buildConfigFromProxiesWithMode(nil, "node-without-proxy", "test-secret", "rule", "bind.v2net.cc")
 	if err != nil {
@@ -1650,9 +1748,9 @@ func TestGeneratedAgentConfigKeepsControllerDNSBootstrapPolicy(t *testing.T) {
 	if !ok {
 		t.Fatalf("generated nameserver-policy missing: %#v", dns["nameserver-policy"])
 	}
-	resolvers, ok := policy["+.v2net.cc"].([]any)
+	resolvers, ok := policy["bind.v2net.cc"].([]any)
 	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
-		t.Fatalf("controller domain must use independent DoT bootstrap resolvers: %#v", policy["+.v2net.cc"])
+		t.Fatalf("controller domain must use independent DoT bootstrap resolvers: %#v", policy["bind.v2net.cc"])
 	}
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("controller bootstrap must preserve the domestic SmartDNS policy: %#v", policy["geosite:cn"])
@@ -2857,17 +2955,17 @@ func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
 		"agent_mihomo_secret_node-b": "secret-b",
 	}); err != nil { t.Fatalf("UpdateSettings: %v", err) }
 	configs := map[string]string{
-		"node-a": "secret: secret-a\ntun:\n  enable: false\ndns:\n  enable: true\n",
-		"node-b": "secret: secret-b\ntun:\n  enable: true\ndns:\n  enable: false\n",
+		"node-a": "secret: secret-a\ntun:\n  enable: false\ndns:\n  enable: true\n  ipv6: true\n",
+		"node-b": "secret: secret-b\ntun:\n  enable: true\ndns:\n  enable: true\n  ipv6: false\n",
 	}
 	for code, yamlText := range configs {
 		if err := store.SaveNodeConfig(code, yamlText); err != nil { t.Fatalf("SaveNodeConfig(%s): %v", code, err) }
 	}
 	app := &App{store: store}
 	if err := app.syncAuthorizedNodeConfigs(); err != nil { t.Fatalf("syncAuthorizedNodeConfigs: %v", err) }
-	for code, want := range map[string]struct{ tun, dns bool }{
-		"node-a": {tun: false, dns: true},
-		"node-b": {tun: true, dns: false},
+	for code, want := range map[string]struct{ tun, dns, ipv6 bool }{
+		"node-a": {tun: false, dns: true, ipv6: true},
+		"node-b": {tun: true, dns: true, ipv6: true},
 	} {
 		saved, err := store.GetNodeConfig(code)
 		if err != nil || saved == nil { t.Fatalf("GetNodeConfig(%s): saved=%+v err=%v", code, saved, err) }
@@ -2881,5 +2979,38 @@ func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
 		var gotDNS any
 		if dnsOK { gotDNS = dns["enable"] }
 		if !dnsOK || gotDNS != want.dns { t.Errorf("%s DNS enable=%#v, want %v", code, gotDNS, want.dns) }
+		if !dnsOK || dns["ipv6"] != want.ipv6 { t.Errorf("%s DNS ipv6=%#v, want %v", code, dns["ipv6"], want.ipv6) }
+	}
+}
+
+
+func TestBaseTemplateRoutesEncryptedDNSByRules(t *testing.T) {
+	generated, err := buildConfigFromProxiesWithMode(nil, "node-a", "test-secret", "rule", "bind.v2net.cc")
+	if err != nil {
+		t.Fatalf("build base Mihomo config: %v", err)
+	}
+	var root map[string]any
+	if err := yaml.Unmarshal([]byte(generated), &root); err != nil {
+		t.Fatalf("decode generated Mihomo config: %v", err)
+	}
+	dns, ok := root["dns"].(map[string]any)
+	if !ok {
+		t.Fatal("base template dns block missing")
+	}
+	if enabled, ok := dns["respect-rules"].(bool); !ok || !enabled {
+		t.Fatal("base template must set dns.respect-rules=true")
+	}
+	for _, key := range []string{"nameserver", "fallback", "default-nameserver", "proxy-server-nameserver"} {
+		if raw, exists := dns[key]; exists {
+			items, ok := raw.([]any)
+			if !ok { t.Fatalf("dns.%s must be an array", key) }
+			for i, item := range items {
+				endpoint, ok := item.(string)
+				localSmartDNS := endpoint == "127.0.0.1:6053" || endpoint == "127.0.0.1:6054"
+				if !ok || (!isEncryptedMihomoDNSEndpoint(endpoint) && !(key == "nameserver" && localSmartDNS)) {
+					t.Fatalf("dns.%s[%d] is neither encrypted nor an approved loopback SmartDNS listener: %#v", key, i, item)
+				}
+			}
+		}
 	}
 }

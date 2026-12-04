@@ -735,7 +735,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 	remoteNodes := make([]map[string]any, 0)
 	settings, settingsErr := a.store.GetSettings()
 	if settingsErr == nil {
-		now := time.Now().Unix()
+		now := time.Now()
 		for key := range settings {
 			if !strings.HasPrefix(key, "agent_machine_") {
 				continue
@@ -758,7 +758,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 					lastSeen = int64(receivedAt)
 				}
 			}
-			online := lastSeen > 0 && now-lastSeen >= 0 && now-lastSeen < 90
+			online := agentStatusIsOnline(lastSeen, now)
 			healthy, _ := status["mihomo_api_healthy"].(bool)
 			if _, exists := status["mihomo_api_healthy"]; !exists {
 				// Backward compatibility for Agents that only report the legacy alias.
@@ -773,8 +773,10 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"machine_code":      code,
 				"hostname":          status["hostname"],
 				"online":            online,
-				"healthy":           online && healthy,
+				"healthy":           remoteAgentMihomoHealthy(online, healthy, status),
 				"mihomo_api_online": online && apiOnline,
+				"mihomo_runtime_rules_verified": status["mihomo_runtime_rules_verified"],
+				"runtime_config_sha256": status["runtime_config_sha256"],
 				"mihomo_version":    status["mihomo_version"],
 				"connections":       status["connections"],
 				"downloadSpeed":     status["download_speed"],
@@ -819,6 +821,28 @@ func countRemoteAgentOnline(nodes []map[string]any) int {
 		}
 	}
 	return count
+}
+
+// remoteAgentMihomoHealthy is a DNS-safety signal, not merely API liveness.
+// Agents that do not report runtime rule verification remain online but are
+// deliberately not counted healthy until their active rules have been read back.
+func remoteAgentMihomoHealthy(online, apiHealthy bool, status map[string]any) bool {
+	if !online || !apiHealthy {
+		return false
+	}
+	verified, ok := status["mihomo_runtime_rules_verified"].(bool)
+	if !ok || !verified {
+		return false
+	}
+	// Runtime rule verification is only accepted when it is bound to the
+	// exact on-disk config snapshot reported by the Agent. Older Agents and
+	// partial heartbeats remain online but are not DNS-healthy.
+	hash, ok := status["runtime_config_sha256"].(string)
+	if !ok || len(hash) != 64 {
+		return false
+	}
+	decoded, err := hex.DecodeString(hash)
+	return err == nil && len(decoded) == 32
 }
 
 func countRemoteMihomoHealthy(nodes []map[string]any) int {

@@ -1,0 +1,257 @@
+# S5M Agent host DNS egress guard
+
+This is an **opt-in, narrow first enforcement layer** for a bridge-networked
+Agent container. It is separate from `scripts/host-ingress`, which controls
+client-to-Agent DNS ingress.
+
+## What it enforces
+
+For the live IP addresses discovered from the named, running, unprivileged
+Docker container, the controller installs one owned nftables table in the
+host `inet` family with separate `input` and `forward` base chains:
+
+- Drop direct UDP/53 and TCP/53 from the Agent container.
+- Drop UDP/853 (including direct DoQ) from the Agent container.
+- Drop TCP/853 except to the literal IPv4/IPv6 bootstrap resolver addresses
+  explicitly listed in the root-owned configuration.
+- Apply/remove operations are serialized by a root-owned, symlink-resistant flock lock under `/run/s5m-agent-egress`.
+- It does not change Docker networks, routes, NAT, or any other nftables table.
+
+The rules are scoped to the Agent container's current bridge IP addresses.
+When the optional systemd event and timer units are not installed, re-run
+`apply` after container recreation or network-address changes. When those
+units are installed, they reconcile on lifecycle events and every 15 seconds,
+but this is eventual reconciliation rather than a readiness guarantee.
+
+### Optional systemd reconciliation
+
+The opt-in host controller can be installed with `install-host-controller.sh`
+after creating and validating `/etc/s5m-agent-egress/config.json`. The
+installer checks the live Docker container before installing the units, then
+enables two independent reconciliation paths:
+
+- `s5m-agent-egress-events.service` watches container and network lifecycle
+  events. Container events are matched to the configured container name;
+  network topology events trigger a full inspect/reconcile.
+- `s5m-agent-egress.timer` starts shortly after boot and reconciles every
+  15 seconds as a fallback for missed events, stream interruptions and Docker
+  daemon restarts.
+
+Both paths call the same `controller.apply` operation and therefore share
+the root-owned flock and nftables ownership/preflight checks. The event
+listener reconnects with bounded exponential backoff. Failed reconciliation
+is logged; a stopped/missing container does not terminate the watcher, so a
+later start event can recover. Docker combines distinct event filter keys
+with AND semantics, so the listener subscribes to both container and network
+event types without a container-name filter; it matches container events in
+the event payload and reconciles on network topology changes.
+
+This improves eventual reaction to lifecycle changes but is not a signed
+egress attestation or readiness proof. It does not bind evidence to immutable
+container/network IDs, invalidate readiness on each event, or close the
+startup gap before the first successful apply. Do not treat it as zero-leak
+enforcement.
+
+Install only on a disposable/staging Docker host after reviewing the config:
+
+```sh
+sudo bash scripts/host-egress/install-host-controller.sh
+systemctl status s5m-agent-egress.timer s5m-agent-egress-events.service
+journalctl -u s5m-agent-egress.service -u s5m-agent-egress-events.service
+```
+
+The installer does not create/edit the config, deploy/restart the Agent,
+publish an image, or modify production automatically. Removing the services
+does not remove the firewall table; table removal remains an explicit,
+separate `controller.py remove` operation after verifying ownership.
+
+### Docker embedded DNS is not yet proven covered
+
+Docker may expose its embedded resolver as `127.0.0.11` inside a container.
+A query sent to that loopback resolver is not itself a packet traversing the
+host's `input` or `forward` hooks. The embedded resolver's subsequent
+upstream packet path and source address depend on Docker's network driver and
+must be observed on the actual host. Do not infer coverage merely because the
+container's bridge IP appears in the nftables rules.
+
+A repeatable diagnostic harness is available at
+`scripts/host-egress/docker-dns-capture-lab.sh`. It creates a uniquely named
+temporary bridge network and container, installs only this controller's owned
+nftables table, captures the container network-namespace loopback, Docker bridge and external interface, and records
+Docker inspect/resolver/rule evidence under `/var/tmp`. It refuses to run
+unless `S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST` is set and refuses to replace
+an existing per-run lab table or config. It never replaces the production default egress table. It removes only resources it
+created. Run it only on a disposable Linux Docker host with `tcpdump`,
+`tshark`, `nft`, `iproute2`, Python 3 and Docker installed:
+
+```sh
+sudo env S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST \
+  S5M_EGRESS_LAB_IMAGE='registry.example/netshoot@sha256:<replace-with-reviewed-64-hex-digest>' \
+  bash scripts/host-egress/docker-dns-capture-lab.sh
+```
+
+The harness refuses mutable image tags and requires `S5M_EGRESS_LAB_IMAGE` to
+be an approved image reference pinned by a full SHA-256 digest. Resolve and
+review that digest from the trusted image registry before running the lab;
+the placeholder above is not a runnable digest. The harness exercises IPv4 embedded resolver, direct UDP/TCP DNS,
+a direct TCP/853 connection, and a UDP/853 port-level datagram probe (the latter
+checks the DoQ transport port policy but is not a QUIC handshake). Each DNS path issues both A and AAAA queries
+and reports bridge-side versus external-interface frame counts by record type.
+In dual-stack mode, the IPv6-specific probe QNAMEs are also correlated across
+bridge and IPv6 external captures, separately for A and AAAA. Set `S5M_EGRESS_LAB_IPV6=1` to request a
+dual-stack Docker network and test IPv6 DNS; the host must have a working IPv6
+route. The harness resolves the bridge interface from Docker network options
+(or Docker's documented default bridge naming convention) and refuses to start
+capture if that interface is absent. When the IPv6 egress interface differs
+from IPv4, it requires a non-empty dedicated IPv6 capture; when they are the
+same, it counts IPv6 DNS/DoT frames in the shared capture. The dual-stack probe
+also sends a UDP/853 datagram to the IPv6 test resolver and reports bridge-side
+and external-interface counts separately. The harness also executes a certificate-validated IPv4 DoH lookup with curl, pins the DoH endpoint bootstrap to 8.8.8.8, and records the query result plus bridge/external TCP/443 frame counts. Because the current narrow guard does not block arbitrary TCP/443, direct DoH visibility on the external interface is expected to fail acceptance and demonstrates the remaining policy gap. A separate permitted TCP/443 control probe proves that the external capture interface is live. IPv6 DoH is not yet exercised. The harness now runs `capture_acceptance.py` against those counters and writes
+`capture-acceptance.json`. The report fails closed when a required container-loopback or bridge-side
+positive-control query is absent, when a matching DNS query or TCP/UDP 853
+probe appears on the external interface, or when a required counter is missing.
+The report distinguishes a passing capture contract from untested protocols:
+UDP/853 is a port-level datagram probe, not a QUIC handshake, and TCP/853 is a
+connection probe, not proof of valid DoT application data. The DoH probe is a
+real IPv4 HTTPS DNS lookup, but does not exercise IPv6 DoH or HTTP/3. This remains
+a staging-host capture acceptance test, not proof of every production route.
+
+Before enabling this guard in production, use a disposable Docker host to:
+
+1. Record `docker inspect` network mode, network driver, container PID and
+   assigned IPv4/IPv6 addresses.
+2. Inspect the container's `/etc/resolv.conf` and record whether
+   `127.0.0.11` is configured.
+3. Capture traffic on both the Docker bridge and the host's external
+   interface while issuing unique test queries through the container's
+   configured resolver and directly to external DNS/DoT endpoints.
+4. Verify that blocked packets are dropped and no corresponding query reaches
+   the external interface; repeat for IPv4 and IPv6, UDP and TCP.
+5. Recreate the container with a changed IP and repeat the capture after
+   reconciliation.
+
+A host-side source-IP rule is not accepted as proof for Docker embedded DNS
+until these packet captures demonstrate the forwarding path. The controller
+does not perform this packet-capture audit automatically. Optional systemd
+event and timer units do provide eventual rule reconciliation, but they do not
+prove the embedded-DNS forwarding path or provide a signed readiness result.
+
+## What it does not enforce
+
+This guard does **not** block arbitrary DoH or other HTTPS over TCP/443.
+It does not prove that SmartDNS traffic uses a particular proxy, does not
+attest the Mihomo TUN path, does not cover host-network containers, and does
+not implement RouterOS firewall rules. A resolver listed as a TCP/853
+bootstrap exception can see queries sent directly to that resolver; TLS
+protects the transport, not the resolver from seeing query contents.
+
+Therefore this guard is not a complete zero-leak guarantee and is not yet
+wired into deployment or readiness. Do not mark DNS ready based only on
+successful application of this table. Full egress allowlisting (including
+proxy/controller destinations and DoH threat model), packet-capture negative
+tests, RouterOS parity, and a signed/fresh runtime attestation remain required.
+
+## Configuration
+
+Create `/etc/s5m-agent-egress/config.json` as root:root mode 0600, with
+root-owned, non-group/world-writable parent directories:
+
+```json
+{
+  "version": 1,
+  "container": "s5m-agent",
+  "bootstrap_ipv4": ["223.5.5.5", "223.6.6.6"],
+  "bootstrap_ipv6": []
+}
+```
+
+Only literal, canonical, global unicast IP addresses are accepted. Hostnames,
+duplicate addresses, unknown keys, and unsupported schema versions are
+rejected. The allowlist must exactly match the bootstrap IP exceptions used by
+the active Mihomo configuration; do not add SmartDNS's ordinary upstream
+resolvers here.
+
+The optional `table` field is reserved for isolated disposable tests. Production
+configuration should omit it and use the default `s5m_agent_dns_egress` table.
+The controller rejects arbitrary table names and permits only the production
+name or the dedicated `s5m_agent_dns_egress_lab_*` test namespace.
+
+## Commands
+
+Run on the Docker host as root, after installing Python 3 and nftables:
+
+```sh
+python3 scripts/host-egress/controller.py check
+python3 scripts/host-egress/controller.py render
+python3 scripts/host-egress/controller.py apply
+python3 scripts/host-egress/controller.py remove
+```
+
+- `check` validates the protected config and live container identity without
+  changing host state.
+- `render` prints the proposed rules without changing host state.
+- `apply` syntax-checks the complete nft transaction before applying it.
+- `remove` removes only the table carrying this controller's exact ownership
+  comment. It refuses to delete a table with a different owner.
+
+This controller is not auto-installed or auto-applied by Agent deployment.
+Its separate host installer is opt-in. Test it on a disposable staging host
+and capture both IPv4 and IPv6 traffic before production consideration.
+
+
+## Egress plan validation and active-config binding
+
+The side-effect-free plan validator can additionally bind a plan to the exact
+active, fully merged Mihomo config artifact. Supply that artifact explicitly;
+the CLI hashes its bytes with SHA-256 and rejects a plan whose
+`config_sha256` differs:
+
+```sh
+python3 scripts/host-egress/plan.py /etc/s5m-agent-egress/plan.json \
+  --config-file /run/s5m-agent/active-merged-config.yaml
+```
+
+The path above is an example and must be replaced with the actual active
+merged-config artifact supplied by the Agent runtime. The plan and config
+artifacts are opened as regular files without following symlinks and are
+size-bounded. Do not substitute a
+template, source fragment, or an unmerged provider file. The plan validator
+does not discover the active file, resolve DNS, authenticate the plan issuer,
+or prove that the artifact is the one currently loaded by Mihomo. Those
+runtime identity and provenance checks remain separate integration work.
+## Independent schema-v2 DNS evidence verification (staging tool)
+
+`verify_plan_evidence.py` independently reopens every signed DNS evidence
+document referenced by a schema-v2 plan. It verifies the Ed25519 signature,
+resolver trust binding, active config digest, generation, query name/type,
+answer addresses, TTL and expiry, then recomputes the exact evidence-set
+digest and compares the result with the plan. Literal-IP endpoints remain
+evidence-free and must be exactly pinned by the plan.
+
+The plan, active config, trust store, evidence map and each evidence document must be root-owned bounded regular files (mode 0600 or stricter), with root-owned non-writable parent directories. The evidence map is a root-owned JSON file (mode 0600 or stricter). Its keys
+must exactly match hostname DNS endpoint `source_path` values; values are one
+or two relative evidence paths (A and/or AAAA) resolved relative to the map
+file. The trust store and each evidence document are also root-owned bounded
+regular files. Example map:
+
+```json
+{
+  "dns.nameserver[0]": ["evidence/resolver-a.json", "evidence/resolver-aaaa.json"]
+}
+```
+
+Run the independent verifier on a disposable/staging host:
+
+```sh
+sudo python3 scripts/host-egress/verify_plan_evidence.py /etc/s5m-agent-egress/plan.json \
+  --config-file /etc/s5m-agent-egress/active.yaml \
+  --trust-store /etc/s5m-agent-egress/dns-trust.json \
+  --evidence-map /etc/s5m-agent-egress/dns-evidence-map.json
+```
+
+This is an independent validation primitive only. The current nftables
+controller still consumes its legacy narrow v1 config and does not consume
+schema-v2 plans or this verifier's result. A successful verifier invocation
+does not authorize firewall changes, prove proxy/TUN routing, or constitute
+readiness attestation. Controller integration must preserve these checks
+inside the trusted apply path before any policy compilation or mutation.

@@ -442,16 +442,32 @@ rules:
                 # implementations that defer dialing until the first data byte.
                 client.sendall(b"S5M-IPv6-ATYP-PROBE")
 
-            # The assertion is about the bytes observed by the fake upstream,
-            # not whether its worker has completed Python socket cleanup. On
-            # emulated ARM64, thread teardown can lag after the exchange succeeds.
-            observation_deadline = time.monotonic() + 45
-            while time.monotonic() < observation_deadline and "atyp" not in observed and not observed.get("error"):
-                time.sleep(0.05)
-            if observed.get("error"):
-                raise RuntimeError(f"fake SOCKS5 upstream failed during {observed.get('stage', 'unknown stage')}: {observed['error']}")
-            if "atyp" not in observed:
-                raise RuntimeError(f"fake SOCKS5 upstream did not observe the IPv6 ATYP exchange within 20 seconds: {observed!r}")
+                # Keep the inbound SOCKS session alive until the fake upstream
+                # has observed the forwarded payload. Closing immediately after
+                # sendall can race Mihomo's asynchronous upstream dial and cancel
+                # the exchange before the observer accepts the connection.
+                observation_deadline = time.monotonic() + 45
+                while time.monotonic() < observation_deadline and "atyp" not in observed and not observed.get("error"):
+                    time.sleep(0.05)
+                if observed.get("error") or "atyp" not in observed:
+                    print("--- Mihomo IPv6 SOCKS diagnostic logs ---", file=sys.stderr)
+                    subprocess.run(
+                        ["docker", "logs", name],
+                        check=False,
+                        stdout=sys.stderr,
+                        stderr=sys.stderr,
+                    )
+                if observed.get("error"):
+                    raise RuntimeError(f"fake SOCKS5 upstream failed during {observed.get('stage', 'unknown stage')}: {observed['error']}")
+                if "atyp" not in observed:
+                    logs = subprocess.run(
+                        ["docker", "logs", name], check=False, capture_output=True, text=True,
+                    )
+                    diagnostic = (logs.stdout + "\\n" + logs.stderr)[-12000:]
+                    raise RuntimeError(
+                        "fake SOCKS5 upstream did not observe the IPv6 ATYP exchange "
+                        f"within 45 seconds: {observed!r}; Mihomo logs: {diagnostic}"
+                    )
             server_thread.join(timeout=0.5)
             expected = {"atyp": 4, "address": "2606:4700:4700::1111", "port": 853, "payload": b"S5M-IPv6-ATYP-PROBE"}
             if observed != expected:

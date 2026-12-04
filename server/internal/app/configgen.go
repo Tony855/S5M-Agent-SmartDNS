@@ -51,10 +51,12 @@ dns:
     proxy-server-nameserver:
         - tls://223.5.5.5
         - tls://223.6.6.6
+    # Mihomo DoH/DoT requests must obey the generated proxy rules.
+    respect-rules: true
     nameserver:
         - 127.0.0.1:6053
     nameserver-policy:
-        "+.v2net.cc":
+        "bind.v2net.cc":
             - tls://223.5.5.5
             - tls://223.6.6.6
         "geosite:cn": 127.0.0.1:6054
@@ -821,6 +823,22 @@ func restoreAgentDNSNameserver(yml, fallbackYML string) (string, bool, error) {
 	return yml, false, nil
 }
 
+// removeSmartDNSFallback disables Mihomo's parallel fallback pool while SmartDNS
+// is healthy. SmartDNS owns DNS answer selection and caching in this mode; leaving
+// fallback/fallback-filter active creates a second independent answer path and can
+// bypass the configured SmartDNS upstream policy. The unhealthy-runtime path
+// deliberately keeps its independent resolvers and does not call this helper.
+func removeSmartDNSFallback(dns *yaml.Node) {
+	if dns == nil || dns.Kind != yaml.MappingNode { return }
+	kept := make([]*yaml.Node, 0, len(dns.Content))
+	for i := 0; i+1 < len(dns.Content); i += 2 {
+		key := dns.Content[i].Value
+		if key == "fallback" || key == "fallback-filter" { continue }
+		kept = append(kept, dns.Content[i], dns.Content[i+1])
+	}
+	dns.Content = kept
+}
+
 // routeAgentDNSViaSmartDNS changes only the ordinary nameserver list. Bootstrap
 // and proxy-server DNS stay on literal IP resolvers to avoid resolver loops.
 func routeAgentDNSViaSmartDNS(yml string) (string, error) {
@@ -837,6 +855,7 @@ func routeAgentDNSViaSmartDNS(yml string) (string, error) {
 		if root.Content[i].Value == "dns" { dns = root.Content[i+1]; break }
 	}
 	if dns == nil || dns.Kind != yaml.MappingNode { return "", fmt.Errorf("Agent DNS 配置缺少 dns 对象") }
+	removeSmartDNSFallback(dns)
 	var nameserver *yaml.Node
 	for i := 0; i+1 < len(dns.Content); i += 2 {
 		if dns.Content[i].Value == "nameserver" { nameserver = dns.Content[i+1]; break }
@@ -875,6 +894,7 @@ func routeAgentDNSViaSmartDNSWithDomestic(yml string) (string, error) {
 	if dns == nil || dns.Kind != yaml.MappingNode {
 		return "", fmt.Errorf("Agent DNS 配置缺少 dns 对象")
 	}
+	removeSmartDNSFallback(dns)
 	setScalar := func(mapping *yaml.Node, key, value string) error {
 		if mapping == nil || mapping.Kind != yaml.MappingNode { return fmt.Errorf("%s 必须是 YAML 对象", key) }
 		for i := 0; i+1 < len(mapping.Content); i += 2 {
@@ -1069,7 +1089,7 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 			return "", fmt.Errorf("按客户端独立出口尚未接入隔离 DNS 运行时或通过 Agent ingress 合同发布，拒绝生成普通配置")
 		}
 		applySharedFallback = strings.TrimSpace(machineCode) != "" && !nodeSmartDNSDisabled && !noSmartDNSAgent
-	} else if !routingSettingExists && strings.TrimSpace(machineCode) != "" &&
+	} else if strings.TrimSpace(machineCode) != "" &&
 		strings.EqualFold(strings.TrimSpace(settings["smartdns_enabled_"+machineCode]), "true") && !noSmartDNSAgent {
 		routing = SmartDNSRoutingConfig{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSDefaultStrategy}
 		applySharedFallback = true
@@ -1120,9 +1140,22 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 			// receive loopback DNS endpoints; switch to normal Mihomo upstreams.
 			yml, err = routeAgentDNSFallbackIfSmartDNS(yml)
 			if err != nil { return "", fmt.Errorf("清理不可用 SmartDNS Agent 的 DNS 配置失败: %w", err) }
-			yml, err = setAgentDNSRespectRules(yml)
-			if err != nil { return "", fmt.Errorf("设置普通 Agent DNS 规则路由失败: %w", err) }
 		}
+		// All Agent DNS endpoints must follow Mihomo's generated routing rules.
+		// Do not inherit respect-rules=false from a controller/global template:
+		// that would bypass the proxy policy for DoT/DoH/DoQ fallback resolvers.
+		yml, err = setAgentDNSRespectRules(yml)
+		if err != nil { return "", fmt.Errorf("设置 Agent DNS 规则路由失败: %w", err) }
+	}
+	// Validate the complete proxy graph only after all managed routing and
+	// Agent-specific DNS transformations have been applied. Shared SmartDNS must
+	// have one explicit non-DIRECT process route; per-client routing is validated
+	// by its separate ingress/listener contract before publication.
+	requireSmartDNSRoute := strings.TrimSpace(machineCode) != "" &&
+		!nodeSmartDNSDisabled && !noSmartDNSAgent && applySharedFallback &&
+		strings.EqualFold(strings.TrimSpace(routing.Mode), SmartDNSProxyModeShared)
+	if err := validateMihomoProxyGraph(yml, requireSmartDNSRoute); err != nil {
+		return "", fmt.Errorf("Mihomo 代理图安全校验失败: %w", err)
 	}
 	// SmartDNS is applied only to the runtime WebSocket payload. Never persist
 	// the Agent-local 127.0.0.1:6053 resolver into the operator's source YAML.
@@ -1238,6 +1271,15 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 		generated, err = normalizeAgentProxyConfig(generated)
 		if err != nil {
 			return fmt.Errorf("机器 %s 的透明代理配置校正失败: %w", machineCode, err)
+		}
+		// The stored per-node DNS block is authoritative for resolver choices,
+		// but not allowed to disable policy-aware routing of those resolvers.
+		generated, err = setAgentDNSRespectRules(generated)
+		if err != nil {
+			return fmt.Errorf("机器 %s 的 DNS 规则路由校正失败: %w", machineCode, err)
+		}
+		if err := validateMihomoProxyGraph(generated, false); err != nil {
+			return fmt.Errorf("机器 %s 的最终 Mihomo 代理图无效: %w", machineCode, err)
 		}
 		var doc map[string]any
 		if err := yaml.Unmarshal([]byte(generated), &doc); err != nil {
@@ -1468,7 +1510,7 @@ func buildConfigFromProxiesWithMode(proxies []Proxy, machineCode, secret, routin
 		proxyGroupsYAML = "\n" + indent(string(groupBytes), "    ")
 	}
 
-	rules := []string{"DOMAIN-SUFFIX,v2net.cc,DIRECT"}
+	rules := make([]string, 0, 8)
 	// Keep Agent-to-controller HTTPS/WebSocket traffic direct under TUN strict-route.
 	if controllerHost != "" {
 		if ip := net.ParseIP(controllerHost); ip != nil {
@@ -1603,6 +1645,11 @@ func buildConfigFromProxiesWithMode(proxies []Proxy, machineCode, secret, routin
 		return "", fmt.Errorf("Mihomo API 密钥不能为空")
 	}
 	out := strings.Replace(baseTemplate, "__S5M_MIHOMO_SECRET__", secret, 1)
+	// Only the exact controller hostname needs the independent bootstrap resolver.
+	// A parent-domain policy would disclose every v2net.cc lookup to that resolver.
+	if controllerHost != "" && net.ParseIP(controllerHost) == nil {
+		out = strings.Replace(out, `"bind.v2net.cc":`, fmt.Sprintf("%q:", controllerHost), 1)
+	}
 	out = strings.Replace(out, "__PROXIES__", proxiesYAML, 1)
 	out = strings.Replace(out, "__PROXY_GROUPS__", proxyGroupsYAML, 1)
 	out = strings.Replace(out, "__RULES__", rulesYAML, 1)
@@ -1991,7 +2038,16 @@ func mergeManagedProxySections(customYAML, generatedYAML string) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("序列化全局 YAML 失败: %w", err)
 	}
-	return string(merged), nil
+	// The merged config is consumed by Mihomo too. Enforce rule-aware DNS
+	// routing here so custom/global fallback resolvers cannot bypass policy.
+	mergedYAML, err := setAgentDNSRespectRules(string(merged))
+	if err != nil {
+		return "", fmt.Errorf("设置合并配置 DNS 规则路由失败: %w", err)
+	}
+	if err := validateMihomoProxyGraph(mergedYAML, false); err != nil {
+		return "", fmt.Errorf("合并后的 Mihomo 代理图无效: %w", err)
+	}
+	return mergedYAML, nil
 }
 
 // syncConfigDirectory persists directory-entry changes made by rename/remove.

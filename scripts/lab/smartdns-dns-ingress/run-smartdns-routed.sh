@@ -171,10 +171,55 @@ wait_for_quiet() {
   cat "$LOG_DIR/proxy-b.log" 2>/dev/null >&2 || true
   return 1
 }
+assert_upstream_route() {
+  local ns="$1" domain="$2" expected_pattern="$3" expected_log="$4" other_log="$5"
+  local a_before b_before expected_before unexpected
+  a_before="$(log_count "$LOG_DIR/proxy-a.log")"
+  b_before="$(log_count "$LOG_DIR/proxy-b.log")"
+  expected_before="$([[ "$expected_log" == "$LOG_DIR/proxy-a.log" ]] && echo "$a_before" || echo "$b_before")"
+  ip netns exec "$ns" python3 "$ROOT/client-probe.py" "$domain" "$transport"
+  wait_for_log_increase "$expected_log" "$expected_before" || {
+    echo "query $domain did not reach expected per-client SOCKS listener" >&2
+    echo "--- SmartDNS debug log ---" >&2
+    docker exec "$SERVER" sh -c 'cat /tmp/smartdns.log' >&2 2>/dev/null || true
+    echo "--- SmartDNS process and listeners ---" >&2
+    docker exec "$SERVER" sh -c 'pidof smartdns; ss -lntup 2>/dev/null || true' >&2 2>/dev/null || true
+    echo "--- SmartDNS effective fixture ---" >&2
+    docker exec "$SERVER" sh -c 'cat /etc/smartdns/smartdns.conf' >&2 2>/dev/null || true
+    echo "--- SOCKS observer logs ---" >&2
+    cat "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log" 2>/dev/null || true
+    exit 1
+  }
+  wait_for_quiet
+  tail -n "+$((expected_before + 1))" "$expected_log" | grep -Eq "^CONNECT ($expected_pattern):853$" || {
+    echo "query $domain did not select an allowed per-client DoT upstream ($expected_pattern)" >&2
+    cat "$expected_log" 2>/dev/null || true
+    exit 1
+  }
+  unexpected="$(tail -n "+$((expected_before + 1))" "$expected_log" | grep -Ev "^CONNECT ($expected_pattern):853$" || true)"
+  [[ -z "$unexpected" ]] || {
+    echo "query $domain also attempted an unexpected DoT upstream: $unexpected" >&2
+    exit 1
+  }
+  if [[ "$other_log" == "$LOG_DIR/proxy-a.log" ]]; then
+    [[ "$(log_count "$other_log")" == "$a_before" ]] || { echo "query $domain leaked to the other client's SOCKS listener" >&2; exit 1; }
+  else
+    [[ "$(log_count "$other_log")" == "$b_before" ]] || { echo "query $domain leaked to the other client's SOCKS listener" >&2; exit 1; }
+  fi
+}
 for transport in udp tcp; do
   ip netns exec "$NS_A" python3 "$ROOT/client-query.py" probe-a.test 192.0.2.10 "$transport"
   ip netns exec "$NS_B" python3 "$ROOT/client-query.py" probe-b.test 192.0.2.20 "$transport"
   ip netns exec "$NS_C" python3 "$ROOT/client-query.py" probe-a.test NONE "$transport"
+
+  # Each client must use only its own SOCKS listener. Production per-client
+  # groups contain Cloudflare and Google DoT; domestic split-DNS remains on the
+  # separate shared 6054 listener and is deliberately outside this 6055 lab.
+  allowed_client_dot='1[.]1[.]1[.]1|8[.]8[.]8[.]8|2606:4700:4700::1111|2001:4860:4860::8888'
+  assert_upstream_route "$NS_A" domestic-a.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
+  assert_upstream_route "$NS_A" international-a.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
+  assert_upstream_route "$NS_B" domestic-b.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
+  assert_upstream_route "$NS_B" international-b.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
 
   a_before="$(log_count "$LOG_DIR/proxy-a.log")"
   b_before="$(log_count "$LOG_DIR/proxy-b.log")"
@@ -196,5 +241,5 @@ for transport in udp tcp; do
   wait_for_quiet
   [[ "$(log_count "$LOG_DIR/proxy-a.log")" == "$a_before" && "$(log_count "$LOG_DIR/proxy-b.log")" == "$b_before" ]] || { echo "unmapped client unexpectedly reached a named SOCKS listener" >&2; exit 1; }
 done
-echo "PASS: real SmartDNS + real Mihomo selected distinct client CIDR groups, excluded unmatched clients from default upstreams, and reached only the matching Mihomo listener and pinned outbound SOCKS proxy over UDP and TCP."
+echo "PASS: real SmartDNS + real Mihomo routed both query labels for each mapped client only through that client's SOCKS listener and allowed only the production per-client Cloudflare/Google DoT set; unmatched clients stayed off named listeners over UDP and TCP."
 echo "LIMIT: same-host IPv4 lab only; Agent validator/deployment, IPv6, physical LAN/router acceptance and real public proxy egress remain separate acceptance gates. The Mihomo outbound endpoints in this lab are rejecting SOCKS observers, not production proxies."

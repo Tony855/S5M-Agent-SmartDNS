@@ -523,6 +523,13 @@ func TestValidateAgentWSStatusRejectsInvalidValues(t *testing.T) {
 	}{
 		{name: "valid", mutate: func(map[string]any) {}},
 		{name: "empty hash allowed", mutate: func(s map[string]any) { s["config_sha256"] = "" }},
+		{name: "runtime rules verified true without digest", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = true }, wantErr: true},
+		{name: "runtime rules verified true with digest", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = true; s["runtime_config_sha256"] = strings.Repeat("b", 64) }},
+		{name: "runtime rules verified false", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = false }},
+		{name: "runtime rules verification wrong type", mutate: func(s map[string]any) { s["mihomo_runtime_rules_verified"] = "yes" }, wantErr: true},
+		{name: "runtime config hash valid", mutate: func(s map[string]any) { s["runtime_config_sha256"] = strings.Repeat("b", 64) }},
+		{name: "runtime config hash invalid", mutate: func(s map[string]any) { s["runtime_config_sha256"] = "abc" }, wantErr: true},
+		{name: "runtime config hash wrong type", mutate: func(s map[string]any) { s["runtime_config_sha256"] = true }, wantErr: true},
 		{name: "healthy without version", mutate: func(s map[string]any) { s["mihomo_version"] = "" }, wantErr: true},
 		{name: "wrong healthy type", mutate: func(s map[string]any) { s["mihomo_healthy"] = "true" }, wantErr: true},
 		{name: "negative counter", mutate: func(s map[string]any) { s["upload_total"] = float64(-1) }, wantErr: true},
@@ -935,6 +942,27 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 		t.Fatalf("unexpected initial config response: %#v", first)
 	}
 
+	// A config transaction ACK must be bound to the issued generation and both
+	// desired hashes before the controller records it as applied.
+	generation, ok := first["config_generation"].(float64)
+	if !ok || generation < 1 {
+		t.Fatalf("config sync response lacks a positive generation: %#v", first)
+	}
+	if err := conn.WriteJSON(map[string]any{
+		"type": "config.ack", "id": requestID, "config_generation": uint64(generation),
+		"apply_state": "applied", "applied_sha256": expectedHash,
+		"smartdns_applied_sha256": "", "rollback_state": "none",
+	}); err != nil {
+		t.Fatalf("send config transaction ACK: %v", err)
+	}
+	var configACK map[string]any
+	if err := conn.ReadJSON(&configACK); err != nil {
+		t.Fatalf("read config transaction ACK confirmation: %v", err)
+	}
+	if configACK["type"] != "config.acknowledged" || configACK["id"] != requestID || configACK["ok"] != true {
+		t.Fatalf("unexpected config transaction ACK confirmation: %#v", configACK)
+	}
+
 	if err := conn.WriteJSON(map[string]any{
 		"type": "config.request", "id": "config-request-2", "config_sha256": expectedHash,
 	}); err != nil {
@@ -947,6 +975,25 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 	if second["type"] != "config.unchanged" || second["id"] != "config-request-2" ||
 		second["sha256"] != expectedHash {
 		t.Fatalf("unexpected unchanged config response: %#v", second)
+	}
+
+	secondGeneration, ok := second["config_generation"].(float64)
+	if !ok || secondGeneration <= generation {
+		t.Fatalf("unchanged response generation did not advance: first=%v second=%#v", generation, second)
+	}
+	if err := conn.WriteJSON(map[string]any{
+		"type": "config.ack", "id": "config-request-2", "config_generation": uint64(secondGeneration),
+		"apply_state": "unchanged", "applied_sha256": expectedHash,
+		"smartdns_applied_sha256": "", "rollback_state": "none",
+	}); err != nil {
+		t.Fatalf("send unchanged config ACK: %v", err)
+	}
+	var unchangedACK map[string]any
+	if err := conn.ReadJSON(&unchangedACK); err != nil {
+		t.Fatalf("read unchanged config ACK confirmation: %v", err)
+	}
+	if unchangedACK["type"] != "config.acknowledged" || unchangedACK["id"] != "config-request-2" {
+		t.Fatalf("unexpected unchanged config ACK confirmation: %#v", unchangedACK)
 	}
 
 	settings, err := app.store.GetSettings()
@@ -2548,3 +2595,97 @@ func TestSmartDNSEnableCommandsAreIsolatedPerAgentInstance(t *testing.T) {
 		t.Fatalf("per-Agent SmartDNS configs were mixed: first=%q second=%q", settings["smartdns_config_"+firstCode], settings["smartdns_config_"+secondCode])
 	}
 }
+
+
+func TestAgentWSConfigACKRejectsInvalidAndStaleTransactions(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	desired := strings.Repeat("a", 64)
+	smartDNS := strings.Repeat("b", 64)
+	pending := agentWSConfigTransaction{
+		ID: "request-current", Generation: 7, DesiredSHA256: desired,
+		SmartDNSSHA256: smartDNS, State: "pending",
+	}
+	raw, err := json.Marshal(pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.UpdateSettings(map[string]string{
+		"agent_config_transaction_" + code: string(raw),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		msg agentWSMessage
+	}{
+		{name: "stale request id", msg: agentWSMessage{ID: "request-old", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: smartDNS, RollbackState: "none"}},
+		{name: "stale generation", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 6, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: smartDNS, RollbackState: "none"}},
+		{name: "wrong desired hash", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: strings.Repeat("c", 64), SmartDNSAppliedSHA256: smartDNS, RollbackState: "none"}},
+		{name: "wrong SmartDNS hash", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: strings.Repeat("d", 64), RollbackState: "none"}},
+		{name: "failed without rollback result", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "failed", RollbackState: "none"}},
+		{name: "successful apply with rollback result", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: smartDNS, RollbackState: "succeeded"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := app.ackAgentWSConfig(code, tt.msg); err == nil {
+				t.Fatal("invalid config ACK was accepted")
+			}
+			settings, err := app.store.GetSettings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var current agentWSConfigTransaction
+			if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]), &current); err != nil {
+				t.Fatal(err)
+			}
+			if current.State != "pending" {
+				t.Fatalf("invalid ACK mutated pending transaction: state=%q", current.State)
+			}
+		})
+	}
+}
+
+func TestAgentWSConfigACKRecordsFailureAndAllowsOnlyIdenticalRetry(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	pending := agentWSConfigTransaction{
+		ID: "request-failed", Generation: 9, DesiredSHA256: strings.Repeat("a", 64),
+		SmartDNSSHA256: strings.Repeat("b", 64), State: "pending",
+	}
+	raw, err := json.Marshal(pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.UpdateSettings(map[string]string{
+		"agent_config_transaction_" + code: string(raw),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	msg := agentWSMessage{
+		ID: pending.ID, ConfigGeneration: pending.Generation, ApplyState: "failed",
+		RollbackState: "succeeded", Message: "validation failed; previous configuration restored",
+	}
+	if err := app.ackAgentWSConfig(code, msg); err != nil {
+		t.Fatalf("record failed transaction: %v", err)
+	}
+	if err := app.ackAgentWSConfig(code, msg); err != nil {
+		t.Fatalf("identical retry should be idempotent: %v", err)
+	}
+	conflict := msg
+	conflict.RollbackState = "failed"
+	if err := app.ackAgentWSConfig(code, conflict); err == nil {
+		t.Fatal("conflicting retry was accepted")
+	}
+	settings, err := app.store.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var current agentWSConfigTransaction
+	if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]), &current); err != nil {
+		t.Fatal(err)
+	}
+	if current.State != "failed" || current.ApplyState != "failed" || current.RollbackState != "succeeded" {
+		t.Fatalf("failed transaction was not durably recorded: %#v", current)
+	}
+}
+

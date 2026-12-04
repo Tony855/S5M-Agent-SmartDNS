@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -33,7 +34,7 @@ func seedTemplateRollback(t *testing.T, a *App, withCurrent bool) {
 			t.Fatalf("seed current config: %v", err)
 		}
 	}
-	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES('node-a','previous-yaml',7,'template','then')`); err != nil {
+	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", defaultMihomoTemplate, 7, "template", "then"); err != nil {
 		t.Fatalf("seed history: %v", err)
 	}
 }
@@ -59,8 +60,8 @@ func TestRollbackNodeTemplateRestoresConfigAndAllowsMissingBinding(t *testing.T)
 	if err := a.store.db.QueryRow(`SELECT yaml_text FROM node_configs WHERE machine_code='node-a'`).Scan(&yaml); err != nil {
 		t.Fatalf("read restored config: %v", err)
 	}
-	if yaml != "previous-yaml" {
-		t.Fatalf("yaml = %q, want previous-yaml", yaml)
+	if yaml != defaultMihomoTemplate {
+		t.Fatalf("restored YAML does not match the validated historical template")
 	}
 	var version int
 	var source string
@@ -69,6 +70,128 @@ func TestRollbackNodeTemplateRestoresConfigAndAllowsMissingBinding(t *testing.T)
 	}
 	if version != 7 || source != "template" {
 		t.Fatalf("binding = (%d,%q), want (7,template)", version, source)
+	}
+}
+
+func TestRollbackNodeTemplateRejectsUnsafeHistoricalTemplateWithoutMutation(t *testing.T) {
+	a, cleanup := newTemplateRollbackTestApp(t)
+	defer cleanup()
+	if _, err := a.store.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES('node-a','current-yaml','now')`); err != nil {
+		t.Fatalf("seed current config: %v", err)
+	}
+	unsafe := strings.Replace(defaultMihomoTemplate, "MATCH,REJECT", "MATCH,DIRECT", 1)
+	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", unsafe, 7, "template", "then"); err != nil {
+		t.Fatalf("seed unsafe history: %v", err)
+	}
+	rec := callRollbackNodeTemplate(a)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
+	}
+	var current string
+	if err := a.store.db.QueryRow(`SELECT yaml_text FROM node_configs WHERE machine_code='node-a'`).Scan(&current); err != nil {
+		t.Fatalf("read current config: %v", err)
+	}
+	if current != "current-yaml" {
+		t.Fatalf("current config mutated after rejected rollback: %q", current)
+	}
+	var count int
+	if err := a.store.db.QueryRow(`SELECT COUNT(*) FROM node_template_history WHERE machine_code='node-a'`).Scan(&count); err != nil {
+		t.Fatalf("count history: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("history count = %d, want 1", count)
+	}
+}
+
+func TestRollbackNodeTemplateRejectsInvalidIndependentProxyGraphWithoutMutation(t *testing.T) {
+	a, cleanup := newTemplateRollbackTestApp(t)
+	defer cleanup()
+	if _, err := a.store.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES('node-a','current-yaml','now')`); err != nil {
+		t.Fatalf("seed current config: %v", err)
+	}
+	invalidIndependent := strings.Replace(defaultMihomoTemplate, "MATCH,REJECT", "MATCH,missing-proxy-group", 1)
+	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", invalidIndependent, 0, "independent", "then"); err != nil {
+		t.Fatalf("seed invalid independent history: %v", err)
+	}
+	rec := callRollbackNodeTemplate(a)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
+	}
+	var current string
+	if err := a.store.db.QueryRow(`SELECT yaml_text FROM node_configs WHERE machine_code='node-a'`).Scan(&current); err != nil {
+		t.Fatalf("read current config: %v", err)
+	}
+	if current != "current-yaml" {
+		t.Fatalf("current config mutated after rejected independent rollback: %q", current)
+	}
+	var count int
+	if err := a.store.db.QueryRow(`SELECT COUNT(*) FROM node_template_history WHERE machine_code='node-a'`).Scan(&count); err != nil {
+		t.Fatalf("count history: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("history count = %d, want 1", count)
+	}
+}
+
+func TestRollbackNodeTemplateRejectsBlankHistoricalSourceWithoutMutation(t *testing.T) {
+	for _, source := range []string{"", " ", "\t"} {
+		t.Run(fmt.Sprintf("source_%q", source), func(t *testing.T) {
+			a, cleanup := newTemplateRollbackTestApp(t)
+			defer cleanup()
+			if _, err := a.store.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES('node-a','current-yaml','now')`); err != nil {
+				t.Fatalf("seed current config: %v", err)
+			}
+			if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", defaultMihomoTemplate, 7, source, "then"); err != nil {
+				t.Fatalf("seed blank-source history: %v", err)
+			}
+			rec := callRollbackNodeTemplate(a)
+			if rec.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
+			}
+			var current string
+			if err := a.store.db.QueryRow(`SELECT yaml_text FROM node_configs WHERE machine_code='node-a'`).Scan(&current); err != nil {
+				t.Fatalf("read current config: %v", err)
+			}
+			if current != "current-yaml" {
+				t.Fatalf("current config mutated after rejected blank-source rollback: %q", current)
+			}
+			var count int
+			if err := a.store.db.QueryRow(`SELECT COUNT(*) FROM node_template_history WHERE machine_code='node-a'`).Scan(&count); err != nil {
+				t.Fatalf("count history: %v", err)
+			}
+			if count != 1 {
+				t.Fatalf("history count = %d, want 1", count)
+			}
+		})
+	}
+}
+
+func TestRollbackNodeTemplateRejectsUnknownHistoricalSourceWithoutMutation(t *testing.T) {
+	a, cleanup := newTemplateRollbackTestApp(t)
+	defer cleanup()
+	if _, err := a.store.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES('node-a','current-yaml','now')`); err != nil {
+		t.Fatalf("seed current config: %v", err)
+	}
+	if _, err := a.store.db.Exec(`INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)`, "node-a", defaultMihomoTemplate, 7, "legacy-unknown", "then"); err != nil {
+		t.Fatalf("seed unknown-source history: %v", err)
+	}
+	rec := callRollbackNodeTemplate(a)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
+	}
+	var current string
+	if err := a.store.db.QueryRow(`SELECT yaml_text FROM node_configs WHERE machine_code='node-a'`).Scan(&current); err != nil {
+		t.Fatalf("read current config: %v", err)
+	}
+	if current != "current-yaml" {
+		t.Fatalf("current config mutated after rejected rollback: %q", current)
+	}
+	var count int
+	if err := a.store.db.QueryRow(`SELECT COUNT(*) FROM node_template_history WHERE machine_code='node-a'`).Scan(&count); err != nil {
+		t.Fatalf("count history: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("history count = %d, want 1", count)
 	}
 }
 
@@ -145,5 +268,26 @@ func TestApplyMihomoTemplateRejectsDeletedVersionWithoutMutation(t *testing.T) {
 	}
 	if bindings != 0 {
 		t.Fatalf("unexpected binding created: %d", bindings)
+	}
+}
+
+func TestNormalizeTemplateHistorySource(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty defaults to independent", in: "", want: "independent"},
+		{name: "whitespace defaults to independent", in: " \t ", want: "independent"},
+		{name: "canonicalizes template", in: " TEMPLATE ", want: "template"},
+		{name: "canonicalizes independent", in: " Independent ", want: "independent"},
+		{name: "preserves unknown provenance", in: " Legacy-Unknown ", want: "legacy-unknown"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := normalizeTemplateHistorySource(tc.in); got != tc.want {
+				t.Fatalf("normalizeTemplateHistorySource(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
 	}
 }
