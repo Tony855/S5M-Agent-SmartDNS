@@ -180,6 +180,13 @@ assert_upstream_route() {
   ip netns exec "$ns" python3 "$ROOT/client-probe.py" "$domain" "$transport"
   wait_for_log_increase "$expected_log" "$expected_before" || {
     echo "query $domain did not reach expected per-client SOCKS listener" >&2
+    echo "--- SmartDNS debug log ---" >&2
+    docker exec "$SERVER" sh -c 'cat /tmp/smartdns.log' >&2 2>/dev/null || true
+    echo "--- SmartDNS process and listeners ---" >&2
+    docker exec "$SERVER" sh -c 'pidof smartdns; ss -lntup 2>/dev/null || true' >&2 2>/dev/null || true
+    echo "--- SmartDNS effective fixture ---" >&2
+    docker exec "$SERVER" sh -c 'cat /etc/smartdns/smartdns.conf' >&2 2>/dev/null || true
+    echo "--- SOCKS observer logs ---" >&2
     cat "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log" 2>/dev/null || true
     exit 1
   }
