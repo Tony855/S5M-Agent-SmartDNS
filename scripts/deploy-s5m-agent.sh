@@ -50,23 +50,23 @@ EXTRA_ENVS=()
 # files, and tighten legacy readable files before sourcing.
 if [[ -e "${CONFIG_FILE}" || -L "${CONFIG_FILE}" ]]; then
   if [[ -L "${CONFIG_FILE}" || ! -f "${CONFIG_FILE}" ]]; then
-    printf '[x] 拒绝加载非普通文件或符号链接配置：%s\\n' "${CONFIG_FILE}" >&2
+    printf '[x] 拒绝加载非普通文件或符号链接配置：%s\n' "${CONFIG_FILE}" >&2
     exit 1
   fi
   config_uid="$(stat -c '%u' -- "${CONFIG_FILE}")" || {
-    printf '[x] 无法检查配置文件所有者：%s\\n' "${CONFIG_FILE}" >&2
+    printf '[x] 无法检查配置文件所有者：%s\n' "${CONFIG_FILE}" >&2
     exit 1
   }
   config_mode="$(stat -c '%a' -- "${CONFIG_FILE}")" || {
-    printf '[x] 无法检查配置文件权限：%s\\n' "${CONFIG_FILE}" >&2
+    printf '[x] 无法检查配置文件权限：%s\n' "${CONFIG_FILE}" >&2
     exit 1
   }
   if [[ "${config_uid}" != "0" ]] || (( (8#${config_mode}) & 022 )); then
-    printf '[x] 配置文件必须由 root 拥有且不得允许组或其他用户写入：%s\\n' "${CONFIG_FILE}" >&2
+    printf '[x] 配置文件必须由 root 拥有且不得允许组或其他用户写入：%s\n' "${CONFIG_FILE}" >&2
     exit 1
   fi
   chmod 0600 -- "${CONFIG_FILE}" || {
-    printf '[x] 无法将配置文件权限收紧为 0600：%s\\n' "${CONFIG_FILE}" >&2
+    printf '[x] 无法将配置文件权限收紧为 0600：%s\n' "${CONFIG_FILE}" >&2
     exit 1
   }
   # shellcheck disable=SC1090
@@ -342,11 +342,11 @@ check_port_conflict() {
 write_config_array() {
   local array_name="$1" value
   local -n values="$array_name"
-  printf '%s=(\\n' "$array_name"
+  printf '%s=(\n' "$array_name"
   for value in "${values[@]}"; do
-    printf '  %q\\n' "$value"
+    printf '  %q\n' "$value"
   done
-  printf ')\\n'
+  printf ')\n'
 }
 
 # Build a complete private temporary file in the same directory, then atomically
@@ -362,14 +362,14 @@ save_config() {
   }
 
   if ! {
-    printf '# s5m-agent 配置文件（由 deploy-s5m-agent.sh 自动生成）\\n'
-    printf 'CONTAINER_NAME=%q\\n' "$CONTAINER_NAME"
-    printf 'IMAGE=%q\\n' "$IMAGE"
-    printf 'DATA_DIR=%q\\n' "$DATA_DIR"
-    printf 'TZ_VAL=%q\\n' "$TZ_VAL"
-    printf 'RESTART_POLICY=%q\\n' "$RESTART_POLICY"
-    printf 'ENABLE_PER_CLIENT_INGRESS=%q\\n' "$ENABLE_PER_CLIENT_INGRESS"
-    printf 'ENABLE_PER_CLIENT_INGRESS_IPV6=%q\\n' "$ENABLE_PER_CLIENT_INGRESS_IPV6"
+    printf '# s5m-agent 配置文件（由 deploy-s5m-agent.sh 自动生成）\n'
+    printf 'CONTAINER_NAME=%q\n' "$CONTAINER_NAME"
+    printf 'IMAGE=%q\n' "$IMAGE"
+    printf 'DATA_DIR=%q\n' "$DATA_DIR"
+    printf 'TZ_VAL=%q\n' "$TZ_VAL"
+    printf 'RESTART_POLICY=%q\n' "$RESTART_POLICY"
+    printf 'ENABLE_PER_CLIENT_INGRESS=%q\n' "$ENABLE_PER_CLIENT_INGRESS"
+    printf 'ENABLE_PER_CLIENT_INGRESS_IPV6=%q\n' "$ENABLE_PER_CLIENT_INGRESS_IPV6"
     write_config_array PORT_MAP
     write_config_array DEVICE_MAP
     write_config_array CAP_ADD
