@@ -38,13 +38,16 @@ class PlanGeneratorTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temp.cleanup()
 
-    def signed(self, qname="controller.example.com"):
+    def signed(self, qname="controller.example.com", dns_context=None):
         doc = {
-            "schema_version": 1, "resolver_id": "resolver-prod", "qname": qname, "qtype": "A",
+            "schema_version": 2 if dns_context else 1,
+            "resolver_id": "resolver-prod", "qname": qname, "qtype": "A",
             "answers": [{"family": 4, "address": "1.1.1.1", "ttl_seconds": 900}],
             "observed_at": "2026-12-03T09:59:00Z", "expires_at": "2026-12-03T10:10:00Z",
             "config_sha256": DIGEST, "generation": 4, "key_id": "key-1", "signature": ""
         }
+        if dns_context:
+            doc.update(dns_context)
         payload = evidence._canonical_payload(doc)
         payload_path, signature_path = self.root / "payload", self.root / "signature"
         payload_path.write_bytes(payload)
@@ -223,7 +226,10 @@ class PlanGeneratorTests(unittest.TestCase):
             "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
             "source_path": "dns.nameserver[0]", "evidence": ["dns-a.json"],
         }]
-        doc = self.signed("resolver.example.com")
+        doc = self.signed("resolver.example.com", dns_context={
+            "source_path": "dns.nameserver[0]", "port": 443,
+            "protocol": "doh", "endpoint_role": "routed-upstream",
+        })
         result = self.build(manifest=manifest, docs=[doc])
         endpoint = result["dns_upstreams"][0]
         self.assertEqual(result["schema_version"], 2)
