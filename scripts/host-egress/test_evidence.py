@@ -138,6 +138,14 @@ class SignedEvidenceTests(unittest.TestCase):
         with self.assertRaises(mod.EvidenceError):
             self.verify(trust=trust)
 
+    def test_canonical_signed_document_digest_binds_signature_and_metadata(self):
+        signed = self.sign(self.evidence())
+        digest = mod.canonical_signed_document_sha256(signed)
+        reordered = dict(reversed(list(signed.items())))
+        self.assertEqual(mod.canonical_signed_document_sha256(reordered), digest)
+        tampered = dict(signed)
+        tampered["generation"] += 1
+        self.assertNotEqual(mod.canonical_signed_document_sha256(tampered), digest)
 
 if __name__ == "__main__":
     unittest.main()

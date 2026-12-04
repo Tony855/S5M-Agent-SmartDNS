@@ -6,6 +6,7 @@ import argparse
 import base64
 import binascii
 import ipaddress
+import hashlib
 import json
 import os
 import re
@@ -119,6 +120,14 @@ def _verify_ed25519(public_key_pem: str, payload: bytes, signature: bytes):
             raise EvidenceError("DNS evidence Ed25519 signature verification failed")
 
 
+def canonical_signed_document_sha256(evidence) -> str:
+    """Hash the canonical complete signed evidence document, including signature."""
+    if not isinstance(evidence, dict) or set(evidence) != EVIDENCE_KEYS:
+        raise EvidenceError("DNS evidence must be a complete signed document")
+    payload = json.dumps(evidence, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=True).encode("ascii")
+    return hashlib.sha256(payload).hexdigest()
+
 def verify_evidence(evidence, trust_store, *, expected_qname: str,
                     expected_qtype: str, expected_config_sha256: str,
                     expected_generation: int, now: datetime | None = None):
@@ -204,7 +213,8 @@ def verify_evidence(evidence, trust_store, *, expected_qname: str,
     _verify_ed25519(pem, _canonical_payload(evidence), signature)
     return {"valid": True, "resolver_id": resolver_id, "qname": qname, "qtype": qtype,
             "answers": answers, "generation": expected_generation,
-            "config_sha256": expected_config_sha256, "expires_at": evidence["expires_at"]}
+            "config_sha256": expected_config_sha256, "expires_at": evidence["expires_at"],
+            "document_sha256": canonical_signed_document_sha256(evidence)}
 
 
 def main(argv=None):
