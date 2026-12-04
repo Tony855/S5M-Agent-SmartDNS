@@ -12,6 +12,50 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+
+func TestSetAgentDNSRespectRulesForcesBooleanTrueAndPreservesResolvers(t *testing.T) {
+	input := `dns:
+  enable: true
+  respect-rules: false
+  nameserver:
+    - https://dns.example.net/dns-query
+`
+	got, err := setAgentDNSRespectRules(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := yaml.Unmarshal([]byte(got), &document); err != nil {
+		t.Fatal(err)
+	}
+	dns, ok := document["dns"].(map[string]any)
+	if !ok {
+		t.Fatalf("dns mapping missing: %#v", document["dns"])
+	}
+	if value, ok := dns["respect-rules"].(bool); !ok || !value {
+		t.Fatalf("respect-rules must be boolean true, got %#v", dns["respect-rules"])
+	}
+	servers, ok := dns["nameserver"].([]any)
+	if !ok || len(servers) != 1 || servers[0] != "https://dns.example.net/dns-query" {
+		t.Fatalf("forcing rule-aware routing must preserve configured resolvers: %#v", dns["nameserver"])
+	}
+}
+
+func TestSetAgentDNSRespectRulesCreatesDNSMappingWhenMissing(t *testing.T) {
+	got, err := setAgentDNSRespectRules("mode: rule\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := yaml.Unmarshal([]byte(got), &document); err != nil {
+		t.Fatal(err)
+	}
+	dns, ok := document["dns"].(map[string]any)
+	if !ok || dns["respect-rules"] != true {
+		t.Fatalf("missing DNS mapping must be created with respect-rules=true: %#v", document["dns"])
+	}
+}
+
 func TestNormalizeAgentProxyConfigRejectsDuplicateMappingKeys(t *testing.T) {
 	cases := []struct {
 		name string
