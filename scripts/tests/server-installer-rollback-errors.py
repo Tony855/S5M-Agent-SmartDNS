@@ -1,12 +1,28 @@
 #!/usr/bin/env python3
 """Regression contract for installer rollback failure aggregation."""
 from pathlib import Path
+import os
+import re
+import subprocess
 
 source = Path("scripts/server-installer/20-transaction.sh").read_text(encoding="utf-8")
 rollback = source[source.index("rollback_install() {"):source.index("on_install_error() {")]
 
 assert 'local -a ROLLBACK_ERRORS=()' in rollback
 assert '_rollback_systemctl() {' in rollback
+assert '_rollback_stop_service() {' in rollback
+assert 'systemctl show --property=ActiveState --value "$unit"' in rollback
+assert '停止后仍未确认服务已停止' in rollback
+assert '_rollback_stop_service "停止 S5M-Server 以安全恢复程序和数据库" "$UNIT"' in rollback
+assert '_rollback_stop_service "停止 Mihomo 以安全恢复程序文件" mihomo' in rollback
+assert 'if (( SERVER_STOPPED )); then' in rollback
+assert 'if (( MIHOMO_STOPPED )); then' in rollback
+assert 'elif [[ -f "$BACKUP/s5m.dump" ]]; then' in rollback
+assert 'systemctl stop "$UNIT" 2>/dev/null || true' not in rollback
+assert 'systemctl stop mihomo 2>/dev/null || true' not in rollback
+assert rollback.index('_rollback_stop_service "停止 S5M-Server') < rollback.index('恢复 S5M-Server 二进制文件')
+assert rollback.index('_rollback_stop_service "停止 Mihomo') < rollback.index('恢复 Mihomo 二进制文件')
+assert rollback.index('_rollback_stop_service "停止 S5M-Server') < rollback.index('将 PostgreSQL 备份恢复到隔离数据库')
 assert '_rollback_fs() {' in rollback
 assert 'if ! "$@"; then' in rollback
 assert '_record_rollback_error "$description"' in rollback
@@ -73,4 +89,45 @@ assert rollback.index('ROLLBACK_ERRORS+=("$1")') < rollback.index('rollback-erro
 # Preserve best-effort rollback: error collection must not turn set -e back on.
 assert 'set +e' in rollback
 assert 'trap - ERR INT TERM HUP' in rollback
+
+# Exercise the fail-closed service-stop helper with a mocked systemctl.
+match = re.search(r"  _rollback_stop_service\(\) \{.*?\n  \}", rollback, re.S)
+assert match, "missing rollback service-stop helper"
+helper = match.group(0)
+harness = """#!/usr/bin/env bash
+set -euo pipefail
+ACTIVE_STATE="${INITIAL_STATE}"
+STOP_STATE="${STOP_STATE}"
+STOP_FAIL="${STOP_FAIL:-0}"
+STOP_CALLS=0
+systemctl() {
+  case "$1" in
+    show) printf '%s\\n' "$ACTIVE_STATE" ;;
+    stop)
+      STOP_CALLS=$((STOP_CALLS + 1))
+      [[ "$STOP_FAIL" == 0 ]] || return 1
+      ACTIVE_STATE="$STOP_STATE"
+      ;;
+    *) return 90 ;;
+  esac
+}
+_record_rollback_error() { printf 'ERROR:%s\\n' "$*" >&2; }
+""" + helper + """
+if _rollback_stop_service "test stop" test.service; then RESULT=success; else RESULT=failure; fi
+printf 'RESULT=%s STOP_CALLS=%s FINAL_STATE=%s\\n' "$RESULT" "$STOP_CALLS" "$ACTIVE_STATE"
+"""
+for initial, after, fail, expected_result, expected_calls in (
+    ("inactive", "inactive", "0", "success", "0"),
+    ("active", "inactive", "0", "success", "1"),
+    ("active", "active", "1", "failure", "1"),
+    ("active", "active", "0", "failure", "1"),
+    ("activating", "activating", "0", "failure", "0"),
+):
+    env = os.environ.copy()
+    env.update(INITIAL_STATE=initial, STOP_STATE=after, STOP_FAIL=fail)
+    result = subprocess.run(["bash", "-c", harness], env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert f"RESULT={expected_result}" in result.stdout, result.stdout + result.stderr
+    assert f"STOP_CALLS={expected_calls}" in result.stdout, result.stdout + result.stderr
+
 print("Installer rollback failure aggregation contract verified.")
