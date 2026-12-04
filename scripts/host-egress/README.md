@@ -176,6 +176,28 @@ configuration should omit it and use the default `s5m_agent_dns_egress` table.
 The controller rejects arbitrary table names and permits only the production
 name or the dedicated `s5m_agent_dns_egress_lab_*` test namespace.
 
+## Typed DNS extractor CLI
+
+The Go Mihomo DNS extractor can emit the exact JSON array consumed by
+`generate_plan.py --dns-extractor-json`. Run it against the fully merged,
+active Mihomo config (not a template or source fragment):
+
+```sh
+(cd server && go run ./cmd/dns-plan-extractor \\
+  --config-file /run/s5m-agent/active-merged-config.yaml) \\
+  > /run/s5m-agent/dns-extractor.json
+```
+
+The command writes only the typed JSON array to stdout and diagnostics to
+stderr. It opens the config without following symlinks, requires a regular
+file, enforces a 16 MiB bound, and when run as root requires a root-owned file
+that is not group/world-writable. The output preserves DNS endpoint role,
+protocol, routing intent, proxy-group identity and stable source path. The
+extractor does not resolve DNS or sign evidence; provide the separate
+root-owned source-path-to-evidence map to the Python generator. Its output
+must be stored as a protected root-owned regular file before being passed to
+`generate_plan.py`.
+
 ## Commands
 
 Run on the Docker host as root, after installing Python 3 and nftables:
