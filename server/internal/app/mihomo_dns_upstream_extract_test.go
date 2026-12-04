@@ -51,8 +51,8 @@ proxy-groups:
 	if got[2].Port != 443 {
 		t.Errorf("DoH3 must retain HTTPS port 443: %+v", got[2])
 	}
-	if got[6].Host != "223.5.5.5" || got[6].SourcePath != "dns.proxy-server-nameserver[0]" {
-		t.Errorf("bootstrap endpoint was not preserved: %+v", got[6])
+	if got[0].Host != "223.5.5.5" || got[0].SourcePath != "dns.proxy-server-nameserver[0]" {
+		t.Errorf("bootstrap endpoint was not preserved: %+v", got[0])
 	}
 }
 
