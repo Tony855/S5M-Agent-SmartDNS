@@ -35,6 +35,8 @@ var (
 	transactionStopSmartDNS = smartDNSServiceStop
 	transactionSmartDNSProcessRunning = func() bool { return exec.Command("pidof", "smartdns").Run() == nil }
 	transactionRestoreFileSnapshot = restoreFileSnapshot
+	transactionRemoveRecoveryJournal = os.Remove
+	transactionSyncRecoveryDirectory = syncTransactionDirectory
 )
 
 func configTransactionRecoveryPath() string {
@@ -57,15 +59,34 @@ func writeConfigTransactionRecoveryRecord(record configTransactionRecoveryRecord
 
 func removeConfigTransactionRecoveryRecord() error {
 	path := configTransactionRecoveryPath()
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
+	// Keep the committed journal available for retry if unlink succeeds but
+	// the containing-directory fsync fails. A successful unlink is not durable
+	// until that fsync completes, so preserve the exact bytes and restore them
+	// atomically on the failure path.
+	journal, err := readTransactionFileNoFollow(path, configTransactionRecoveryMaxBytes)
+	if os.IsNotExist(err) {
+		return nil
 	}
-	dir, err := os.Open(filepath.Dir(path))
 	if err != nil {
-		return err
+		return fmt.Errorf("读取待清理的联合配置事务恢复记录失败: %w", err)
 	}
-	defer dir.Close()
-	return dir.Sync()
+	if err := transactionRemoveRecoveryJournal(path); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("删除联合配置事务恢复记录失败: %w", err)
+	}
+	if err := transactionSyncRecoveryDirectory(filepath.Dir(path)); err != nil {
+		restoreErr := atomicWriteFile(path, journal, 0600)
+		if restoreErr != nil {
+			return errors.Join(
+				fmt.Errorf("同步恢复记录目录失败: %w", err),
+				fmt.Errorf("恢复待重试的联合配置事务记录失败: %w", restoreErr),
+			)
+		}
+		return fmt.Errorf("同步恢复记录目录失败，已恢复记录以供重试: %w", err)
+	}
+	return nil
 }
 
 // isCanonicalAgentJSONMemberName restricts contract keys to the ASCII
