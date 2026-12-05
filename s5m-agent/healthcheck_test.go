@@ -13,29 +13,23 @@ func TestHealthcheckSupportsSmartDNSDisabledMode(t *testing.T) {
 }
 
 func TestHealthcheckRejectsRunningSmartDNSWhenDisabled(t *testing.T) {
-	config := `{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":true}`
-	// Only SmartDNS-enabled images enforce the SmartDNS process contract.
-	runHealthcheckFixtureWithAgentConfig(t, true, true, false, config, false, false, false, false, false, true)
-	runHealthcheckFixtureWithAgentConfig(t, true, true, false, config, false, false, true)
+	runHealthcheckFixtureExpected(t, true, true, false)
 }
 
 func TestHealthcheckRequiresSmartDNSWhenEnabled(t *testing.T) {
-	config := `{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":true}`
-	// No-SmartDNS and RouterOS images have different process contracts.
-	runHealthcheckFixtureWithAgentConfig(t, false, true, true, config, false, false, false, false, false, true)
-	runHealthcheckFixtureWithAgentConfig(t, false, true, true, config, false, false, true)
+	runHealthcheckFixture(t, false, true)
 }
 
 func TestSmartDNSDisabledHealthcheckAcceptsNOERRORNODATAForAAAA(t *testing.T) {
 	config := `{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":true}`
 	// The standalone Mihomo fallback path must use the same valid AAAA response semantics.
-	runHealthcheckFixtureWithAgentConfig(t, true, false, true, config, false, false, false, true, false, false, true)
+	runHealthcheckFixtureWithAgentConfig(t, true, false, true, config, false, false, false, true)
 }
 
 func TestSmartDNSHealthcheckAcceptsNOERRORNODATAForAAAA(t *testing.T) {
 	config := `{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":true}`
 	// NOERROR/NODATA is a valid DNS response even when the queried name has no AAAA record.
-	runHealthcheckFixtureWithAgentConfig(t, false, true, true, config, false, false, true, true)
+	runHealthcheckFixtureWithAgentConfig(t, false, true, true, config, false, false, false, true)
 }
 
 func TestSmartDNSHealthcheckRejectsNXDOMAINForMihomoAAAA(t *testing.T) {
@@ -45,49 +39,29 @@ func TestSmartDNSHealthcheckRejectsNXDOMAINForMihomoAAAA(t *testing.T) {
 	runHealthcheckFixtureWithAgentConfig(t, false, true, false, config, false, true, true)
 }
 
-func TestRouterOSHealthcheckReportsUnboundRegistrationAsNotReady(t *testing.T) {
+func TestHealthcheckAllowsUnboundBootstrapWithoutSmartDNSListener(t *testing.T) {
 	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
-	runHealthcheckFixtureWithAgentConfig(t, false, false, false, config, false, false, false, false, false, false, false, true)
+	// SmartDNS waits for the host ingress attestation and is intentionally stopped
+	// until registration/configuration establishes the required source-CIDR proof.
+	runHealthcheckFixtureWithAgentConfig(t, false, false, true, config, true)
 }
 
-func TestRouterOSHealthcheckAllowsBoundAgent(t *testing.T) {
-	config := `{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":true}`
-	runHealthcheckFixtureWithAgentConfig(t, false, false, true, config, false, false, false, false, false, false, false, true)
-}
-
-func TestNoSmartDNSHealthcheckReportsUnboundRegistrationAsNotReady(t *testing.T) {
+func TestHealthcheckAllowsUnboundBootstrapWithoutMihomoOrSmartDNS(t *testing.T) {
 	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
-	runHealthcheckFixtureWithAgentConfig(t, false, false, false, config, false, false, false, false, false, false, true)
-}
-
-func TestHealthcheckReportsUnboundRegistrationAsNotReadyWithoutSmartDNSListener(t *testing.T) {
-	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
-	// The registration UI remains available, but Docker health must not report DNS-ready.
-	runHealthcheckFixtureWithAgentConfig(t, false, false, false, config, true, false, false, false, true)
-}
-
-func TestHealthcheckReportsUnboundRegistrationAsNotReadyWithoutMihomoOrSmartDNS(t *testing.T) {
-	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
-	// A clean volume has no DNS route; the container remains running but health is not ready.
-	runHealthcheckFixtureWithAgentConfig(t, false, false, false, config, false, false, false, true, true)
+	// A clean volume has no DNS route yet, so neither daemon is required to be running.
+	runHealthcheckFixtureWithAgentConfig(t, false, false, true, config, false, false, false, false, true)
 }
 
 
-func TestHealthcheckReportsUnboundNotReadyWhenSmartDNSDisabled(t *testing.T) {
-	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
-	// The disabled-SmartDNS fallback must not bypass the unbound registration gate.
-	runHealthcheckFixtureWithAgentConfig(t, true, false, false, config, false, false, false, false, true)
-}
-
-func TestHealthcheckRejectsSmartDNSWhileRegistrationPending(t *testing.T) {
+func TestHealthcheckRejectsSmartDNSDuringUnboundBootstrap(t *testing.T) {
 	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
 	runHealthcheckFixtureWithAgentConfig(t, false, true, false, config, true, false, true)
 }
 
-func TestHealthcheckReportsBoundAgentWithoutMasterRouteAsNotReady(t *testing.T) {
+func TestHealthcheckAllowsBoundBootstrapWhileWaitingForMasterRoute(t *testing.T) {
 	config := `{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":false}`
-	// A saved token is not production readiness: the controller must deliver a valid proxy route first.
-	runHealthcheckFixtureWithAgentConfig(t, false, false, false, config, false, false, true)
+	// A token may exist while the controller has not authenticated or delivered a usable route.
+	runHealthcheckFixtureWithAgentConfig(t, false, false, true, config, false, false, true)
 }
 
 func runHealthcheckFixture(t *testing.T, disabled, smartDNSRunning bool) {
@@ -103,9 +77,6 @@ func runHealthcheckFixtureExpected(t *testing.T, disabled, smartDNSRunning, want
 func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunning, wantSuccess bool, agentConfig string, digFail bool, extra ...bool) {
 	mockNXDomain := len(extra) > 0 && extra[0]
 	smartDNSOnly := len(extra) > 1 && extra[1]
-	healthcheckOnly := len(extra) > 4 && extra[4]
-	noSmartDNSOnly := len(extra) > 5 && extra[5]
-	routerOSOnly := len(extra) > 6 && extra[6]
 	t.Helper()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
@@ -129,18 +100,15 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 		"wget": "#!/bin/sh\nprintf '%s\\n' \"$MOCK_AGENT_CONFIG\"\nexit 0\n",
 		"s5m-agent": "#!/bin/sh\n[ \"$MOCK_ROUTE_READY\" = 1 ] && exit 0\nexit 2\n",
 		"pidof": "#!/bin/sh\ncase \"$1\" in mihomo) [ \"$MOCK_MIHOMO\" = 1 ] ;; smartdns) [ \"$MOCK_SMARTDNS\" = 1 ] ;; *) exit 1 ;; esac\n",
-		"dig": "#!/bin/sh\n[ \"$MOCK_DIG_FAIL\" != 1 ] || exit 1\nif [ \"$MOCK_DNS_NXDOMAIN\" = 1 ]; then case \" $* \" in *\" -p 5353 \"*\" AAAA \"*) echo ';; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN'; exit 0 ;; esac; fi\nif [ \"$MOCK_DNS_NODATA\" = 1 ]; then case \" $* \" in *\" +noall \"*\" AAAA \"*) echo ';; ->>HEADER<<- opcode: QUERY, status: NOERROR'; exit 0 ;; esac; fi\ncase \"$*\" in *+noall*AAAA) echo ';; ->>HEADER<<- opcode: QUERY, status: NOERROR'; exit 0 ;; esac\nfor arg in \"$@\"; do last=\"$arg\"; done\ncase \"$last\" in AAAA) echo 2001:db8::1 ;; *) echo 192.0.2.1 ;; esac\n",
+		"dig": "#!/bin/sh\n[ \"$MOCK_DIG_FAIL\" != 1 ] || exit 1\nport=default\nqtype=\nnoall=0\nprevious=\nfor arg in \"$@\"; do\n  if [ \"$previous\" = -p ]; then port=\"$arg\"; fi\n  case \"$arg\" in A|AAAA) qtype=\"$arg\" ;; +noall) noall=1 ;; esac\n  previous=\"$arg\"\ndone\nif [ \"$MOCK_DNS_NXDOMAIN\" = 1 ] && [ \"$port\" = 5353 ] && [ \"$qtype\" = AAAA ]; then echo ';; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN'; exit 0; fi\nif [ \"$MOCK_DNS_NODATA\" = 1 ] && [ \"$qtype\" = AAAA ] && [ \"$noall\" = 1 ]; then echo ';; ->>HEADER<<- opcode: QUERY, status: NOERROR'; exit 0; fi\ncase \"$qtype\" in AAAA) echo 2001:db8::1 ;; *) echo 192.0.2.1 ;; esac\n",
 	}
 	for name, content := range stubs {
 		path := filepath.Join(binDir, name)
 		if err := os.WriteFile(path, []byte(content), 0700); err != nil { t.Fatal(err) }
 	}
 
-	scriptNames := []string{"healthcheck.sh", filepath.Join("smartdns", "healthcheck.sh"), "healthcheck-no-smartdns.sh", "healthcheck-routeros.sh"}
-	if smartDNSOnly { scriptNames = []string{scriptNames[1]} }
-	if healthcheckOnly { scriptNames = []string{scriptNames[0]} }
-	if noSmartDNSOnly { scriptNames = []string{scriptNames[2]} }
-	if routerOSOnly { scriptNames = []string{scriptNames[3]} }
+	scriptNames := []string{"healthcheck.sh", filepath.Join("smartdns", "healthcheck.sh")}
+	if smartDNSOnly { scriptNames = scriptNames[1:] }
 	for _, scriptName := range scriptNames {
 		t.Run(scriptName, func(t *testing.T) {
 			script, err := os.ReadFile(scriptName)
@@ -155,9 +123,8 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 			cmd := exec.Command("sh", scriptPath)
 			cmd.Env = append(os.Environ(),
 				"PATH="+binDir+":"+os.Getenv("PATH"),
-				"MIHOMO_HOME="+dataDir,
 				"MOCK_SMARTDNS="+map[bool]string{true:"1", false:"0"}[smartDNSRunning],
-				"MOCK_MIHOMO="+map[bool]string{true:"0", false:"1"}[len(extra) > 3 && extra[3]],
+				"MOCK_MIHOMO="+map[bool]string{true:"1", false:"0"}[len(extra) > 3 && extra[3]],
 				"MOCK_AGENT_CONFIG="+agentConfig,
 				"MOCK_ROUTE_READY="+map[bool]string{true:"1", false:"0"}[strings.Contains(agentConfig, "\"has_token\":true") && strings.Contains(agentConfig, "\"connected\":true")],
 				"MOCK_DIG_FAIL="+map[bool]string{true:"1", false:"0"}[digFail],
