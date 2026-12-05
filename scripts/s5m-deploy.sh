@@ -145,7 +145,7 @@ pin_imported_image() {
     return 1
   }
   [[ "$platform" == "linux/amd64" ]] || {
-    die "镜像架构不匹配：$IMAGE_SRC 为 $platform，当前离线安装包要求 linux/amd64"
+    die "镜像架构不匹配：$IMAGE_SRC 为 ${platform}，当前离线安装包要求 linux/amd64"
     return 1
   }
   source_id="$(docker image inspect --format '{{.Id}}' "$IMAGE_SRC")" || {
@@ -181,7 +181,7 @@ if [ -z "${IMAGE_TAR:-}" ]; then
   IMAGE_TAR="$(find_image_tar)" || IMAGE_TAR=""
 fi
 [ -n "$IMAGE_TAR" ] && [ -f "$IMAGE_TAR" ] || \
-  die "未找到 $IMAGE_NAME。可指定：IMAGE_TAR=/path/to/$IMAGE_NAME $0"
+  die "未找到 ${IMAGE_NAME}。可指定：IMAGE_TAR=/path/to/$IMAGE_NAME $0"
 [ "$(id -u)" -eq 0 ] || die "请用 root 运行"
 log "使用镜像文件：$IMAGE_TAR"
 
@@ -194,7 +194,7 @@ fi
 systemctl enable --now docker >/dev/null 2>&1 || die "Docker 服务启动失败"
 
 # 保留现有数据目录和 Docker/containerd 状态，只导入指定镜像。
-log "加载镜像 $IMAGE_TAR（不会删除旧镜像或重启 Docker）..."
+log "加载镜像 ${IMAGE_TAR}（不会删除旧镜像或重启 Docker）..."
 ok=0
 for i in 1 2 3; do
   if docker load -i "$IMAGE_TAR"; then ok=1; break; fi
@@ -304,4 +304,4 @@ else
 fi
 warn "不要开放 7890 显式代理端口；管理端口是否对外可达取决于绑定地址和主机防火墙。"
 echo
-log "查看实时日志：docker logs -f $CONTAINER（Ctrl+C 只退出日志查看）"
+log "查看实时日志：docker logs -f ${CONTAINER}（Ctrl+C 只退出日志查看）"
