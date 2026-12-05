@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+run_as_root() {
+  if (( EUID == 0 )); then
+    "$@"
+  else
+    run_as_root "$@"
+  fi
+}
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/deploy-s5m-agent.sh"
 TMP="$(mktemp -d)"
@@ -40,33 +48,33 @@ chmod +x "$TMP/bin/docker"
 run_menu() {
   local config="$1" status=0
   shift
-  sudo chown root:root "$config"
-  sudo chmod 0600 "$config"
-  if ! printf '20\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
+  run_as_root chown root:root "$config"
+  run_as_root chmod 0600 "$config"
+  if ! printf '20\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" "$@" \
     bash "$SCRIPT" menu >"$TMP/output.log" 2>&1; then
     cat "$TMP/output.log" >&2
     cat "$TMP/docker.log" >&2
     status=1
   fi
-  sudo chown "$(id -u):$(id -g)" "$config" 2>/dev/null || true
-  sudo chmod 0600 "$config" 2>/dev/null || true
+  run_as_root chown "$(id -u):$(id -g)" "$config" 2>/dev/null || true
+  run_as_root chmod 0600 "$config" 2>/dev/null || true
   return "$status"
 }
 
 run_menu_exit() {
   local config="$1" status=0
-  sudo chown root:root "$config"
-  sudo chmod 0600 "$config"
-  if ! printf '0\n' | sudo env PATH="$TMP/bin:$PATH" \
+  run_as_root chown root:root "$config"
+  run_as_root chmod 0600 "$config"
+  if ! printf '0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" \
     bash "$SCRIPT" menu >"$TMP/output.log" 2>&1; then
     cat "$TMP/output.log" >&2
     cat "$TMP/docker.log" >&2
     status=1
   fi
-  sudo chown "$(id -u):$(id -g)" "$config" 2>/dev/null || true
-  sudo chmod 0600 "$config" 2>/dev/null || true
+  run_as_root chown "$(id -u):$(id -g)" "$config" 2>/dev/null || true
+  run_as_root chmod 0600 "$config" 2>/dev/null || true
   return "$status"
 }
 
@@ -215,7 +223,7 @@ grep -Fq 'if [[ "${wipe_data}" == "true" ]] && ! confirm_data_wipe; then' "$SCRI
 # A non-interactive full reset without an explicit path confirmation must stop
 # before touching any container, image, or data directory.
 : > "$TMP/docker.log"
-if sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/empty.conf" \
+if run_as_root env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/empty.conf" \
   DATA_DIR="$TMP/auto-reset-data" DOCKER_CALL_LOG="$TMP/docker.log" FULL_RESET=true \
   bash "$SCRIPT" deploy >"$TMP/auto-reset.log" 2>&1; then
   echo "Automatic full reset unexpectedly proceeded without data-wipe consent" >&2
@@ -234,9 +242,9 @@ grep -Fq 'ALLOW_DATA_WIPE=true' "$TMP/auto-reset.log"
 cat > "$TMP/insecure.conf" <<'CONF'
 IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
 CONF
-sudo chown root:root "$TMP/insecure.conf"
-sudo chmod 0666 "$TMP/insecure.conf"
-if sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/insecure.conf" \
+run_as_root chown root:root "$TMP/insecure.conf"
+run_as_root chmod 0666 "$TMP/insecure.conf"
+if run_as_root env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/insecure.conf" \
   DOCKER_CALL_LOG="$TMP/docker.log" bash "$SCRIPT" menu </dev/null >"$TMP/insecure.log" 2>&1; then
   echo "group/world-writable config unexpectedly loaded" >&2
   exit 1
@@ -246,10 +254,10 @@ grep -Fq '配置文件必须由 root 拥有且不得允许组或其他用户写�
 cat > "$TMP/symlink-target.conf" <<'CONF'
 IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
 CONF
-sudo chown root:root "$TMP/symlink-target.conf"
-sudo chmod 0600 "$TMP/symlink-target.conf"
+run_as_root chown root:root "$TMP/symlink-target.conf"
+run_as_root chmod 0600 "$TMP/symlink-target.conf"
 ln -s "$TMP/symlink-target.conf" "$TMP/config-link.conf"
-if sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/config-link.conf" \
+if run_as_root env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/config-link.conf" \
   DOCKER_CALL_LOG="$TMP/docker.log" bash "$SCRIPT" menu </dev/null >"$TMP/symlink.log" 2>&1; then
   echo "symlink config unexpectedly loaded" >&2
   exit 1
@@ -260,11 +268,11 @@ grep -Fq '拒绝加载非普通文件或符号链接配置' "$TMP/symlink.log"
 cat > "$TMP/legacy-readable.conf" <<'CONF'
 IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
 CONF
-sudo chown root:root "$TMP/legacy-readable.conf"
-sudo chmod 0644 "$TMP/legacy-readable.conf"
-printf '0\n' | sudo env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/legacy-readable.conf" \
+run_as_root chown root:root "$TMP/legacy-readable.conf"
+run_as_root chmod 0644 "$TMP/legacy-readable.conf"
+printf '0\n' | run_as_root env PATH="$TMP/bin:$PATH" CONFIG_FILE="$TMP/legacy-readable.conf" \
   DOCKER_CALL_LOG="$TMP/docker.log" bash "$SCRIPT" menu >"$TMP/legacy-readable.log" 2>&1
-sudo test "$(stat -c '%a' "$TMP/legacy-readable.conf")" = "600"
+run_as_root test "$(stat -c '%a' "$TMP/legacy-readable.conf")" = "600"
 
 # Atomic save must preserve array entries containing spaces and keep mode 0600.
 cat > "$TMP/roundtrip.conf" <<'CONF'
@@ -275,13 +283,13 @@ DEVICE_MAP=("--device" "/dev/net/tun:/dev/net/tun")
 CAP_ADD=("--cap-add" "NET_ADMIN")
 EXTRA_ENVS=("-e" "CUSTOM_VALUE=hello world")
 CONF
-sudo chown root:root "$TMP/roundtrip.conf"
-sudo chmod 0600 "$TMP/roundtrip.conf"
-printf '21\n0\n' | sudo env PATH="$TMP/bin:$PATH" \
+run_as_root chown root:root "$TMP/roundtrip.conf"
+run_as_root chmod 0600 "$TMP/roundtrip.conf"
+printf '21\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
   CONFIG_FILE="$TMP/roundtrip.conf" DOCKER_CALL_LOG="$TMP/docker.log" \
   bash "$SCRIPT" menu >"$TMP/roundtrip.log" 2>&1
-sudo test "$(stat -c '%a' "$TMP/roundtrip.conf")" = "600"
-sudo bash -c '
+run_as_root test "$(stat -c '%a' "$TMP/roundtrip.conf")" = "600"
+run_as_root bash -c '
   source "$1"
   [[ "$CONTAINER_NAME" == "agent test" ]]
   [[ "${PORT_MAP[*]}" == "-p 127.0.0.1:8080:80/tcp" ]]
