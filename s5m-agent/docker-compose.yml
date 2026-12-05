@@ -6,6 +6,8 @@ services:
     environment:
       # Pass the host OS hostname; otherwise Docker may expose the container ID.
       S5M_HOSTNAME: ${S5M_HOSTNAME:-}
+      # Optional JSON array of public support/help links for the registration page.
+      S5M_SUPPORT_LINKS: ${S5M_SUPPORT_LINKS:-}
     ports:
       # Management UI is loopback-only by default. Set WEB_BIND_IP explicitly
       # when a reverse proxy on another host must reach this service.
