@@ -39,17 +39,16 @@ func TestSmartDNSHealthcheckRejectsNXDOMAINForMihomoAAAA(t *testing.T) {
 	runHealthcheckFixtureWithAgentConfig(t, false, true, false, config, false, true, true)
 }
 
-func TestHealthcheckAllowsUnboundBootstrapWithoutSmartDNSListener(t *testing.T) {
+func TestHealthcheckReportsUnboundBootstrapAsNotReadyWithoutSmartDNSListener(t *testing.T) {
 	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
-	// SmartDNS waits for the host ingress attestation and is intentionally stopped
-	// until registration/configuration establishes the required source-CIDR proof.
-	runHealthcheckFixtureWithAgentConfig(t, false, false, true, config, true)
+	// The registration UI remains available, but Docker health must not report DNS-ready.
+	runHealthcheckFixtureWithAgentConfig(t, false, false, false, config, true, false, false, false, true)
 }
 
-func TestHealthcheckAllowsUnboundBootstrapWithoutMihomoOrSmartDNS(t *testing.T) {
+func TestHealthcheckReportsUnboundBootstrapAsNotReadyWithoutMihomoOrSmartDNS(t *testing.T) {
 	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
-	// A clean volume has no DNS route yet, so neither daemon is required to be running.
-	runHealthcheckFixtureWithAgentConfig(t, false, false, true, config, false, false, false, false, true)
+	// A clean volume has no DNS route; the container remains running but health is not ready.
+	runHealthcheckFixtureWithAgentConfig(t, false, false, false, config, false, false, false, false, true)
 }
 
 
@@ -77,6 +76,7 @@ func runHealthcheckFixtureExpected(t *testing.T, disabled, smartDNSRunning, want
 func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunning, wantSuccess bool, agentConfig string, digFail bool, extra ...bool) {
 	mockNXDomain := len(extra) > 0 && extra[0]
 	smartDNSOnly := len(extra) > 1 && extra[1]
+	healthcheckOnly := len(extra) > 4 && extra[4]
 	t.Helper()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
@@ -109,6 +109,7 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 
 	scriptNames := []string{"healthcheck.sh", filepath.Join("smartdns", "healthcheck.sh")}
 	if smartDNSOnly { scriptNames = scriptNames[1:] }
+	if healthcheckOnly { scriptNames = scriptNames[:1] }
 	for _, scriptName := range scriptNames {
 		t.Run(scriptName, func(t *testing.T) {
 			script, err := os.ReadFile(scriptName)
