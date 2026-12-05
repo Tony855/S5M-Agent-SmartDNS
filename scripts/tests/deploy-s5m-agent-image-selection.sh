@@ -61,12 +61,16 @@ run_menu_exit() {
   if ! printf '0\n' | sudo env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" \
     bash "$SCRIPT" menu >"$TMP/output.log" 2>&1; then
+    cat "$TMP/output.log" >&2
+    cat "$TMP/docker.log" >&2
     status=1
   fi
   sudo chown "$(id -u):$(id -g)" "$config" 2>/dev/null || true
   sudo chmod 0600 "$config" 2>/dev/null || true
   return "$status"
 }
+
+trap 'status=$?; echo "image-selection test failed at line ${LINENO} (exit ${status})" >&2; exit "$status"' ERR
 
 # Retired generic image references are migrated to the canonical no-SmartDNS
 # package while preserving the tag; migration must not touch the running
