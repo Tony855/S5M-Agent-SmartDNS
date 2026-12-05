@@ -48,7 +48,7 @@ func TestHealthcheckReportsUnboundBootstrapAsNotReadyWithoutSmartDNSListener(t *
 func TestHealthcheckReportsUnboundBootstrapAsNotReadyWithoutMihomoOrSmartDNS(t *testing.T) {
 	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
 	// A clean volume has no DNS route; the container remains running but health is not ready.
-	runHealthcheckFixtureWithAgentConfig(t, false, false, false, config, false, false, false, false, true)
+	runHealthcheckFixtureWithAgentConfig(t, false, false, false, config, false, false, false, true, true)
 }
 
 
