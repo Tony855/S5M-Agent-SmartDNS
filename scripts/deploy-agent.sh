@@ -296,14 +296,14 @@ stop_existing_container_checked() {
     state="$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null)" || state="unknown"
     if [[ "$state" != "exited" && "$state" != "created" && "$state" != "dead" ]]; then
       docker start "$name" >/dev/null 2>&1 || log "警告：停止失败后无法重新启动旧容器：$name"
-      log "停止旧容器失败（状态：$state），已取消替换。"
+      log "停止旧容器失败（状态：${state}），已取消替换。"
       return 1
     fi
   fi
   state="$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null)" || state="unknown"
   if [[ "$state" != "exited" && "$state" != "created" && "$state" != "dead" ]]; then
     docker start "$name" >/dev/null 2>&1 || log "警告：旧容器仍运行且重新启动请求失败：$name"
-    log "无法确认旧容器已停止（状态：$state），已取消替换。"
+    log "无法确认旧容器已停止（状态：${state}），已取消替换。"
     return 1
   fi
 }
@@ -345,7 +345,7 @@ restore_previous() {
     NEW_STARTED=0
   fi
   if (( HAD_OLD )); then
-    docker container inspect "$BACKUP_NAME" >/dev/null 2>&1 || { log "错误：找不到旧容器备份 $BACKUP_NAME；不会启动其他容器"; return 1; }
+    docker container inspect "$BACKUP_NAME" >/dev/null 2>&1 || { log "错误：找不到旧容器备份 ${BACKUP_NAME}；不会启动其他容器"; return 1; }
     docker rename "$BACKUP_NAME" "$CONTAINER_NAME" >/dev/null 2>&1 || { log "错误：无法恢复旧容器名称；备份仍保留：$BACKUP_NAME"; return 1; }
     HAD_OLD=0
     docker start "$CONTAINER_NAME" >/dev/null 2>&1 || { log "错误：旧容器已恢复名称但启动失败：$CONTAINER_NAME"; return 1; }
