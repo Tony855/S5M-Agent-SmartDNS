@@ -15,6 +15,8 @@ on:
       - "scripts/recover-mihomo-update.sh"
       - "scripts/tests/mihomo-update-recovery.sh"
       - "scripts/server-installer/**"
+      - "scripts/lib/pgdg-keyring.sh"
+      - "scripts/tests/pgdg-keyring-permissions.sh"
       - "scripts/lib/mihomo-release.py"
       - "scripts/lib/https-allowlist-download.py"
       - "scripts/lib/test_https_allowlist_download.py"
@@ -64,6 +66,8 @@ on:
       - "scripts/recover-mihomo-update.sh"
       - "scripts/tests/mihomo-update-recovery.sh"
       - "scripts/server-installer/**"
+      - "scripts/lib/pgdg-keyring.sh"
+      - "scripts/tests/pgdg-keyring-permissions.sh"
       - "scripts/tests/server-installer-certbot-rollback.py"
       - "scripts/tests/server-installer-rollback-errors.py"
       - "scripts/lib/mihomo-release.py"
@@ -136,7 +140,8 @@ jobs:
         run: |
           bash -n scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
           python3 -m py_compile scripts/server-installer/with-mihomo-update-lock.py
-          bash -n scripts/install.sh
+          bash -n scripts/install.sh scripts/lib/pgdg-keyring.sh scripts/tests/pgdg-keyring-permissions.sh
+          bash scripts/tests/pgdg-keyring-permissions.sh
           for script in scripts/install-server.sh scripts/server-installer/*.sh; do bash -n "$script"; done
           bash -n scripts/deploy-agent.sh
           bash -n scripts/deploy-s5m-agent.sh
