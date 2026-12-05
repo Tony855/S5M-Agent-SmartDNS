@@ -52,6 +52,12 @@ func TestHealthcheckReportsUnboundBootstrapAsNotReadyWithoutMihomoOrSmartDNS(t *
 }
 
 
+func TestHealthcheckReportsUnboundNotReadyWhenSmartDNSDisabled(t *testing.T) {
+	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
+	// The disabled-SmartDNS fallback must not bypass the unbound registration gate.
+	runHealthcheckFixtureWithAgentConfig(t, true, false, false, config, false, false, false, false, true)
+}
+
 func TestHealthcheckRejectsSmartDNSDuringUnboundBootstrap(t *testing.T) {
 	config := `{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false,"connected":false}`
 	runHealthcheckFixtureWithAgentConfig(t, false, true, false, config, true, false, true)
