@@ -26,6 +26,15 @@ fi
 
 # 所有临时文件放入仅 root 可访问的私有目录，避免使用可预测的 /tmp 文件名。
 umask 077
+
+# 修复旧安装遗留的 PGDG keyring 权限，必须早于任何 apt-get update。
+# curl 在 umask 077 下创建的文件默认为 0600，APT 的 _apt 用户无法读取。
+# shellcheck source=../lib/pgdg-keyring.sh
+source "$ROOT/scripts/lib/pgdg-keyring.sh"
+if ! s5m_prepare_pgdg_keyring_read_access; then
+  exit 1
+fi
+
 INSTALL_TMP_DIR="$(mktemp -d /tmp/s5m-server-install.XXXXXX)"
 trap 'rm -rf "$INSTALL_TMP_DIR"' EXIT
 
@@ -134,8 +143,28 @@ if [[ "${ID:-}" != "debian" && "${ID:-}" != "ubuntu" ]] || [[ -z "${VERSION_CODE
   echo "❌ PostgreSQL 17 安装仅支持具有 VERSION_CODENAME 的 Debian/Ubuntu 系统。" >&2
   exit 1
 fi
-install -d -m 0755 /usr/share/postgresql-common/pgdg
-curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+PGDG_KEYRING_DIR="/usr/share/postgresql-common/pgdg"
+PGDG_KEYRING="$PGDG_KEYRING_DIR/apt.postgresql.org.asc"
+install -d -m 0755 "$PGDG_KEYRING_DIR"
+if ! s5m_prepare_pgdg_keyring_read_access "$PGDG_KEYRING"; then
+  exit 1
+fi
+PGDG_KEYRING_TMP="$(mktemp "$PGDG_KEYRING_DIR/.apt.postgresql.org.asc.XXXXXX")"
+if ! curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$PGDG_KEYRING_TMP"; then
+  rm -f -- "$PGDG_KEYRING_TMP"
+  echo "❌ 下载 PostgreSQL 官方 PGDG 签名密钥失败。" >&2
+  exit 1
+fi
+if ! grep -q '^-----BEGIN PGP PUBLIC KEY BLOCK-----' "$PGDG_KEYRING_TMP"; then
+  rm -f -- "$PGDG_KEYRING_TMP"
+  echo "❌ 下载的 PGDG keyring 不是有效的 ASCII-armored OpenPGP 公钥文件。" >&2
+  exit 1
+fi
+chmod 0644 "$PGDG_KEYRING_TMP"
+mv -f -- "$PGDG_KEYRING_TMP" "$PGDG_KEYRING"
+if ! s5m_prepare_pgdg_keyring_read_access "$PGDG_KEYRING"; then
+  exit 1
+fi
 cat > /etc/apt/sources.list.d/pgdg.sources <<PGDGEOF
 Types: deb
 URIs: https://apt.postgresql.org/pub/repos/apt
