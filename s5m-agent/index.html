@@ -87,8 +87,8 @@
         let parsed;
         try { parsed = new URL(item.url); } catch (_) { continue; }
         const type = String(item.type || '');
-        const host = parsed.hostname.toLowerCase();
-        const allowed = parsed.protocol === 'https:' && (
+        const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+        const allowed = parsed.protocol === 'https:' && !parsed.username && !parsed.password && (
           (type === 'telegram' && ['t.me', 'telegram.me'].includes(host)) ||
           (type === 'whatsapp' && ['wa.me', 'api.whatsapp.com'].includes(host)) ||
           (['website', 'docs'].includes(type) && !!host)
