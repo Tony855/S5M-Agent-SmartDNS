@@ -55,25 +55,24 @@ sudo apt-get update
 
 ### 安装
 
+安装入口固定使用 `/root/S5M-Agent-SmartDNS`。生产首次安装必须固定到已验证的正式版本 tag（以下 `vX.Y.Z` 仅为占位，请替换为仓库实际存在的 tag）：
+
 ```bash
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl git
-git clone https://github.com/Tony855/S5M-Agent-SmartDNS.git
-cd Tony855/S5M-Agent-SmartDNS
-sudo bash scripts/install.sh
+sudo git clone https://github.com/Tony855/S5M-Agent-SmartDNS.git /root/S5M-Agent-SmartDNS
+sudo env S5M_INSTALL_REF=vX.Y.Z bash /root/S5M-Agent-SmartDNS/scripts/install.sh
 ```
 
-安装入口会把源码放在 `/root/S5M-Agent-SmartDNS`，并调用分阶段安装器。它安装的是 **S5M-Server 主控**，不会替你部署 Agent 节点容器。不要在已有非 Git 目录或带有未提交修改的安装源目录中强制覆盖。
+如需按不可变版本安装，将 `S5M_INSTALL_REF` 设置为完整 commit SHA；仅开发/临时验证可显式使用 `S5M_INSTALL_REF=main`。安装器会输出最终解析的 commit SHA。已有目录必须是本仓库 Git checkout、origin 匹配且工作区干净；安装器不会自动快进 main，不会覆盖本地修改。首次安装不启用 HTTPS 与启用 HTTPS 是两种互斥方式，不要连续执行两遍安装器。
 
 ### 安装时配置 HTTPS（推荐）
 
-先将域名 A/AAAA 记录指向主控服务器，确保公网 TCP 80/443 可达：
+先将域名 A/AAAA 记录指向主控服务器，确保公网 TCP 80/443 可达，并在首次安装时一次性设置版本、域名和邮箱：
 
 ```bash
-sudo env S5M_DOMAIN=panel.example.com S5M_EMAIL=admin@example.com bash scripts/install.sh
+sudo env S5M_INSTALL_REF=vX.Y.Z S5M_DOMAIN=panel.example.com S5M_EMAIL=admin@example.com bash /root/S5M-Agent-SmartDNS/scripts/install.sh
 ```
 
-替换域名和邮箱。安装器会配置 Nginx、申请 Let's Encrypt 证书、设置 HTTPS 反向代理和续期检查。签发或 HTTPS 健康检查失败时安装器会执行回滚。若已有 HTTPS 配置，先检查现有 Nginx/证书，避免其他站点配置冲突。
+替换为实际正式 tag、域名和邮箱。安装器会配置 Nginx、申请 Let's Encrypt 证书、设置 HTTPS 反向代理和续期检查。签发或 HTTPS 健康检查失败时安装器会执行回滚。若已有 HTTPS 配置，先检查现有 Nginx/证书，避免其他站点配置冲突。
 
 ### 安装后核验
 
