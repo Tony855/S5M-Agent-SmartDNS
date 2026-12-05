@@ -125,7 +125,6 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 				"PATH="+binDir+":"+os.Getenv("PATH"),
 				"MOCK_SMARTDNS="+map[bool]string{true:"1", false:"0"}[smartDNSRunning],
 				"MOCK_MIHOMO="+map[bool]string{true:"1", false:"0"}[len(extra) > 3 && extra[3]],
-				"MOCK_MIHOMO="+map[bool]string{true:"0", false:"1"}[len(extra) > 3 && extra[3]],
 				"MOCK_AGENT_CONFIG="+agentConfig,
 				"MOCK_ROUTE_READY="+map[bool]string{true:"1", false:"0"}[strings.Contains(agentConfig, "\"has_token\":true") && strings.Contains(agentConfig, "\"connected\":true")],
 				"MOCK_DIG_FAIL="+map[bool]string{true:"1", false:"0"}[digFail],
