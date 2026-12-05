@@ -64,6 +64,10 @@ if [ -f /data/smartdns.disabled ]; then
   exit 0
 fi
 
+# Once registration is committed, every Docker healthcheck revalidates the
+# SmartDNS proxy route before probing DNS. This promotes the same container
+# from registration-pending to production-ready without a redeploy.
+ /app/s5m-agent --validate-smartdns-upstream-for-deployment >/dev/null 2>&1 || fail "Mihomo SmartDNS proxy route guard failed"
 pidof smartdns >/dev/null 2>&1 || fail "SmartDNS process is not running"
 
 # Require real A and AAAA address records over both transports.
