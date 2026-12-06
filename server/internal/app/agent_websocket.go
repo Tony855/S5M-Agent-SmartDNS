@@ -1814,35 +1814,58 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 
  // ackAgentWSActivated persists the Agent's post-readiness receipt. The caller
 // has already authenticated and serialized this machine's WebSocket session.
+// ackAgentWSActivated persists the Agent's post-readiness receipt. The caller
+// has already authenticated and serialized this machine's WebSocket session.
 func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error {
-	if strings.TrimSpace(msg.ID) == "" || msg.ConfigGeneration == 0 { return fmt.Errorf("Activated receipt 缺少 request ID 或 generation") }
+	if strings.TrimSpace(msg.ID) == "" || msg.ConfigGeneration == 0 {
+		return fmt.Errorf("Activated receipt 缺少 request ID 或 generation")
+	}
 	validHash := func(value string, optional bool) bool {
-		if value == "" { return optional }
+		if value == "" {
+			return optional
+		}
 		decoded, err := hex.DecodeString(value)
 		return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
 	}
-	if !validHash(msg.AppliedSHA256,false) || !validHash(msg.SmartDNSAppliedSHA256,true) { return fmt.Errorf("Activated receipt digest 无效") }
+	if !validHash(msg.AppliedSHA256, false) || !validHash(msg.SmartDNSAppliedSHA256, true) {
+		return fmt.Errorf("Activated receipt digest 无效")
+	}
 	settings, err := a.store.GetSettings()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	key := "agent_config_transaction_" + machineCode
 	var transaction agentWSConfigTransaction
-	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil { return fmt.Errorf("当前 Agent 没有可激活的配置事务") }
+	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
+		return fmt.Errorf("当前 Agent 没有可激活的配置事务")
+	}
 	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration ||
 		transaction.DesiredSHA256 != msg.AppliedSHA256 || transaction.SmartDNSSHA256 != msg.SmartDNSAppliedSHA256 ||
 		transaction.ApplyState != "applied" || transaction.AppliedSHA256 != msg.AppliedSHA256 ||
 		transaction.SmartDNSAppliedSHA256 != msg.SmartDNSAppliedSHA256 {
 		return fmt.Errorf("Activated receipt 与已确认 Apply 快照不匹配")
 	}
-	if transaction.State == "activated" { return nil }
-	if transaction.State != "applied" { return fmt.Errorf("只有 Applied 状态事务可以进入 Activated") }
+	if transaction.State == "activated" {
+		return nil
+	}
+	if transaction.State != "applied" {
+		return fmt.Errorf("只有 Applied 状态事务可以进入 Activated")
+	}
 	transaction.State = "activated"
 	transaction.ActivatedAt = time.Now().Unix()
 	encoded, err := json.Marshal(transaction)
-	if err != nil { return err }
-	if err := a.store.UpdateSettings(map[string]string{key:string(encoded)}); err != nil { return fmt.Errorf("持久化 Activated 状态失败: %w",err) }
-	a.publishBrowserEvent(map[string]any{"type":"agent.config.updated","machine_code":machineCode,"generation":transaction.Generation,
-		"request_id":transaction.ID,"state":"activated","desired_sha256":transaction.DesiredSHA256,
-		"applied_sha256":transaction.AppliedSHA256,"activated_at":transaction.ActivatedAt})
+	if err != nil {
+		return err
+	}
+	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
+		return fmt.Errorf("持久化 Activated 状态失败: %w", err)
+	}
+	a.publishBrowserEvent(map[string]any{
+		"type": "agent.config.updated", "machine_code": machineCode,
+		"generation": transaction.Generation, "request_id": transaction.ID,
+		"state": "activated", "desired_sha256": transaction.DesiredSHA256,
+		"applied_sha256": transaction.AppliedSHA256, "activated_at": transaction.ActivatedAt,
+	})
 	return nil
 }
 
