@@ -1926,7 +1926,7 @@ func TestHandleSetMachineSmartDNSRoutingStoresPerClientWithoutPersistingRuntimeL
 	if err := store.CreateProxy(&proxy); err != nil { t.Fatal(err) }
 	baseYAML := "mode: rule\\nproxies: []\\nrules:\\n  - MATCH,REJECT\\n"
 	if err := store.SaveNodeConfig("node-a", baseYAML); err != nil { t.Fatal(err) }
-	body := `{"config":"{\\"mode\\":\\"per_client\\",\\"strategy\\":\\"fallback\\",\\"clients\\":[{\\"client_cidr\\":\\"192.168.50.0/24\\",\\"proxy_name\\":\\"node-a-egress\\"}]}" }`
+	body := `{"config":"{\\"mode\\":\\"per_client\\",\\"strategy\\":\\"fallback\\",\\"clients\\":[{\\"client_cidr\\":\\"192.168.50.0/24\\",\\"proxy_name\\":\\"node-a-egress\\"}]}"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/node-a/smartdns-routing", strings.NewReader(body))
 	req.SetPathValue("code","node-a")
 	rec := httptest.NewRecorder()
