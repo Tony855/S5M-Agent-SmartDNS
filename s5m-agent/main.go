@@ -2748,6 +2748,9 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if configResponse.Type == "error" {
 			return recordAgentConfigSyncFailure(controllerWebSocketResponseError("配置请求", configResponse.Message))
 		}
+		if err := validateAgentConfigGenerationForLifecycle(configResponse.ConfigGeneration); err != nil {
+			return recordAgentConfigSyncFailure(err)
+		}
 
 		sendConfigACK := func(applyState, appliedHash, smartDNSAppliedHash, rollbackState, message string) error {
 			if configResponse.ConfigGeneration == 0 {
