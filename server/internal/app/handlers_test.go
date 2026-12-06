@@ -1911,3 +1911,37 @@ func TestHandleSetMachineSmartDNSRoutingOnlyRegeneratesTargetNode(t *testing.T) 
 	}
 }
 
+
+
+func TestHandleSetMachineSmartDNSRoutingStoresPerClientWithoutPersistingRuntimeListeners(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "put-node-per-client-routing.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.db.Close()
+	if err := store.UpdateSettings(map[string]string{
+		"agent_token":"global-token",
+		"agent_machine_node-a":"token-a",
+		"smartdns_enabled_node-a":"true",
+	}); err != nil { t.Fatal(err) }
+	proxy := Proxy{Name:"node-a-egress",Type:"socks5",Server:"192.0.2.10",Port:1080,MachineCode:"node-a",Enabled:true}
+	if err := store.CreateProxy(&proxy); err != nil { t.Fatal(err) }
+	baseYAML := "mode: rule\\nproxies: []\\nrules:\\n  - MATCH,REJECT\\n"
+	if err := store.SaveNodeConfig("node-a", baseYAML); err != nil { t.Fatal(err) }
+	body := `{"config":"{\\"mode\\":\\"per_client\\",\\"strategy\\":\\"fallback\\",\\"clients\\":[{\\"client_cidr\\":\\"192.168.50.0/24\\",\\"proxy_name\\":\\"node-a-egress\\"}]}" }`
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/node-a/smartdns-routing", strings.NewReader(body))
+	req.SetPathValue("code","node-a")
+	rec := httptest.NewRecorder()
+	(&App{store:store}).handleSetMachineSmartDNSRouting(rec,req)
+	if rec.Code != http.StatusOK { t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String()) }
+	raw, err := store.GetSetting("smartdns_routing_config_node-a")
+	if err != nil || !strings.Contains(raw, "192.168.50.0/24") { t.Fatalf("per-client route not persisted: %q err=%v",raw,err) }
+	saved, err := store.GetNodeConfig("node-a")
+	if err != nil || saved == nil || saved.YAML != baseYAML { t.Fatalf("base YAML changed before ingress-gated runtime publication: %#v err=%v",saved,err) }
+}
+
+func TestValidateSmartDNSPerClientRoutingRejectsOverlappingCIDRs(t *testing.T) {
+	proxies := []Proxy{{Name:"egress",MachineCode:"node-a",Enabled:true}}
+	raw := `{"mode":"per_client","strategy":"fallback","clients":[{"client_cidr":"192.168.0.0/16","proxy_name":"egress"},{"client_cidr":"192.168.1.0/24","proxy_name":"egress"}]}`
+	if _, err := validateSmartDNSRoutingConfig(raw,proxies,"node-a"); err == nil || !strings.Contains(err.Error(),"重叠") {
+		t.Fatalf("overlapping CIDRs must be rejected, got %v",err)
+	}
+}
