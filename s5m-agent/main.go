@@ -2798,6 +2798,8 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if stateErr != nil || lifecycleState.Mode != agentRuntimeManagedPending ||
 				lifecycleState.Generation != configResponse.ConfigGeneration ||
 				lifecycleState.PendingRequestID != configRequestID ||
+				lifecycleState.PendingPolicySHA256 != configResponse.SHA256 ||
+				lifecycleState.PendingSmartDNSSHA256 != configResponse.SmartDNSSHA256 ||
 				lifecycleState.AppliedGeneration != configResponse.ConfigGeneration ||
 				lifecycleState.AppliedSHA256 != configResponse.SHA256 ||
 				lifecycleState.AppliedSmartDNSSHA256 != configResponse.SmartDNSSHA256 ||
@@ -2831,6 +2833,8 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if stateErr != nil || lifecycleState.Mode != agentRuntimeManagedPending ||
 				lifecycleState.Generation != configResponse.ConfigGeneration ||
 				lifecycleState.PendingRequestID != configRequestID ||
+				lifecycleState.PendingPolicySHA256 != configResponse.SHA256 ||
+				lifecycleState.PendingSmartDNSSHA256 != configResponse.SmartDNSSHA256 ||
 				configResponse.ApplyState != "failed" {
 				_ = lockAgentRuntimeLifecycle("Master failed receipt does not match local pending transaction")
 				return recordAgentConfigSyncFailure(fmt.Errorf("主控端失败结果与本地 Pending 事务不匹配，Agent 已锁定"))
