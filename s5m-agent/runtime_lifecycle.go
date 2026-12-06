@@ -76,7 +76,7 @@ func validateAgentRuntimeLifecycleState(s agentRuntimeLifecycleState) error {
 		return fmt.Errorf("%w: Managed mode lacks an activated policy generation", errAgentRuntimeStateCorrupt)
 	}
 	if s.Mode == agentRuntimeManagedPending {
-		if s.PendingFrom != agentRuntimeBootstrapDirect && s.PendingFrom != agentRuntimeManaged {
+		if s.PendingFrom != agentRuntimeBootstrapDirect && s.PendingFrom != agentRuntimeManaged && s.PendingFrom != agentRuntimeLocked {
 			return fmt.Errorf("%w: invalid pending source mode", errAgentRuntimeStateCorrupt)
 		}
 		if s.PendingFrom == agentRuntimeBootstrapDirect && s.EverManaged {
@@ -141,18 +141,23 @@ func initializeAgentRuntimeLifecycleState() error {
 	if !os.IsNotExist(err) {
 		return fmt.Errorf("refusing to replace invalid Agent runtime state: %w", err)
 	}
-	if _, bindingErr := readSmartDNSFileNoFollow(filepath.Join(mihomoHome(), "agent.json"), 64<<10); bindingErr == nil {
-		return fmt.Errorf("%w: lifecycle state is missing on a bound Agent; Bootstrap Direct is forbidden", errAgentRuntimeStateCorrupt)
-	} else if !os.IsNotExist(bindingErr) {
+	_, bindingErr := readSmartDNSFileNoFollow(filepath.Join(mihomoHome(), "agent.json"), 64<<10)
+	if bindingErr != nil && !os.IsNotExist(bindingErr) {
 		return fmt.Errorf("cannot establish clean unbound installation: %w", bindingErr)
 	}
 	state = agentRuntimeLifecycleState{
-		SchemaVersion:   agentRuntimeStateSchemaVersion,
-		Mode:            agentRuntimeBootstrapDirect,
-		Capability:      currentAgentRuntimeCapability(),
-		Generation:      0,
-		AppliedGeneration: 0,
-		AcknowledgedGeneration: 0,
+		SchemaVersion: agentRuntimeStateSchemaVersion,
+		Capability:    currentAgentRuntimeCapability(),
+	}
+	if bindingErr == nil {
+		// Existing bound volumes predate the lifecycle record. Never infer
+		// Bootstrap permission from missing metadata: quarantine them until a
+		// fresh, higher-generation Master policy is validated and applied.
+		state.Mode = agentRuntimeLocked
+		state.EverManaged = true
+		state.PolicyActivated = true
+	} else {
+		state.Mode = agentRuntimeBootstrapDirect
 	}
 	return writeAgentRuntimeLifecycleState(state)
 }
@@ -173,7 +178,7 @@ func beginAgentManagedPolicyApply(generation uint64) error {
 	if generation == 0 || generation <= state.Generation {
 		return fmt.Errorf("policy generation must be strictly greater than the persisted generation")
 	}
-	if state.Mode != agentRuntimeBootstrapDirect && state.Mode != agentRuntimeManaged {
+	if state.Mode != agentRuntimeBootstrapDirect && state.Mode != agentRuntimeManaged && state.Mode != agentRuntimeLocked {
 		return fmt.Errorf("Agent lifecycle mode %q does not accept a policy apply", state.Mode)
 	}
 	if state.Mode == agentRuntimeBootstrapDirect && state.EverManaged {
@@ -216,6 +221,11 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool) error {
 		return fmt.Errorf("no Managed policy apply is pending")
 	}
 	if !rollbackSucceeded {
+		state.Mode = agentRuntimeLocked
+		state.PendingFrom = ""
+		return writeAgentRuntimeLifecycleState(state)
+	}
+	if state.PendingFrom == agentRuntimeLocked {
 		state.Mode = agentRuntimeLocked
 		state.PendingFrom = ""
 		return writeAgentRuntimeLifecycleState(state)
