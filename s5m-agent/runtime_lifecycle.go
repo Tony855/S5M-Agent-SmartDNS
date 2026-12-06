@@ -42,6 +42,8 @@ type agentRuntimeLifecycleState struct {
 	PendingPolicySHA256 string `json:"pending_policy_sha256,omitempty"`
 	PendingSmartDNSSHA256 string `json:"pending_smartdns_sha256,omitempty"`
 	PendingFrom agentRuntimeMode `json:"pending_from,omitempty"`
+	LastActivatedRequestID string `json:"last_activated_request_id,omitempty"`
+	ActivationReceiptPending bool `json:"activation_receipt_pending,omitempty"`
 	Capability string `json:"capability"`
 }
 
@@ -328,9 +330,25 @@ func activateAgentManagedPolicy(generation uint64, requestID, digest string) err
 	state.LastKnownGoodSHA256 = digest
 	state.LastKnownGoodSmartDNSSHA256 = state.AppliedSmartDNSSHA256
 	state.LastKnownGoodGeneration = generation
+	state.LastActivatedRequestID = requestID
+	state.ActivationReceiptPending = true
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
 	state.PendingSmartDNSSHA256 = ""
+	return writeAgentRuntimeLifecycleState(state)
+}
+
+// acknowledgeAgentManagedActivationReceipt clears the retry latch only after the
+// controller confirms this exact locally activated generation and digest pair.
+func acknowledgeAgentManagedActivationReceipt(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { return err }
+	if state.Mode != agentRuntimeManaged || !state.ActivationReceiptPending ||
+		state.ActivatedGeneration != generation || state.LastActivatedRequestID != requestID ||
+		state.PolicySHA256 != policyDigest || state.LastKnownGoodSmartDNSSHA256 != smartDNSDigest {
+		return fmt.Errorf("controller activation receipt acknowledgement does not match the locally activated generation")
+	}
+	state.ActivationReceiptPending = false
 	return writeAgentRuntimeLifecycleState(state)
 }
 
