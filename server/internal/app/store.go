@@ -923,6 +923,8 @@ type NodeConfig struct {
 	MachineCode string `json:"machine_code"`
 	YAML        string `json:"config_yaml"`
 	UpdatedAt   string `json:"updated_at"`
+	NeedsReview bool   `json:"needs_review,omitempty"`
+	ReviewReason string `json:"review_reason,omitempty"`
 }
 
 func (s *Store) GetNodeConfig(machineCode string) (*NodeConfig, error) {

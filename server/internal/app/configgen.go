@@ -1293,9 +1293,15 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 			reviewUpdates[machineCode] = ""
 		}
 	}
+	// Persist all review markers in one transaction. A partial batch could leave
+	// some stale Agent policies unmarked after a binding change.
+	reviewSettings := make(map[string]string, len(reviewUpdates))
 	for machineCode, reason := range reviewUpdates {
-		if err := a.store.SetAgentPolicyReview(machineCode, reason); err != nil {
-			return fmt.Errorf("更新机器 %s 的策略复核状态失败: %w", machineCode, err)
+		reviewSettings[agentPolicyReviewSettingPrefix+machineCode] = reason
+	}
+	if len(reviewSettings) > 0 {
+		if err := a.store.UpdateSettings(reviewSettings); err != nil {
+			return fmt.Errorf("原子更新 Agent 策略复核状态失败: %w", err)
 		}
 	}
 	return nil
