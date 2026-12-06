@@ -2744,6 +2744,10 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			SmartDNSYAML   string `json:"smartdns_yaml"`
 			IngressContract *smartDNSPerClientIngressContract `json:"ingress_contract,omitempty"`
 			ConfigGeneration uint64 `json:"config_generation"`
+			ApplyState string `json:"apply_state"`
+			AppliedSHA256 string `json:"applied_sha256"`
+			SmartDNSAppliedSHA256 string `json:"smartdns_applied_sha256"`
+			RollbackState string `json:"rollback_state"`
 			Message        string `json:"message"`
 		}
 		if err := readAgentWSJSONStrict(conn, &configResponse, 90*time.Second); err != nil {
@@ -2789,6 +2793,65 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			return nil
 		}
 		switch configResponse.Type {
+		case "config.acknowledged":
+			lifecycleState, stateErr := readAgentRuntimeLifecycleState()
+			if stateErr != nil || lifecycleState.Mode != agentRuntimeManagedPending ||
+				lifecycleState.Generation != configResponse.ConfigGeneration ||
+				lifecycleState.PendingRequestID != configRequestID ||
+				lifecycleState.AppliedGeneration != configResponse.ConfigGeneration ||
+				lifecycleState.AppliedSHA256 != configResponse.SHA256 ||
+				lifecycleState.AppliedSmartDNSSHA256 != configResponse.SmartDNSSHA256 ||
+				configResponse.AppliedSHA256 != configResponse.SHA256 ||
+				configResponse.SmartDNSAppliedSHA256 != configResponse.SmartDNSSHA256 {
+				_ = lockAgentRuntimeLifecycle("Master reports durable ACK but local pending Applied snapshot does not match")
+				return recordAgentConfigSyncFailure(fmt.Errorf("主控端已持久化 ACK，但本地 Pending/Applied 摘要不匹配，Agent 已锁定"))
+			}
+			currentConfig, readErr := configHashSource()
+			if readErr != nil || controllerConfigHash(currentConfig) != configResponse.SHA256 {
+				_ = lockAgentRuntimeLifecycle("Master ACK recovery found active Mihomo bytes do not match")
+				return recordAgentConfigSyncFailure(fmt.Errorf("恢复主控 ACK 时本地 Mihomo 配置摘要不匹配，Agent 已锁定"))
+			}
+			if configResponse.SmartDNSSHA256 != "" {
+				currentSmartDNS, smartErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
+				if smartErr != nil || controllerConfigHash(currentSmartDNS) != configResponse.SmartDNSSHA256 {
+					_ = lockAgentRuntimeLifecycle("Master ACK recovery found active SmartDNS bytes do not match")
+					return recordAgentConfigSyncFailure(fmt.Errorf("恢复主控 ACK 时本地 SmartDNS 摘要不匹配，Agent 已锁定"))
+				}
+			}
+			if err := acknowledgeAgentManagedPolicy(configResponse.ConfigGeneration, configRequestID, configResponse.SHA256); err != nil {
+				_ = lockAgentRuntimeLifecycle("cannot persist recovered Master acknowledgement")
+				return recordAgentConfigSyncFailure(fmt.Errorf("恢复主控 ACK 持久化失败，Agent 已锁定: %w", err))
+			}
+			if err := activateAgentManagedPolicy(configResponse.ConfigGeneration, configRequestID, configResponse.SHA256); err != nil {
+				_ = lockAgentRuntimeLifecycle("recovered acknowledged policy failed activation gate")
+				return recordAgentConfigSyncFailure(fmt.Errorf("恢复 Managed 激活失败，Agent 已锁定: %w", err))
+			}
+		case "config.failed":
+			lifecycleState, stateErr := readAgentRuntimeLifecycleState()
+			if stateErr != nil || lifecycleState.Mode != agentRuntimeManagedPending ||
+				lifecycleState.Generation != configResponse.ConfigGeneration ||
+				lifecycleState.PendingRequestID != configRequestID ||
+				configResponse.ApplyState != "failed" {
+				_ = lockAgentRuntimeLifecycle("Master failed receipt does not match local pending transaction")
+				return recordAgentConfigSyncFailure(fmt.Errorf("主控端失败结果与本地 Pending 事务不匹配，Agent 已锁定"))
+			}
+			rollbackVerified := configResponse.RollbackState == "succeeded"
+			restoredDigest := ""
+			if rollbackVerified && lifecycleState.PendingFrom == agentRuntimeManaged {
+				currentConfig, readErr := configHashSource()
+				currentSmartDNS, smartErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
+				if readErr != nil || smartErr != nil ||
+					controllerConfigHash(currentConfig) != lifecycleState.LastKnownGoodSHA256 ||
+					controllerConfigHash(currentSmartDNS) != lifecycleState.LastKnownGoodSmartDNSSHA256 {
+					rollbackVerified = false
+				} else {
+					restoredDigest = lifecycleState.LastKnownGoodSHA256
+				}
+			}
+			if err := abortAgentManagedPolicyApply(rollbackVerified, restoredDigest); err != nil {
+				_ = lockAgentRuntimeLifecycle("cannot persist recovered failed Apply rollback state")
+				return recordAgentConfigSyncFailure(fmt.Errorf("恢复失败事务回滚状态失败，Agent 已锁定: %w", err))
+			}
 		case "config.unchanged":
 			if err := validateAgentUnchangedConfigForLifecycle(configResponse.ConfigGeneration, configResponse.SHA256, configResponse.SmartDNSSHA256); err != nil {
 				return recordAgentConfigSyncFailure(err)
