@@ -203,3 +203,20 @@ func TestAgentUnchangedConfigRequiresExactActivatedGenerationAndDigests(t *testi
 		})
 	}
 }
+
+func TestAgentSmartDNSSnapshotRequiresPayloadDigestPair(t *testing.T) {
+	valid := testRuntimeDigest('f')
+	cases := []struct { name, payload, digest string; wantErr bool }{
+		{name: "both omitted"},
+		{name: "both supplied", payload: "bind :6053", digest: valid},
+		{name: "payload without digest", payload: "bind :6053", wantErr: true},
+		{name: "digest without payload", digest: valid, wantErr: true},
+		{name: "invalid digest", payload: "bind :6053", digest: "not-a-digest", wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateAgentSmartDNSSnapshotPair(tc.payload, tc.digest)
+			if (err != nil) != tc.wantErr { t.Fatalf("validation error=%v, wantErr=%v", err, tc.wantErr) }
+		})
+	}
+}
