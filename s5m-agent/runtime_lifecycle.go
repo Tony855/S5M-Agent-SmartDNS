@@ -91,6 +91,9 @@ func validateAgentRuntimeLifecycleState(s agentRuntimeLifecycleState) error {
 	if s.PolicyActivated && s.Mode == agentRuntimeBootstrapDirect {
 		return fmt.Errorf("%w: activated policy cannot enter Bootstrap Direct", errAgentRuntimeStateCorrupt)
 	}
+	if s.ActivationReceiptPending && (s.Mode != agentRuntimeManaged || s.ActivatedGeneration == 0 || s.LastActivatedRequestID == "" || s.PolicySHA256 == "") {
+		return fmt.Errorf("%w: activation receipt retry state is incomplete", errAgentRuntimeStateCorrupt)
+	}
 	if s.AcknowledgedGeneration > s.AppliedGeneration || s.AppliedGeneration > s.Generation ||
 		s.ActivatedGeneration > s.AcknowledgedGeneration || s.LastKnownGoodGeneration > s.ActivatedGeneration {
 		return fmt.Errorf("%w: policy generation ordering is invalid", errAgentRuntimeStateCorrupt)
