@@ -206,6 +206,29 @@ func validateAgentConfigGenerationForLifecycle(generation uint64) error {
 	return nil
 }
 
+// validateAgentUnchangedConfigForLifecycle prevents an unchanged response from
+// acknowledging a controller snapshot that is not the Agent's durably activated
+// Managed generation. Bootstrap compatibility is limited to generation zero.
+func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest, smartDNSDigest string) error {
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil {
+		return fmt.Errorf("cannot validate unchanged config against Agent lifecycle state: %w", err)
+	}
+	if generation == 0 {
+		if state.Mode != agentRuntimeBootstrapDirect || state.EverManaged || state.PolicyActivated {
+			return fmt.Errorf("generation-zero unchanged config is forbidden outside first-install Bootstrap Direct mode")
+		}
+		return nil
+	}
+	if state.Mode != agentRuntimeManaged || state.Generation != generation ||
+		state.AppliedGeneration != generation || state.AcknowledgedGeneration != generation ||
+		state.ActivatedGeneration != generation || state.PolicySHA256 != policyDigest ||
+		state.LastKnownGoodSHA256 != policyDigest || state.LastKnownGoodSmartDNSSHA256 != smartDNSDigest {
+		return fmt.Errorf("controller unchanged response does not match the durably active Agent generation and digest set")
+	}
+	return nil
+}
+
 // beginAgentManagedPolicyApply durably reserves a strictly newer generation
 // and binds it to one request and both canonical payload digests before mutation.
 func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
