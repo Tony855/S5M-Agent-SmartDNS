@@ -162,7 +162,7 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 				"MOCK_ROUTE_READY="+map[bool]string{true:"1", false:"0"}[strings.Contains(agentConfig, "\"has_token\":true") && strings.Contains(agentConfig, "\"connected\":true")],
 				"MOCK_DIG_FAIL="+map[bool]string{true:"1", false:"0"}[digFail],
 				"MOCK_DNS_NXDOMAIN="+map[bool]string{true:"1", false:"0"}[mockNXDomain],
-				"MOCK_DNS_NODATA="+map[bool]string{true:"1", false:"0"}[len(extra) > 2 && extra[2]],
+				"MOCK_DNS_NODATA="+map[bool]string{true:"1", false:"0"}[len(extra) == 0 || (len(extra) > 2 && extra[2])],
 			)
 			output, err := cmd.CombinedOutput()
 			if wantSuccess && err != nil {
