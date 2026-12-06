@@ -250,9 +250,6 @@ func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest, s
 func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
-	if generation == 0 || generation <= state.Generation {
-		return fmt.Errorf("policy generation must be strictly greater than the persisted generation")
-	}
 	if requestID == "" || len(requestID) > 128 || !validAgentRuntimeSHA256(policyDigest, false) ||
 		!validAgentRuntimeSHA256(smartDNSDigest, true) {
 		return fmt.Errorf("policy transaction request identity or digest is invalid")
@@ -263,6 +260,9 @@ func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, sm
 			return nil // Resume only the exact durable transaction after reconnect/restart.
 		}
 		return fmt.Errorf("a different Agent policy transaction is already pending")
+	}
+	if generation == 0 || generation <= state.Generation {
+		return fmt.Errorf("policy generation must be strictly greater than the persisted generation")
 	}
 	if state.Mode != agentRuntimeBootstrapDirect && state.Mode != agentRuntimeManaged && state.Mode != agentRuntimeLocked {
 		return fmt.Errorf("Agent lifecycle mode %q does not accept a policy apply", state.Mode)
