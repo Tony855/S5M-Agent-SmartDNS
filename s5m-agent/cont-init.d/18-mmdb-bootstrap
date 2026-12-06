@@ -43,7 +43,7 @@ write_status() {
     printf 'actual_sha256=%s\n' "$actual"
     printf 'previous_state=%s\n' "$previous_state"
     printf 'release_id=%s\n' "$RELEASE_ID"
-    printf 'asset_id=%s\n' "$ASSET_ID"
+    printf 'source_commit=%s\n' "$SOURCE_COMMIT"
     printf 'reason=%s\n' "$reason"
   } >"$status_tmp" || { rm -f "$status_tmp"; return 1; }
   chmod 0600 "$status_tmp" || { rm -f "$status_tmp"; return 1; }

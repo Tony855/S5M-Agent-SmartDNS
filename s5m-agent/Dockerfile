@@ -64,8 +64,7 @@ RUN set -eux; \
         --output /out/Country.mmdb \
         --sha256 "4d6e48b9e08fc4e7c5caa7dcda5f12d56648e515dcfc9303954b27c28963dfd9" \
         --max-bytes 16777216 \
-        --allowed-host raw.githubusercontent.com \
-; then \
+        --allowed-host raw.githubusercontent.com; then \
         break; \
       fi; \
       if [ "$attempt" -eq 3 ]; then echo "S5M_MMDB_STATE=download_failed source_commit=f378ba89c314450fab523fbe913850b54902d8ab" >&2; exit 1; fi; \
