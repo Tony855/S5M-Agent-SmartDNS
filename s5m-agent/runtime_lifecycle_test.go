@@ -22,8 +22,18 @@ func TestAgentRuntimeLifecycleInitializesOnlyCleanUnboundVolume(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(boundDir, "agent.json"), []byte(`{"central_url":"https://controller.example","token":"bound"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := initializeAgentRuntimeLifecycleState(); err == nil {
-		t.Fatal("missing lifecycle state on a bound volume must not grant Bootstrap Direct")
+	if err := initializeAgentRuntimeLifecycleState(); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, err := agentRuntimeBootstrapAllowed(); err != nil || allowed {
+		t.Fatalf("legacy bound volume must be quarantined, not Bootstrap Direct: allowed=%v err=%v", allowed, err)
+	}
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Mode != agentRuntimeLocked || !state.EverManaged {
+		t.Fatalf("legacy bound volume should be locked until policy reapply: %+v", state)
 	}
 }
 
