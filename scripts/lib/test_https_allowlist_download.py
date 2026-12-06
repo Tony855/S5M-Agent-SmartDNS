@@ -157,7 +157,7 @@ class DownloadPolicyTests(unittest.TestCase):
             output = Path(directory) / "Country.mmdb"
             output.write_bytes(b"previous-valid-mmdb")
             response = Response(data, "https://release-assets.githubusercontent.com/asset")
-            with patch.object(downloader.urllib.request, "build_opener", return_value=Opener(response)), \\
+            with patch.object(downloader.urllib.request, "build_opener", return_value=Opener(response)), \
                  patch.object(downloader.os, "fsync", side_effect=OSError("simulated disk failure")):
                 with self.assertRaises(OSError):
                     downloader.download("https://github.com/start", output, hashlib.sha256(data).hexdigest(), self.hosts, 1024)
@@ -169,7 +169,7 @@ class DownloadPolicyTests(unittest.TestCase):
             output = Path(directory) / "Country.mmdb"
             output.write_bytes(b"previous-valid-mmdb")
             response = Response(data, "https://release-assets.githubusercontent.com/asset")
-            with patch.object(downloader.urllib.request, "build_opener", return_value=Opener(response)), \\
+            with patch.object(downloader.urllib.request, "build_opener", return_value=Opener(response)), \
                  patch.object(downloader.os, "replace", side_effect=OSError("simulated rename failure")):
                 with self.assertRaises(OSError):
                     downloader.download("https://github.com/start", output, hashlib.sha256(data).hexdigest(), self.hosts, 1024)
