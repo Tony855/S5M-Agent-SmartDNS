@@ -1213,8 +1213,7 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 		return fmt.Errorf("读取机器授权失败: %w", err)
 	}
 	const prefix = "agent_machine_"
-	configs := make(map[string]string)
-	expectedConfigs := make(map[string]string)
+	reviewUpdates := make(map[string]string)
 	for key, token := range settings {
 		if !strings.HasPrefix(key, prefix) || strings.TrimSpace(token) == "" {
 			continue
@@ -1227,17 +1226,12 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 		if err != nil {
 			return fmt.Errorf("为机器 %s 生成配置失败: %w", machineCode, err)
 		}
-		// Existing complete per-node YAML is authoritative for TUN, DNS, ports and other settings.
-		// Proxy edits refresh only generated proxies/rules and preserve the node's secret.
+		// The last administrator-approved YAML is immutable until an explicit
+		// save/apply. Background synchronization only computes a review candidate.
 		existing, err := a.store.GetNodeConfig(machineCode)
 		if err != nil {
 			return fmt.Errorf("读取机器 %s 的独立配置失败: %w", machineCode, err)
 		}
-		expectedYAML := ""
-		if existing != nil {
-			expectedYAML = existing.YAML
-		}
-		expectedConfigs[machineCode] = expectedYAML
 		if existing != nil && strings.TrimSpace(existing.YAML) != "" {
 			var currentDoc, generatedDoc map[string]any
 			if err := yaml.Unmarshal([]byte(existing.YAML), &currentDoc); err != nil {
@@ -1249,9 +1243,6 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 			if err := yaml.Unmarshal([]byte(generated), &generatedDoc); err != nil {
 				return fmt.Errorf("机器 %s 的生成 YAML 无效: %w", machineCode, err)
 			}
-			// Mihomo must stay in rule mode for managed routing rules to take
-			// effect. A stale/custom "mode: global" would bypass MATCH,REJECT and
-			// silently defeat the node's selected routing policy.
 			if value, ok := generatedDoc["mode"]; ok {
 				currentDoc["mode"] = value
 			}
@@ -1280,8 +1271,6 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 		if err != nil {
 			return fmt.Errorf("机器 %s 的透明代理配置校正失败: %w", machineCode, err)
 		}
-		// The stored per-node DNS block is authoritative for resolver choices,
-		// but not allowed to disable policy-aware routing of those resolvers.
 		generated, err = setAgentDNSRespectRules(generated)
 		if err != nil {
 			return fmt.Errorf("机器 %s 的 DNS 规则路由校正失败: %w", machineCode, err)
@@ -1296,10 +1285,18 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 		if len(doc) == 0 {
 			return fmt.Errorf("机器 %s 的 YAML 内容为空", machineCode)
 		}
-		configs[machineCode] = generated
+		if existing == nil || strings.TrimSpace(existing.YAML) == "" {
+			reviewUpdates[machineCode] = "尚无管理员批准的 Agent YAML；请复核初始策略并显式保存后再 Apply"
+		} else if strings.TrimSpace(generated) != strings.TrimSpace(existing.YAML) {
+			reviewUpdates[machineCode] = "代理授权或路由输入已变化；请复核并显式保存该 Agent 的完整 YAML 后再 Apply"
+		} else {
+			reviewUpdates[machineCode] = ""
+		}
 	}
-	if err := a.store.SaveNodeConfigsIfUnchanged(expectedConfigs, configs); err != nil {
-		return fmt.Errorf("批量保存节点配置失败: %w", err)
+	for machineCode, reason := range reviewUpdates {
+		if err := a.store.SetAgentPolicyReview(machineCode, reason); err != nil {
+			return fmt.Errorf("更新机器 %s 的策略复核状态失败: %w", machineCode, err)
+		}
 	}
 	return nil
 }

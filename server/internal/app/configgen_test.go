@@ -521,8 +521,11 @@ func TestSyncAuthorizedNodeConfigsSkipsUnauthorizedNodeConfigs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read authorized config: %v", err)
 	}
-	if authorized == nil || !strings.Contains(authorized.YAML, "preserve-authorized-secret") || !strings.Contains(authorized.YAML, "mixed-port: 7890") {
-		t.Fatalf("authorized node's custom settings should be preserved while adding the managed 7890 listener: %+v", authorized)
+	if authorized == nil || authorized.YAML != authorizedExisting {
+		t.Fatalf("authorized Agent YAML must remain unchanged pending explicit review: %+v", authorized)
+	}
+	if reason, err := store.AgentPolicyReview("authorized"); err != nil || reason == "" {
+		t.Fatalf("authorized Agent policy must require review: reason=%q err=%v", reason, err)
 	}
 
 	revoked, err := store.GetNodeConfig("revoked")

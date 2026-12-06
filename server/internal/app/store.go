@@ -1059,3 +1059,36 @@ func (s *Store) SaveNodeConfigIfEmpty(machineCode, yamlText string) error {
 		machineCode, yamlText, time.Now().Format(time.RFC3339))
 	return err
 }
+
+
+const agentPolicyReviewSettingPrefix = "agent_policy_review_"
+
+// AgentPolicyReview returns a non-empty reason while the stored approved YAML
+// is stale relative to proxy authorization or routing inputs.
+func (s *Store) AgentPolicyReview(machineCode string) (string, error) {
+	machineCode = strings.TrimSpace(machineCode)
+	if machineCode == "" {
+		return "", fmt.Errorf("Agent machine_code 不能为空")
+	}
+	value, err := s.GetSetting(agentPolicyReviewSettingPrefix + machineCode)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("读取 Agent 策略复核状态失败: %w", err)
+	}
+	return strings.TrimSpace(value), nil
+}
+
+// SetAgentPolicyReview marks an existing policy as requiring explicit review.
+// An empty reason clears the marker after an administrator saves the policy.
+func (s *Store) SetAgentPolicyReview(machineCode, reason string) error {
+	machineCode = strings.TrimSpace(machineCode)
+	if machineCode == "" || len(machineCode) > 64 {
+		return fmt.Errorf("Agent machine_code 无效")
+	}
+	if len(reason) > 512 {
+		return fmt.Errorf("Agent 策略复核原因过长")
+	}
+	return s.UpdateSettings(map[string]string{agentPolicyReviewSettingPrefix + machineCode: strings.TrimSpace(reason)})
+}
