@@ -1,4 +1,7 @@
 name: SmartDNS real-daemon routed client isolation
+concurrency:
+  group: smartdns-real-daemon-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 on:
   push:
     branches: [main]
