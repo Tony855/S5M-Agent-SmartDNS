@@ -81,9 +81,15 @@ func TestAgentRuntimeLifecycleSeparatesAppliedAcknowledgedAndActivated(t *testin
 	if err != nil { t.Fatal(err) }
 	if state.Mode != agentRuntimeManaged || !state.EverManaged || !state.PolicyActivated ||
 		state.AppliedGeneration != 1 || state.AcknowledgedGeneration != 1 || state.ActivatedGeneration != 1 ||
-		state.LastKnownGoodSHA256 != digest || state.LastKnownGoodGeneration != 1 {
-		t.Fatalf("activation must be a distinct final transition: %+v", state)
+		state.LastKnownGoodSHA256 != digest || state.LastKnownGoodGeneration != 1 ||
+		!state.ActivationReceiptPending || state.LastActivatedRequestID != "req-1" {
+		t.Fatalf("activation must persist a pending controller receipt: %+v", state)
 	}
+	if err := acknowledgeAgentManagedActivationReceipt(1,"req-1",digest,smartDigest); err != nil { t.Fatal(err) }
+	state, err = readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if state.ActivationReceiptPending { t.Fatalf("receipt ACK should clear retry latch: %+v",state) }
+	if err := acknowledgeAgentManagedActivationReceipt(1,"req-1",digest,smartDigest); err == nil { t.Fatal("duplicate local receipt ACK after latch cleared must be rejected") }
 }
 
 func TestAgentRuntimeLifecycleRejectsWrongIdentityDigestAndGeneration(t *testing.T) {
