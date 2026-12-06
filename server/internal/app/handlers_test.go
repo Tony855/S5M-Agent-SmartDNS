@@ -1485,6 +1485,33 @@ func TestGetNodeConfigRemovesExplicitProxyListeners(t *testing.T) {
 	}
 }
 
+func TestGetNodeConfigReturnsReviewCandidateWithoutOverwritingApprovedYAML(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	const approved = "mixed-port: 7899\nsecret: keep-approved\ntun:\n  enable: false\ndns:\n  enable: true\n"
+	if err:=app.store.SaveNodeConfig(code,approved);err!=nil{t.Fatal(err)}
+	if err:=app.store.SetAgentPolicyReview(code,"proxy bindings changed; review before Apply");err!=nil{t.Fatal(err)}
+	req:=httptest.NewRequest(http.MethodGet,"/api/v1/nodes/"+code+"/config",nil);req.SetPathValue("code",code)
+	rec:=httptest.NewRecorder();app.handleGetNodeConfig(rec,req)
+	if rec.Code!=http.StatusOK{t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String())}
+	var response NodeConfig
+	if err:=json.Unmarshal(rec.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
+	if !response.NeedsReview||response.ReviewReason==""{t.Fatalf("review marker not returned: %+v",response)}
+	stored,err:=app.store.GetNodeConfig(code);if err!=nil{t.Fatal(err)}
+	if stored==nil||stored.YAML!=approved{t.Fatalf("GET overwrote approved YAML while review was pending: %+v",stored)}
+}
+
+func TestGetNodeConfigDoesNotPersistInitialCandidate(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	req:=httptest.NewRequest(http.MethodGet,"/api/v1/nodes/"+code+"/config",nil);req.SetPathValue("code",code)
+	rec:=httptest.NewRecorder();app.handleGetNodeConfig(rec,req)
+	if rec.Code!=http.StatusOK{t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String())}
+	var response NodeConfig
+	if err:=json.Unmarshal(rec.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
+	if strings.TrimSpace(response.YAML)==""||!response.NeedsReview{t.Fatalf("initial candidate should be returned as unapproved review candidate: %+v",response)}
+	stored,err:=app.store.GetNodeConfig(code);if err!=nil{t.Fatal(err)}
+	if stored!=nil{t.Fatalf("GET must not persist or approve initial candidate: %+v",stored)}
+}
+
 func TestSaveNodeConfigReportsYAMLParseError(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "node-config-yaml-error.db"))
 	if err != nil {
