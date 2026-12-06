@@ -9,6 +9,23 @@ import (
 	"time"
 )
 
+// EnsureAgentIdentity creates or resolves the stable identity for a successfully registered Agent.
+// machine_code remains a unique compatibility key and never grants proxy access by itself.
+func (s *Store) EnsureAgentIdentity(ctx context.Context, machineCode string) (string, error) {
+	machineCode = strings.TrimSpace(machineCode)
+	if machineCode == "" || machineCode == "__GLOBAL__" {
+		return "", fmt.Errorf("Agent machine_code 无效")
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO agent_identities(machine_code) VALUES($1) ON CONFLICT(machine_code) DO NOTHING`, machineCode); err != nil {
+		return "", fmt.Errorf("创建 Agent 稳定身份失败: %w", err)
+	}
+	var agentID string
+	if err := s.db.QueryRowContext(ctx, `SELECT agent_id::text FROM agent_identities WHERE machine_code=$1`, machineCode).Scan(&agentID); err != nil {
+		return "", fmt.Errorf("读取 Agent 稳定身份失败: %w", err)
+	}
+	return agentID, nil
+}
+
 // ProxyAgentBinding is an explicit authorization edge between one proxy and
 // one stable Agent identity. Revoked rows are retained for audit history.
 type ProxyAgentBinding struct {
