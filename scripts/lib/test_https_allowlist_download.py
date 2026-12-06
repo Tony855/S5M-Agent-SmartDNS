@@ -43,10 +43,11 @@ class Opener:
 
 
 class DownloadPolicyTests(unittest.TestCase):
-    hosts = {"github.com", "api.github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+    hosts = {"github.com", "api.github.com", "raw.githubusercontent.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
     def test_all_agent_dockerfiles_use_allowlisted_s6_overlay_downloads(self):
         root = Path(__file__).resolve().parents[2]
+        expected = "4d6e48b9e08fc4e7c5caa7dcda5f12d56648e515dcfc9303954b27c28963dfd9"
         for name in ("Dockerfile", "Dockerfile.smartdns", "Dockerfile.routeros"):
             with self.subTest(dockerfile=name):
                 content = (root / "s5m-agent" / name).read_text(encoding="utf-8")
@@ -57,6 +58,9 @@ class DownloadPolicyTests(unittest.TestCase):
                 self.assertIn('--url "${base}/s6-overlay-${s6_arch}.tar.xz"', content)
                 self.assertIn('--sha256 "${expected_s6_sha256}"', content)
                 self.assertIn("--allowed-host release-assets.githubusercontent.com", content)
+                self.assertIn("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/f378ba89c314450fab523fbe913850b54902d8ab/country.mmdb", content)
+                self.assertIn("--allowed-host raw.githubusercontent.com", content)
+                self.assertNotIn("https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb", content)
                 self.assertNotIn('curl --fail --show-error --silent --location "${base}/s6-overlay-', content)
 
     def test_accepts_only_allowlisted_https_urls(self):
@@ -64,11 +68,13 @@ class DownloadPolicyTests(unittest.TestCase):
             "https://github.com/MetaCubeX/mihomo/releases/download/v1.2.3/asset.gz",
             "https://release-assets.githubusercontent.com/asset",
             "https://objects.githubusercontent.com/asset",
+            "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/f378ba89c314450fab523fbe913850b54902d8ab/country.mmdb",
         ):
             downloader._validate_url(url, self.hosts)
         for url in (
             "http://github.com/asset",
             "https://evil.example/asset",
+            "https://raw.githubusercontent.com.evil.example/asset",
             "https://user@github.com/asset",
             "https://github.com:444/asset",
             "https://github.com/asset#fragment",
@@ -117,7 +123,7 @@ class DownloadPolicyTests(unittest.TestCase):
             opener = Opener(response)
             with patch.object(downloader.urllib.request, "build_opener", return_value=opener):
                 downloader.download(
-                    "https://api.github.com/repos/MetaCubeX/meta-rules-dat/releases/assets/835123985",
+                    "https://api.github.com/repos/example/meta-rules-dat/releases/assets/123",
                     output, digest, self.hosts, 16 * 1024 * 1024,
                     accept="application/octet-stream",
                 )
