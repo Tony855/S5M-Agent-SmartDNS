@@ -209,6 +209,21 @@ func validateAgentConfigGenerationForLifecycle(generation uint64) error {
 // validateAgentUnchangedConfigForLifecycle prevents an unchanged response from
 // acknowledging a controller snapshot that is not the Agent's durably activated
 // Managed generation. Bootstrap compatibility is limited to generation zero.
+// validateAgentSmartDNSSnapshotPair rejects partial SmartDNS snapshots. A
+// digest without bytes (or bytes without a digest) cannot be part of an immutable
+// cross-component Apply transaction.
+func validateAgentSmartDNSSnapshotPair(yamlPayload, digest string) error {
+	hasPayload := strings.TrimSpace(yamlPayload) != ""
+	hasDigest := strings.TrimSpace(digest) != ""
+	if hasPayload != hasDigest {
+		return fmt.Errorf("SmartDNS YAML and SHA-256 must be supplied together")
+	}
+	if hasDigest && !validAgentRuntimeSHA256(strings.TrimSpace(digest), false) {
+		return fmt.Errorf("SmartDNS snapshot SHA-256 is invalid")
+	}
+	return nil
+}
+
 func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest, smartDNSDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil {
