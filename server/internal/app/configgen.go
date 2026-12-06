@@ -1199,97 +1199,56 @@ func (a *App) getOrCreateMihomoSecret(key string) (string, error) {
 // It does not publish or reload the controller's own Mihomo configuration.
 func (a *App) syncAuthorizedNodeConfigs() error {
 	settings, err := a.store.GetSettings()
-	if err != nil {
-		return fmt.Errorf("读取机器授权失败: %w", err)
-	}
+	if err != nil { return fmt.Errorf("读取机器授权失败: %w",err) }
 	const prefix = "agent_machine_"
-	configs := make(map[string]string)
-	expectedConfigs := make(map[string]string)
+	reviewUpdates := make(map[string]string)
 	for key, token := range settings {
-		if !strings.HasPrefix(key, prefix) || strings.TrimSpace(token) == "" {
-			continue
+		if !strings.HasPrefix(key,prefix) || strings.TrimSpace(token)=="" { continue }
+		machineCode := strings.TrimSpace(strings.TrimPrefix(key,prefix))
+		if machineCode=="" { continue }
+		generated,err := a.BuildConfigForMachine(machineCode)
+		if err!=nil { return fmt.Errorf("为机器 %s 生成配置失败: %w",machineCode,err) }
+		existing,err := a.store.GetNodeConfig(machineCode)
+		if err!=nil { return fmt.Errorf("读取机器 %s 的独立配置失败: %w",machineCode,err) }
+		if existing!=nil && strings.TrimSpace(existing.YAML)!="" {
+			var currentDoc,generatedDoc map[string]any
+			if err:=yaml.Unmarshal([]byte(existing.YAML),&currentDoc);err!=nil{return fmt.Errorf("机器 %s 的独立 YAML 无效: %w",machineCode,err)}
+			if len(currentDoc)==0{return fmt.Errorf("机器 %s 的独立 YAML 必须是非空映射",machineCode)}
+			if err:=yaml.Unmarshal([]byte(generated),&generatedDoc);err!=nil{return fmt.Errorf("机器 %s 的生成 YAML 无效: %w",machineCode,err)}
+			if value,ok:=generatedDoc["mode"];ok{currentDoc["mode"]=value}
+			if value,ok:=generatedDoc["proxies"];ok{currentDoc["proxies"]=value}
+			mergedGroups,mergeErr:=mergeManagedProxyGroupValues(currentDoc["proxy-groups"],generatedDoc["proxy-groups"])
+			if mergeErr!=nil{return fmt.Errorf("合并机器 %s 的自定义代理分组失败: %w",machineCode,mergeErr)}
+			if len(mergedGroups)>0{currentDoc["proxy-groups"]=mergedGroups}
+			mergedRules,mergeErr:=mergeManagedRuleValues(currentDoc["rules"],generatedDoc["rules"])
+			if mergeErr!=nil{return fmt.Errorf("合并机器 %s 的自定义规则失败: %w",machineCode,mergeErr)}
+			currentDoc["rules"]=mergedRules
+			marshaled,marshalErr:=yaml.Marshal(currentDoc)
+			if marshalErr!=nil{return fmt.Errorf("序列化机器 %s 的独立配置失败: %w",machineCode,marshalErr)}
+			generated=string(marshaled)
 		}
-		machineCode := strings.TrimSpace(strings.TrimPrefix(key, prefix))
-		if machineCode == "" {
-			continue
-		}
-		generated, err := a.BuildConfigForMachine(machineCode)
-		if err != nil {
-			return fmt.Errorf("为机器 %s 生成配置失败: %w", machineCode, err)
-		}
-		// Existing complete per-node YAML is authoritative for TUN, DNS, ports and other settings.
-		// Proxy edits refresh only generated proxies/rules and preserve the node's secret.
-		existing, err := a.store.GetNodeConfig(machineCode)
-		if err != nil {
-			return fmt.Errorf("读取机器 %s 的独立配置失败: %w", machineCode, err)
-		}
-		expectedYAML := ""
-		if existing != nil {
-			expectedYAML = existing.YAML
-		}
-		expectedConfigs[machineCode] = expectedYAML
-		if existing != nil && strings.TrimSpace(existing.YAML) != "" {
-			var currentDoc, generatedDoc map[string]any
-			if err := yaml.Unmarshal([]byte(existing.YAML), &currentDoc); err != nil {
-				return fmt.Errorf("机器 %s 的独立 YAML 无效: %w", machineCode, err)
-			}
-			if len(currentDoc) == 0 {
-				return fmt.Errorf("机器 %s 的独立 YAML 必须是非空映射", machineCode)
-			}
-			if err := yaml.Unmarshal([]byte(generated), &generatedDoc); err != nil {
-				return fmt.Errorf("机器 %s 的生成 YAML 无效: %w", machineCode, err)
-			}
-			// Mihomo must stay in rule mode for managed routing rules to take
-			// effect. A stale/custom "mode: global" would bypass MATCH,REJECT and
-			// silently defeat the node's selected routing policy.
-			if value, ok := generatedDoc["mode"]; ok {
-				currentDoc["mode"] = value
-			}
-			if value, ok := generatedDoc["proxies"]; ok {
-				currentDoc["proxies"] = value
-			}
-			mergedGroups, mergeErr := mergeManagedProxyGroupValues(currentDoc["proxy-groups"], generatedDoc["proxy-groups"])
-			if mergeErr != nil {
-				return fmt.Errorf("合并机器 %s 的自定义代理分组失败: %w", machineCode, mergeErr)
-			}
-			if len(mergedGroups) > 0 {
-				currentDoc["proxy-groups"] = mergedGroups
-			}
-			mergedRules, mergeErr := mergeManagedRuleValues(currentDoc["rules"], generatedDoc["rules"])
-			if mergeErr != nil {
-				return fmt.Errorf("合并机器 %s 的自定义规则失败: %w", machineCode, mergeErr)
-			}
-			currentDoc["rules"] = mergedRules
-			marshaled, marshalErr := yaml.Marshal(currentDoc)
-			if marshalErr != nil {
-				return fmt.Errorf("序列化机器 %s 的独立配置失败: %w", machineCode, marshalErr)
-			}
-			generated = string(marshaled)
-		}
-		generated, err = normalizeAgentProxyConfig(generated)
-		if err != nil {
-			return fmt.Errorf("机器 %s 的透明代理配置校正失败: %w", machineCode, err)
-		}
-		// The stored per-node DNS block is authoritative for resolver choices,
-		// but not allowed to disable policy-aware routing of those resolvers.
-		generated, err = setAgentDNSRespectRules(generated)
-		if err != nil {
-			return fmt.Errorf("机器 %s 的 DNS 规则路由校正失败: %w", machineCode, err)
-		}
-		if err := validateMihomoProxyGraph(generated, false); err != nil {
-			return fmt.Errorf("机器 %s 的最终 Mihomo 代理图无效: %w", machineCode, err)
-		}
+		generated,err=normalizeAgentProxyConfig(generated)
+		if err!=nil{return fmt.Errorf("机器 %s 的透明代理配置校正失败: %w",machineCode,err)}
+		generated,err=setAgentDNSRespectRules(generated)
+		if err!=nil{return fmt.Errorf("机器 %s 的 DNS 规则路由校正失败: %w",machineCode,err)}
+		if err:=validateMihomoProxyGraph(generated,false);err!=nil{return fmt.Errorf("机器 %s 的最终 Mihomo 代理图无效: %w",machineCode,err)}
 		var doc map[string]any
-		if err := yaml.Unmarshal([]byte(generated), &doc); err != nil {
-			return fmt.Errorf("机器 %s 的 YAML 校验失败: %w", machineCode, err)
-		}
-		if len(doc) == 0 {
-			return fmt.Errorf("机器 %s 的 YAML 内容为空", machineCode)
-		}
-		configs[machineCode] = generated
+		if err:=yaml.Unmarshal([]byte(generated),&doc);err!=nil{return fmt.Errorf("机器 %s 的 YAML 校验失败: %w",machineCode,err)}
+		if len(doc)==0{return fmt.Errorf("机器 %s 的 YAML 内容为空",machineCode)}
+		if existing==nil || strings.TrimSpace(existing.YAML)=="" {
+			reviewUpdates[machineCode]="尚无管理员批准的 Agent YAML；请复核初始策略并显式保存后再 Apply"
+		} else if strings.TrimSpace(generated)!=strings.TrimSpace(existing.YAML) {
+			reviewUpdates[machineCode]="代理授权或路由输入已变化；请复核并显式保存该 Agent 的完整 YAML 后再 Apply"
+		} else { reviewUpdates[machineCode]="" }
 	}
-	if err := a.store.SaveNodeConfigsIfUnchanged(expectedConfigs, configs); err != nil {
-		return fmt.Errorf("批量保存节点配置失败: %w", err)
+	// Persist all review markers in one transaction. A partial batch could leave
+	// some stale Agent policies unmarked after a binding change.
+	reviewSettings := make(map[string]string,len(reviewUpdates))
+	for machineCode,reason:=range reviewUpdates {
+		reviewSettings[agentPolicyReviewSettingPrefix+machineCode]=reason
+	}
+	if len(reviewSettings)>0 {
+		if err:=a.store.UpdateSettings(reviewSettings);err!=nil{return fmt.Errorf("原子更新 Agent 策略复核状态失败: %w",err)}
 	}
 	return nil
 }
