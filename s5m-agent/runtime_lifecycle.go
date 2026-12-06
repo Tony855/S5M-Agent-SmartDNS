@@ -91,7 +91,7 @@ func validateAgentRuntimeLifecycleState(s agentRuntimeLifecycleState) error {
 	if s.PolicyActivated && s.Mode == agentRuntimeBootstrapDirect {
 		return fmt.Errorf("%w: activated policy cannot enter Bootstrap Direct", errAgentRuntimeStateCorrupt)
 	}
-	if s.ActivationReceiptPending && (s.Mode != agentRuntimeManaged || s.ActivatedGeneration == 0 || s.LastActivatedRequestID == "" || s.PolicySHA256 == "") {
+	if s.ActivationReceiptPending && ((s.Mode != agentRuntimeManaged && s.Mode != agentRuntimeLocked) || s.ActivatedGeneration == 0 || s.LastActivatedRequestID == "" || s.PolicySHA256 == "") {
 		return fmt.Errorf("%w: activation receipt retry state is incomplete", errAgentRuntimeStateCorrupt)
 	}
 	if s.AcknowledgedGeneration > s.AppliedGeneration || s.AppliedGeneration > s.Generation ||
@@ -346,7 +346,7 @@ func activateAgentManagedPolicy(generation uint64, requestID, digest string) err
 func acknowledgeAgentManagedActivationReceipt(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
-	if state.Mode != agentRuntimeManaged || !state.ActivationReceiptPending ||
+	if (state.Mode != agentRuntimeManaged && state.Mode != agentRuntimeLocked) || !state.ActivationReceiptPending ||
 		state.ActivatedGeneration != generation || state.LastActivatedRequestID != requestID ||
 		state.PolicySHA256 != policyDigest || state.LastKnownGoodSmartDNSSHA256 != smartDNSDigest {
 		return fmt.Errorf("controller activation receipt acknowledgement does not match the locally activated generation")
