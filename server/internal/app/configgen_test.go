@@ -447,20 +447,11 @@ func TestSyncAuthorizedNodeConfigsDoesNotWriteBatchWhenAnyExistingYAMLIsInvalid(
 	}
 }
 
-func TestSyncAuthorizedNodeConfigsPreservesNodeSettingsAndCanRetry(t *testing.T) {
+func TestSyncAuthorizedNodeConfigsPreservesApprovedYAMLAndRequiresReview(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "node-config-sync.db"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
+	if err != nil { t.Fatalf("OpenStore: %v", err) }
 	defer store.db.Close()
-
-	if err := store.UpdateSettings(map[string]string{
-		"agent_machine_node-a":       "agent-token",
-		"agent_mihomo_secret_node-a": "node-secret",
-		"tun_enable":                 "true",
-	}); err != nil {
-		t.Fatalf("UpdateSettings: %v", err)
-	}
+	if err := store.UpdateSettings(map[string]string{"agent_machine_node-a":"agent-token","agent_mihomo_secret_node-a":"node-secret"}); err != nil { t.Fatal(err) }
 	customYAML := `mode: global
 mixed-port: 7899
 secret: keep-this-secret
@@ -481,52 +472,22 @@ rules:
   - DOMAIN-SUFFIX,custom-node.example,DIRECT
   - MATCH,DIRECT
 `
-	if err := store.SaveNodeConfig("node-a", customYAML); err != nil {
-		t.Fatalf("SaveNodeConfig: %v", err)
+	if err := store.SaveNodeConfig("node-a", customYAML); err != nil { t.Fatal(err) }
+	proxy := &Proxy{Name:"managed-proxy",Mode:"rule",Type:"socks5",Server:"192.0.2.50",Port:1080,MachineCode:"node-a",SourceCIDR:"0.0.0.0/0",Enabled:true}
+	if err := store.CreateProxy(proxy); err != nil { t.Fatal(err) }
+	grantProxyToAgentForTest(t, store, "node-a", proxy.ID)
+	app := &App{store:store}
+	for attempt:=1; attempt<=2; attempt++ {
+		if err:=app.syncAuthorizedNodeConfigs();err!=nil{t.Fatalf("review attempt %d: %v",attempt,err)}
+		got,err:=store.GetNodeConfig("node-a");if err!=nil{t.Fatal(err)}
+		if got==nil||got.YAML!=customYAML{t.Fatalf("approved YAML overwritten on attempt %d: %+v",attempt,got)}
+		reason,err:=store.AgentPolicyReview("node-a");if err!=nil||reason==""{t.Fatalf("attempt %d did not mark changed policy for review: reason=%q err=%v",attempt,reason,err)}
 	}
-	proxy := &Proxy{
-		Name: "managed-proxy", Mode: "rule", Type: "socks5",
-		Server: "192.0.2.50", Port: 1080, MachineCode: "node-a",
-		SourceCIDR: "0.0.0.0/0", Enabled: true,
-	}
-	if err := store.CreateProxy(proxy); err != nil {
-		t.Fatalf("CreateProxy: %v", err)
-	}
-
-	app := &App{store: store}
-	for attempt := 1; attempt <= 2; attempt++ {
-		if err := app.syncAuthorizedNodeConfigs(); err != nil {
-			t.Fatalf("sync attempt %d: %v", attempt, err)
-		}
-		got, err := store.GetNodeConfig("node-a")
-		if err != nil {
-			t.Fatalf("GetNodeConfig attempt %d: %v", attempt, err)
-		}
-		if got == nil {
-			t.Fatalf("node config missing after attempt %d", attempt)
-		}
-		for _, want := range []string{
-			"mode: rule",
-			"allow-lan: false",
-			"secret: keep-this-secret",
-			"enable: false",
-			"listen: 127.0.0.1:5353",
-			"managed-proxy",
-			"CUSTOM-MANUAL",
-			"PROXY",
-			"DOMAIN-SUFFIX,custom-node.example,DIRECT",
-			"MATCH,PROXY",
-		} {
-			if !strings.Contains(got.YAML, want) {
-				t.Errorf("attempt %d: synced YAML lost or omitted %q:\n%s", attempt, want, got.YAML)
-			}
-		}
-		if !strings.Contains(got.YAML, "mixed-port: 7890") || strings.Contains(got.YAML, "port: 7899") || strings.Contains(got.YAML, "stale-proxy") || strings.Contains(got.YAML, "MATCH,OLD-DIRECT") || strings.Contains(got.YAML, "MATCH,DIRECT") {
-			t.Errorf("attempt %d: managed proxy/rule sections were not refreshed:\n%s", attempt, got.YAML)
-		}
-	}
+	candidate,err:=app.BuildConfigForMachine("node-a");if err!=nil{t.Fatal(err)}
+	if !strings.Contains(candidate,"managed-proxy"){t.Fatal("generated candidate should include newly authorized proxy")}
+	if err:=store.SetAgentPolicyReview("node-a","");err!=nil{t.Fatal(err)}
+	reason,err:=store.AgentPolicyReview("node-a");if err!=nil||reason!=""{t.Fatalf("explicit policy save should clear review marker: reason=%q err=%v",reason,err)}
 }
-
 func TestSyncAuthorizedNodeConfigsSkipsUnauthorizedNodeConfigs(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "node-config-authorization.db"))
 	if err != nil {
