@@ -129,7 +129,7 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 		"wget": "#!/bin/sh\nprintf '%s\\n' \"$MOCK_AGENT_CONFIG\"\nexit 0\n",
 		"s5m-agent": "#!/bin/sh\n[ \"$MOCK_ROUTE_READY\" = 1 ] && exit 0\nexit 2\n",
 		"pidof": "#!/bin/sh\ncase \"$1\" in mihomo) [ \"$MOCK_MIHOMO\" = 1 ] ;; smartdns) [ \"$MOCK_SMARTDNS\" = 1 ] ;; *) exit 1 ;; esac\n",
-		"dig": "#!/bin/sh\n[ \"$MOCK_DIG_FAIL\" != 1 ] || exit 1\nif [ \"$MOCK_DNS_NXDOMAIN\" = 1 ]; then case \" $* \" in *\" -p 5353 \"*\" AAAA \"*) echo ';; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN'; exit 0 ;; esac; fi\nif [ \"$MOCK_DNS_NODATA\" = 1 ]; then case \" $* \" in *\" +noall \"*\" AAAA \"*) echo ';; ->>HEADER<<- opcode: QUERY, status: NOERROR'; exit 0 ;; esac; fi\ncase \"$*\" in *+noall*AAAA) echo ';; ->>HEADER<<- opcode: QUERY, status: NOERROR'; exit 0 ;; esac\nfor arg in \"$@\"; do last=\"$arg\"; done\ncase \"$last\" in AAAA) echo 2001:db8::1 ;; *) echo 192.0.2.1 ;; esac\n",
+		"dig": "#!/bin/sh\n[ \"$MOCK_DIG_FAIL\" != 1 ] || exit 1\nport=default\nqtype=\nnoall=0\nprevious=\nfor arg in \"$@\"; do\n  if [ \"$previous\" = -p ]; then port=\"$arg\"; fi\n  case \"$arg\" in A|AAAA) qtype=\"$arg\" ;; +noall) noall=1 ;; esac\n  previous=\"$arg\"\ndone\nif [ \"$MOCK_DNS_NXDOMAIN\" = 1 ] && [ \"$port\" = 5353 ] && [ \"$qtype\" = AAAA ]; then echo ';; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN'; exit 0; fi\nif [ \"$MOCK_DNS_NODATA\" = 1 ] && [ \"$qtype\" = AAAA ] && [ \"$noall\" = 1 ]; then echo ';; ->>HEADER<<- opcode: QUERY, status: NOERROR'; exit 0; fi\ncase \"$qtype\" in AAAA) echo 2001:db8::1 ;; *) echo 192.0.2.1 ;; esac\n",
 	}
 	for name, content := range stubs {
 		path := filepath.Join(binDir, name)
@@ -162,7 +162,7 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 				"MOCK_ROUTE_READY="+map[bool]string{true:"1", false:"0"}[strings.Contains(agentConfig, "\"has_token\":true") && strings.Contains(agentConfig, "\"connected\":true")],
 				"MOCK_DIG_FAIL="+map[bool]string{true:"1", false:"0"}[digFail],
 				"MOCK_DNS_NXDOMAIN="+map[bool]string{true:"1", false:"0"}[mockNXDomain],
-				"MOCK_DNS_NODATA="+map[bool]string{true:"1", false:"0"}[len(extra) > 2 && extra[2]],
+				"MOCK_DNS_NODATA="+map[bool]string{true:"1", false:"0"}[len(extra) == 0 || (len(extra) > 2 && extra[2])],
 			)
 			output, err := cmd.CombinedOutput()
 			if wantSuccess && err != nil {
