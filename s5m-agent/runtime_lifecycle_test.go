@@ -136,6 +136,7 @@ func TestAgentRuntimeLifecycleLKGRestoreRequiresVerifiedDigest(t *testing.T) {
 	if err := markAgentManagedPolicyApplied(1, "req-1", first, ""); err != nil { t.Fatal(err) }
 	if err := acknowledgeAgentManagedPolicy(1, "req-1", first); err != nil { t.Fatal(err) }
 	if err := activateAgentManagedPolicy(1, "req-1", first); err != nil { t.Fatal(err) }
+	if err := acknowledgeAgentManagedActivationReceipt(1, "req-1", first, ""); err != nil { t.Fatal(err) }
 
 	second := testRuntimeDigest('b')
 	if err := beginAgentManagedPolicyApply(2, "req-2", second, ""); err != nil { t.Fatal(err) }
@@ -153,6 +154,7 @@ func TestAgentRuntimeLifecycleLKGRestoreRequiresVerifiedDigest(t *testing.T) {
 	if err := markAgentManagedPolicyApplied(1, "req-1", first, ""); err != nil { t.Fatal(err) }
 	if err := acknowledgeAgentManagedPolicy(1, "req-1", first); err != nil { t.Fatal(err) }
 	if err := activateAgentManagedPolicy(1, "req-1", first); err != nil { t.Fatal(err) }
+	if err := acknowledgeAgentManagedActivationReceipt(1, "req-1", first, ""); err != nil { t.Fatal(err) }
 	if err := beginAgentManagedPolicyApply(2, "req-2", second, ""); err != nil { t.Fatal(err) }
 	if err := abortAgentManagedPolicyApply(true, first); err != nil { t.Fatal(err) }
 	state, err = readAgentRuntimeLifecycleState()
