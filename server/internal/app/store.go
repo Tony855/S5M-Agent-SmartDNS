@@ -910,6 +910,28 @@ type NodeConfig struct {
 	MachineCode string `json:"machine_code"`
 	YAML        string `json:"config_yaml"`
 	UpdatedAt   string `json:"updated_at"`
+	NeedsReview bool   `json:"needs_review,omitempty"`
+	ReviewReason string `json:"review_reason,omitempty"`
+}
+
+const agentPolicyReviewSettingPrefix = "agent_policy_review_"
+
+// AgentPolicyReview returns a non-empty reason while the approved YAML is stale.
+func (s *Store) AgentPolicyReview(machineCode string) (string, error) {
+	machineCode = strings.TrimSpace(machineCode)
+	if machineCode == "" { return "", fmt.Errorf("Agent machine_code 不能为空") }
+	value, err := s.GetSetting(agentPolicyReviewSettingPrefix + machineCode)
+	if err == sql.ErrNoRows { return "", nil }
+	if err != nil { return "", fmt.Errorf("读取 Agent 策略复核状态失败: %w", err) }
+	return strings.TrimSpace(value), nil
+}
+
+// SetAgentPolicyReview marks a node policy as requiring explicit administrator review.
+func (s *Store) SetAgentPolicyReview(machineCode, reason string) error {
+	machineCode = strings.TrimSpace(machineCode)
+	if machineCode == "" || len(machineCode) > 64 { return fmt.Errorf("Agent machine_code 无效") }
+	if len(reason) > 512 { return fmt.Errorf("Agent 策略复核原因过长") }
+	return s.UpdateSettings(map[string]string{agentPolicyReviewSettingPrefix + machineCode: strings.TrimSpace(reason)})
 }
 
 func (s *Store) GetNodeConfig(machineCode string) (*NodeConfig, error) {
