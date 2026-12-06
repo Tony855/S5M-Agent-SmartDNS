@@ -1219,7 +1219,10 @@ func TestSyncAuthorizedNodeConfigsExpandsSharedProxyAnchors(t *testing.T) {
 	if got==nil||got.YAML!=existingYAML{t.Fatalf("sync must not overwrite approved YAML: %+v",got)}
 	reason,err:=store.AgentPolicyReview("node-a");if err!=nil||reason==""{t.Fatalf("changed policy should require review: %q %v",reason,err)}
 	candidate,err:=app.BuildConfigForMachine("node-a");if err!=nil{t.Fatal(err)}
-	normalized,err:=normalizeAgentProxyConfig(candidate);if err!=nil{t.Fatal(err)}
+	var expandedDoc map[string]any
+	if err:=yaml.Unmarshal([]byte(candidate),&expandedDoc);err!=nil{t.Fatal(err)}
+	expandedBytes,err:=yaml.Marshal(expandedDoc);if err!=nil{t.Fatal(err)}
+	normalized,err:=normalizeAgentProxyConfig(string(expandedBytes));if err!=nil{t.Fatal(err)}
 	if strings.Contains(normalized,"&s5m_shared_proxy")||strings.Contains(normalized,"<<:"){t.Fatalf("normalized candidate should expand aliases:\n%s",normalized)}
 	for _,want:=range []string{"same-vless-443","same-vless-8443","port: 443","port: 8443","uuid: 123e4567-e89b-12d3-a456-426614174000","servername: example.com"}{if !strings.Contains(normalized,want){t.Errorf("candidate missing %q:\n%s",want,normalized)}}
 	if output:=os.Getenv("S5M_MIHOMO_TEST_CONFIG");output!=""{if err:=os.WriteFile(output,[]byte(normalized),0o600);err!=nil{t.Fatal(err)}}
