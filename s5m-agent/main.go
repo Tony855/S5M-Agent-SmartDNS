@@ -2800,8 +2800,8 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				// body so operators can diagnose stale Agent builds or payload mutation.
 				return recordAgentConfigSyncFailure(fmt.Errorf("WebSocket 配置 SHA-256 不匹配，拒绝应用（收到=%s，计算=%s，字节数=%d）", strings.TrimSpace(configResponse.SHA256), configHash, len(configResponse.YAML)))
 			}
-			if (configResponse.SmartDNSYAML == "") != (configResponse.SmartDNSSHA256 == "") {
-				return recordAgentConfigSyncFailure(fmt.Errorf("主控端 SmartDNS YAML 与 SHA-256 必须成对提供，拒绝部分快照"))
+			if err := validateAgentSmartDNSSnapshotPair(configResponse.SmartDNSYAML, configResponse.SmartDNSSHA256); err != nil {
+				return recordAgentConfigSyncFailure(err)
 			}
 			smartDNSConfig := localSmartDNS
 			updateSmartDNS := false
