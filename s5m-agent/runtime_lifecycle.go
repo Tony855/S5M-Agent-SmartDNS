@@ -197,8 +197,8 @@ func validateAgentConfigGenerationForLifecycle(generation uint64) error {
 		}
 		return nil
 	}
-	if state.Mode == agentRuntimeManagedPending {
-		return fmt.Errorf("Agent has an unresolved policy transaction; refusing another config generation")
+	if state.Mode == agentRuntimeManagedPending && generation != state.Generation {
+		return fmt.Errorf("Agent has an unresolved policy transaction; only its exact generation may be resumed")
 	}
 	if state.Mode == agentRuntimeLocked {
 		return fmt.Errorf("Agent runtime is Locked; refusing config apply until explicit recovery")
@@ -255,6 +255,13 @@ func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, sm
 	if requestID == "" || len(requestID) > 128 || !validAgentRuntimeSHA256(policyDigest, false) ||
 		!validAgentRuntimeSHA256(smartDNSDigest, true) {
 		return fmt.Errorf("policy transaction request identity or digest is invalid")
+	}
+	if state.Mode == agentRuntimeManagedPending {
+		if state.Generation == generation && state.PendingRequestID == requestID &&
+			state.PendingPolicySHA256 == policyDigest && state.PendingSmartDNSSHA256 == smartDNSDigest {
+			return nil // Resume only the exact durable transaction after reconnect/restart.
+		}
+		return fmt.Errorf("a different Agent policy transaction is already pending")
 	}
 	if state.Mode != agentRuntimeBootstrapDirect && state.Mode != agentRuntimeManaged && state.Mode != agentRuntimeLocked {
 		return fmt.Errorf("Agent lifecycle mode %q does not accept a policy apply", state.Mode)
