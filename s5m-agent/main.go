@@ -2800,6 +2800,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				lifecycleState.PendingRequestID != configRequestID ||
 				lifecycleState.PendingPolicySHA256 != configResponse.SHA256 ||
 				lifecycleState.PendingSmartDNSSHA256 != configResponse.SmartDNSSHA256 ||
+				configResponse.ApplyState != "acknowledged" ||
 				lifecycleState.AppliedGeneration != configResponse.ConfigGeneration ||
 				lifecycleState.AppliedSHA256 != configResponse.SHA256 ||
 				lifecycleState.AppliedSmartDNSSHA256 != configResponse.SmartDNSSHA256 ||
