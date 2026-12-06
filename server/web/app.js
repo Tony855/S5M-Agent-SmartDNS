@@ -793,7 +793,7 @@ createApp({
       if (v === 'dashboard') loadOverview();
       if (v === 'proxies') { loadProxies(); loadAgentsData(); }
       if (v === 'instances') { loadAgentsData(); loadProxies(); }
-      if (v === 'config') { loadAgentsData(); loadSettings(); }
+      if (v === 'config') { loadAgentsData(); loadProxies(); loadSettings(); }
       if (v === 'system') { loadSystemLogs(); loadMainMihomoStatus(); }
     };
 
