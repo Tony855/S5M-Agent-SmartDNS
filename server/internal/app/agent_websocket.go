@@ -1323,7 +1323,7 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				fmt.Printf("agent_ws: request received machine_code=%q type=%q id=%q\n", machineCode, msg.Type, msg.ID)
 			}
 		}
-		if msg.Type == "config.request" || msg.Type == "config.ack" || msg.Type == "command.request" || msg.Type == "command.ack" {
+		if msg.Type == "config.request" || msg.Type == "config.ack" || msg.Type == "config.activated" || msg.Type == "command.request" || msg.Type == "command.ack" {
 			// Serialize each node's operation with revocation, but never hold the
 			// process-wide session mutex across credential or configuration DB I/O.
 			unlockNode := a.lockAgentWSCommand(machineCode)
@@ -1346,6 +1346,8 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.SmartDNSHash)
 			case "config.ack":
 				err = a.ackAgentWSConfig(machineCode, msg)
+			case "config.activated":
+				err = a.ackAgentWSActivated(machineCode, msg)
 			case "command.request":
 				err = a.sendAgentWSCommand(conn, machineCode, msg.ID)
 			case "command.ack":
@@ -1370,11 +1372,10 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if msg.Type == "config.ack" {
-				if err := writeAgentWSJSON(conn, machineCode, map[string]any{
-					"type": "config.acknowledged", "id": msg.ID, "config_generation": msg.ConfigGeneration, "ok": true,
-				}); err != nil {
-					return
-				}
+				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type":"config.acknowledged","id":msg.ID,"config_generation":msg.ConfigGeneration,"ok":true}); err != nil { return }
+			}
+			if msg.Type == "config.activated" {
+				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type":"config.activated.acknowledged","id":msg.ID,"config_generation":msg.ConfigGeneration,"ok":true}); err != nil { return }
 			}
 			continue
 		}
@@ -1738,6 +1739,7 @@ type agentWSConfigTransaction struct {
 	SmartDNSAppliedSHA256 string `json:"smartdns_applied_sha256,omitempty"`
 	Message        string `json:"message,omitempty"`
 	ServerReceivedAt int64 `json:"server_received_at,omitempty"`
+	ActivatedAt int64 `json:"activated_at,omitempty"`
 }
 
 func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
@@ -1769,7 +1771,7 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration {
 		return fmt.Errorf("配置事务 ACK 已过期或不匹配")
 	}
-	if transaction.State == "applied" || transaction.State == "failed" {
+	if transaction.State == "applied" || transaction.State == "activated" || transaction.State == "failed" {
 		if transaction.ApplyState == msg.ApplyState && transaction.RollbackState == msg.RollbackState &&
 			transaction.AppliedSHA256 == msg.AppliedSHA256 && transaction.SmartDNSAppliedSHA256 == msg.SmartDNSAppliedSHA256 {
 			return nil
@@ -1815,6 +1817,61 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 		"state": transaction.ApplyState, "rollback_state": transaction.RollbackState,
 		"desired_sha256": transaction.DesiredSHA256, "applied_sha256": transaction.AppliedSHA256,
 		"server_received_at": transaction.ServerReceivedAt,
+	})
+	return nil
+}
+
+// ackAgentWSActivated persists the Agent's post-readiness receipt. The caller
+// has already authenticated and serialized this machine's WebSocket session.
+func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error {
+	if strings.TrimSpace(msg.ID) == "" || msg.ConfigGeneration == 0 {
+		return fmt.Errorf("Activated receipt 缺少 request ID 或 generation")
+	}
+	validHash := func(value string, optional bool) bool {
+		if value == "" {
+			return optional
+		}
+		decoded, err := hex.DecodeString(value)
+		return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
+	}
+	if !validHash(msg.AppliedSHA256, false) || !validHash(msg.SmartDNSAppliedSHA256, true) {
+		return fmt.Errorf("Activated receipt digest 无效")
+	}
+	settings, err := a.store.GetSettings()
+	if err != nil {
+		return err
+	}
+	key := "agent_config_transaction_" + machineCode
+	var transaction agentWSConfigTransaction
+	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
+		return fmt.Errorf("当前 Agent 没有可激活的配置事务")
+	}
+	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration ||
+		transaction.DesiredSHA256 != msg.AppliedSHA256 || transaction.SmartDNSSHA256 != msg.SmartDNSAppliedSHA256 ||
+		transaction.ApplyState != "applied" || transaction.AppliedSHA256 != msg.AppliedSHA256 ||
+		transaction.SmartDNSAppliedSHA256 != msg.SmartDNSAppliedSHA256 {
+		return fmt.Errorf("Activated receipt 与已确认 Apply 快照不匹配")
+	}
+	if transaction.State == "activated" {
+		return nil
+	}
+	if transaction.State != "applied" {
+		return fmt.Errorf("只有 Applied 状态事务可以进入 Activated")
+	}
+	transaction.State = "activated"
+	transaction.ActivatedAt = time.Now().Unix()
+	encoded, err := json.Marshal(transaction)
+	if err != nil {
+		return err
+	}
+	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
+		return fmt.Errorf("持久化 Activated 状态失败: %w", err)
+	}
+	a.publishBrowserEvent(map[string]any{
+		"type": "agent.config.updated", "machine_code": machineCode,
+		"generation": transaction.Generation, "request_id": transaction.ID,
+		"state": "activated", "desired_sha256": transaction.DesiredSHA256,
+		"applied_sha256": transaction.AppliedSHA256, "activated_at": transaction.ActivatedAt,
 	})
 	return nil
 }
