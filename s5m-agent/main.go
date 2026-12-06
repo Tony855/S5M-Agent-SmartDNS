@@ -2813,6 +2813,16 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				smartDNSConfig = []byte(configResponse.SmartDNSYAML)
 				updateSmartDNS = true
 			}
+			smartDNSTargetHash := ""
+			if smartDNSFeatureSupported() && len(smartDNSConfig) > 0 {
+				smartDNSTargetHash = controllerConfigHash(smartDNSConfig)
+			}
+			if configResponse.ConfigGeneration > 0 {
+				if err := beginAgentManagedPolicyApply(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
+					return recordAgentConfigSyncFailure(err)
+				}
+			}
+
 			var applyErr error
 			if hasPerClientSmartDNSDirectives(smartDNSConfig) {
 				if configResponse.IngressContract == nil {
@@ -2827,7 +2837,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			}
 			if applyErr != nil {
 				setAgentConfigSyncError("Mihomo/SmartDNS 联合配置事务失败: " + applyErr.Error())
-				fmt.Printf("WebSocket 联合配置应用失败: %s\n", safeMihomoValidationDiagnostic([]byte(applyErr.Error())))
+				fmt.Printf("WebSocket 联合配置应用失败: %s\\n", safeMihomoValidationDiagnostic([]byte(applyErr.Error())))
 				appliedHash := ""
 				if currentConfig, readErr := configHashSource(); readErr == nil && len(currentConfig) > 0 {
 					appliedHash = controllerConfigHash(currentConfig)
@@ -2836,14 +2846,53 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				if currentSmartDNS, readErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10); readErr == nil && len(currentSmartDNS) > 0 {
 					smartDNSAppliedHash = controllerConfigHash(currentSmartDNS)
 				}
-				if err := sendConfigACK("failed", appliedHash, smartDNSAppliedHash, configTransactionRollbackState(applyErr), safeMihomoValidationDiagnostic([]byte(applyErr.Error()))); err != nil {
+				rollbackState := configTransactionRollbackState(applyErr)
+				if configResponse.ConfigGeneration > 0 {
+					rollbackVerified := rollbackState == "succeeded"
+					restoredDigest := ""
+					if rollbackVerified {
+						lifecycleState, stateErr := readAgentRuntimeLifecycleState()
+						if stateErr != nil {
+							rollbackVerified = false
+						} else if lifecycleState.PendingFrom == agentRuntimeManaged {
+							if appliedHash != lifecycleState.LastKnownGoodSHA256 || smartDNSAppliedHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
+								rollbackVerified = false
+							} else {
+								restoredDigest = appliedHash
+							}
+						}
+					}
+					if err := abortAgentManagedPolicyApply(rollbackVerified, restoredDigest); err != nil {
+						_ = lockAgentRuntimeLifecycle("failed config apply rollback state could not be persisted")
+						return recordAgentConfigSyncFailure(fmt.Errorf("配置事务失败后无法持久化生命周期回滚状态: %w", err))
+					}
+				}
+				if err := sendConfigACK("failed", appliedHash, smartDNSAppliedHash, rollbackState, safeMihomoValidationDiagnostic([]byte(applyErr.Error()))); err != nil {
 					return recordAgentConfigSyncFailure(err)
 				}
 				break
 			}
+			if configResponse.ConfigGeneration > 0 {
+				if err := markAgentManagedPolicyApplied(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
+					_ = lockAgentRuntimeLifecycle("successful runtime apply could not be durably recorded as Applied")
+					return recordAgentConfigSyncFailure(fmt.Errorf("配置已应用但无法持久化 Applied 状态，Agent 已锁定: %w", err))
+				}
+			}
 			clearAgentConfigSyncError()
-			if err := sendConfigACK("applied", configHash, configResponse.SmartDNSSHA256, "none", "Mihomo/SmartDNS 联合配置事务已完成健康检查并提交"); err != nil {
+			if err := sendConfigACK("applied", configHash, smartDNSTargetHash, "none", "Mihomo/SmartDNS 联合配置事务已完成健康检查并提交"); err != nil {
+				// Keep the durable Pending/Applied state. A reconnect must not silently
+				// issue another generation or claim Managed before Master ACK.
 				return recordAgentConfigSyncFailure(err)
+			}
+			if configResponse.ConfigGeneration > 0 {
+				if err := acknowledgeAgentManagedPolicy(configResponse.ConfigGeneration, configRequestID, configHash); err != nil {
+					_ = lockAgentRuntimeLifecycle("Master acknowledged apply but Agent could not persist acknowledgement")
+					return recordAgentConfigSyncFailure(fmt.Errorf("主控端已确认但 Agent 无法持久化 ACK，Agent 已锁定: %w", err))
+				}
+				if err := activateAgentManagedPolicy(configResponse.ConfigGeneration, configRequestID, configHash); err != nil {
+					_ = lockAgentRuntimeLifecycle("acknowledged policy failed Managed activation gate")
+					return recordAgentConfigSyncFailure(fmt.Errorf("配置已确认但 Managed 激活失败，Agent 已锁定: %w", err))
+				}
 			}
 			fmt.Println("WebSocket 下发的 Mihomo 配置已完成联合健康检查并提交")
 		default:
