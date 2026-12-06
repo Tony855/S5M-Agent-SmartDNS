@@ -75,13 +75,15 @@ func TestBuildConfigForMachineEmptySmartDNSRoutingDefaultsToSharedProxyRoute(t *
 		"smartdns_enabled_node-a": "true",
 		"smartdns_routing_config_node-a": "",
 	})
-	if err := app.store.CreateProxy(&Proxy{
+	proxy := &Proxy{
 		Name: "node-a-out", Mode: "rule", Type: "socks5",
 		Server: "192.0.2.10", Port: 1080, MachineCode: "node-a",
 		SourceCIDR: "0.0.0.0/0", Enabled: true,
-	}); err != nil {
+	}
+	if err := app.store.CreateProxy(proxy); err != nil {
 		t.Fatalf("CreateProxy: %v", err)
 	}
+	grantProxyToAgentForTest(t, app.store, "node-a", proxy.ID)
 	got, err := app.BuildConfigForMachine("node-a")
 	if err != nil {
 		t.Fatalf("BuildConfigForMachine: %v", err)
