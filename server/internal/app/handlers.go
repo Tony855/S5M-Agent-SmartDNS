@@ -467,8 +467,8 @@ func (a *App) handleSetMachineProxyMode(w http.ResponseWriter, r *http.Request) 
 	var in struct { RoutingMode string `json:"routing_mode"` }
 	if err := decode(r, &in); err != nil { writeErr(w, http.StatusBadRequest, "参数错误"); return }
 	if err := a.store.SetMachineProxyMode(code, in.RoutingMode); err != nil { writeErr(w, http.StatusBadRequest, err.Error()); return }
-	if err := a.syncAuthorizedNodeConfigs(); err != nil { writeErr(w, http.StatusInternalServerError, "机器模式已保存，但节点配置同步失败: "+err.Error()); return }
-	writeJSON(w, http.StatusOK, map[string]string{"machine_code": code, "routing_mode": strings.ToLower(strings.TrimSpace(in.RoutingMode)), "message": "机器代理模式已保存并同步"})
+	if err := a.syncAuthorizedNodeConfigs(); err != nil { writeErr(w, http.StatusInternalServerError, "机器模式已保存，但策略复核标记失败: "+err.Error()); return }
+	writeJSON(w, http.StatusOK, map[string]string{"machine_code": code, "routing_mode": strings.ToLower(strings.TrimSpace(in.RoutingMode)), "message": "机器代理模式已保存；受影响策略需要管理员复核"})
 }
 
 func (a *App) handleSetMachineSmartDNSEnabled(w http.ResponseWriter, r *http.Request) {
@@ -647,7 +647,7 @@ func (a *App) handleBulkBindProxies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.store.BindProxiesToMachine(in.IDs, in.MachineCode); err != nil { writeErr(w, http.StatusBadRequest, "批量关联失败: "+err.Error()); return }
-	if err := a.syncAuthorizedNodeConfigs(); err != nil { writeErr(w, http.StatusInternalServerError, "代理已关联，但节点配置同步失败: "+err.Error()); return }
+	if err := a.syncAuthorizedNodeConfigs(); err != nil { writeErr(w, http.StatusInternalServerError, "代理已关联，但策略复核标记失败: "+err.Error()); return }
 	writeJSON(w, http.StatusOK, map[string]any{"updated": len(in.IDs), "machine_code": in.MachineCode, "message": "批量关联成功"})
 }
 
@@ -3232,12 +3232,12 @@ func (a *App) handleSaveNodeConfig(w http.ResponseWriter, r *http.Request) {
 // The Agent applies the refreshed config when it next polls the config endpoint.
 func (a *App) handleRetryNodeConfigSync(w http.ResponseWriter, _ *http.Request) {
 	if err := a.syncAuthorizedNodeConfigs(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "节点配置同步失败: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "节点策略复核标记失败: "+err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
-		"message": "已重新生成并保存所有已授权节点的配置；在线 Agent 将在下次拉取时应用",
+		"message": "已重新检查所有已授权 Agent 的候选配置；有变化的策略已标记待复核，未自动覆盖或 Apply",
 	})
 }
 
