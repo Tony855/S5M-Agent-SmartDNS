@@ -2857,28 +2857,31 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 					smartDNSAppliedHash = controllerConfigHash(currentSmartDNS)
 				}
 				rollbackState := configTransactionRollbackState(applyErr)
-				if configResponse.ConfigGeneration > 0 {
-					rollbackVerified := rollbackState == "succeeded"
-					restoredDigest := ""
-					if rollbackVerified {
-						lifecycleState, stateErr := readAgentRuntimeLifecycleState()
-						if stateErr != nil {
+				rollbackVerified := rollbackState == "succeeded"
+				restoredDigest := ""
+				if configResponse.ConfigGeneration > 0 && rollbackVerified {
+					lifecycleState, stateErr := readAgentRuntimeLifecycleState()
+					if stateErr != nil {
+						rollbackVerified = false
+					} else if lifecycleState.PendingFrom == agentRuntimeManaged {
+						if appliedHash != lifecycleState.LastKnownGoodSHA256 || smartDNSAppliedHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
 							rollbackVerified = false
-						} else if lifecycleState.PendingFrom == agentRuntimeManaged {
-							if appliedHash != lifecycleState.LastKnownGoodSHA256 || smartDNSAppliedHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
-								rollbackVerified = false
-							} else {
-								restoredDigest = appliedHash
-							}
+						} else {
+							restoredDigest = appliedHash
 						}
 					}
-					if err := abortAgentManagedPolicyApply(rollbackVerified, restoredDigest); err != nil {
-						_ = lockAgentRuntimeLifecycle("failed config apply rollback state could not be persisted")
-						return recordAgentConfigSyncFailure(fmt.Errorf("配置事务失败后无法持久化生命周期回滚状态: %w", err))
-					}
 				}
+				// Persist the failed receipt at Master before clearing local Pending.
+				// If the socket drops, the durable request ID remains available and
+				// the exact snapshot is redelivered; the same generation is never lost.
 				if err := sendConfigACK("failed", appliedHash, smartDNSAppliedHash, rollbackState, safeMihomoValidationDiagnostic([]byte(applyErr.Error()))); err != nil {
 					return recordAgentConfigSyncFailure(err)
+				}
+				if configResponse.ConfigGeneration > 0 {
+					if err := abortAgentManagedPolicyApply(rollbackVerified, restoredDigest); err != nil {
+						_ = lockAgentRuntimeLifecycle("failed config apply rollback state could not be persisted after durable Master receipt")
+						return recordAgentConfigSyncFailure(fmt.Errorf("主控端已持久化失败结果，但 Agent 无法持久化生命周期回滚状态，Agent 已锁定: %w", err))
+					}
 				}
 				break
 			}
