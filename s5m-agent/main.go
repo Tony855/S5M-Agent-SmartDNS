@@ -2722,6 +2722,13 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			localSmartDNSHash = controllerConfigHash(localSmartDNS)
 		}
 		configRequestID := fmt.Sprintf("cfg-%d", time.Now().UnixNano())
+		if lifecycleState, stateErr := readAgentRuntimeLifecycleState(); stateErr == nil {
+			if lifecycleState.Mode == agentRuntimeManagedPending && lifecycleState.PendingRequestID != "" {
+				configRequestID = lifecycleState.PendingRequestID
+			}
+		} else {
+			return recordAgentConfigSyncFailure(fmt.Errorf("读取 Agent 生命周期状态以恢复待处理 Apply 失败: %w", stateErr))
+		}
 		if err := writeAgentWSJSON(conn, map[string]string{
 			"type": "config.request", "id": configRequestID,
 			"config_sha256": localHash, "smartdns_config_sha256": localSmartDNSHash,
