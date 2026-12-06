@@ -2783,6 +2783,9 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		}
 		switch configResponse.Type {
 		case "config.unchanged":
+			if err := validateAgentUnchangedConfigForLifecycle(configResponse.ConfigGeneration, configResponse.SHA256, configResponse.SmartDNSSHA256); err != nil {
+				return recordAgentConfigSyncFailure(err)
+			}
 			clearAgentConfigSyncError()
 			if err := sendConfigACK("unchanged", configResponse.SHA256, configResponse.SmartDNSSHA256, "none", "本地配置摘要与主控期望一致"); err != nil {
 				return recordAgentConfigSyncFailure(err)
