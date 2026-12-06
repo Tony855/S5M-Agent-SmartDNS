@@ -12,6 +12,25 @@ func testRuntimeDigest(ch byte) string {
 	return string(value)
 }
 
+func TestAgentConfigGenerationRejectsLegacyDowngradeAfterManaged(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MIHOMO_HOME", dir)
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+	if err := validateAgentConfigGenerationForLifecycle(0); err != nil {
+		t.Fatalf("first-install Bootstrap Direct should retain legacy compatibility: %v", err)
+	}
+	if err := beginAgentManagedPolicyApply(1, "req-1", testRuntimeDigest('a'), ""); err != nil { t.Fatal(err) }
+	if err := markAgentManagedPolicyApplied(1, "req-1", testRuntimeDigest('a'), ""); err != nil { t.Fatal(err) }
+	if err := acknowledgeAgentManagedPolicy(1, "req-1", testRuntimeDigest('a')); err != nil { t.Fatal(err) }
+	if err := activateAgentManagedPolicy(1, "req-1", testRuntimeDigest('a')); err != nil { t.Fatal(err) }
+	if err := validateAgentConfigGenerationForLifecycle(0); err == nil {
+		t.Fatal("generation-zero legacy config must be rejected after Managed activation")
+	}
+	if err := validateAgentConfigGenerationForLifecycle(2); err != nil {
+		t.Fatalf("a strictly newer generation should be eligible in Managed mode: %v", err)
+	}
+}
+
 func TestAgentRuntimeLifecycleInitializesOnlyCleanUnboundVolume(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIHOMO_HOME", dir)
