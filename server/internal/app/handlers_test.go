@@ -1579,6 +1579,7 @@ func TestSaveNodeConfigRemovesUnpublishedProxyPort(t *testing.T) {
 		t.Fatalf("UpdateSettings: %v", err)
 	}
 	app := &App{store: store}
+	if err := store.SetAgentPolicyReview(code, "proxy binding changed"); err != nil { t.Fatal(err) }
 	body := `{"config_yaml":"mixed-port: 7899\nsecret: node-secret\ntun:\n  enable: false\ndns:\n  enable: false\n"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/"+code+"/config", strings.NewReader(body))
 	req.SetPathValue("code", code)
@@ -1600,6 +1601,9 @@ func TestSaveNodeConfigRemovesUnpublishedProxyPort(t *testing.T) {
 	}
 	if !strings.Contains(cfg.YAML, "secret: node-secret") {
 		t.Fatalf("unrelated node settings were not preserved: %s", cfg.YAML)
+	}
+	if reason, err := store.AgentPolicyReview(code); err != nil || reason != "" {
+		t.Fatalf("explicit save must clear policy review marker: reason=%q err=%v", reason, err)
 	}
 }
 
