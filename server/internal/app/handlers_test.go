@@ -1924,10 +1924,16 @@ func TestHandleSetMachineSmartDNSRoutingStoresPerClientWithoutPersistingRuntimeL
 	}); err != nil { t.Fatal(err) }
 	proxy := Proxy{Name:"node-a-egress",Type:"socks5",Server:"192.0.2.10",Port:1080,MachineCode:"node-a",Enabled:true}
 	if err := store.CreateProxy(&proxy); err != nil { t.Fatal(err) }
-	baseYAML := "mode: rule\\nproxies: []\\nrules:\\n  - MATCH,REJECT\\n"
+	baseYAML := strings.Join([]string{"mode: rule","proxies: []","rules:","  - MATCH,REJECT",""}, "\n")
 	if err := store.SaveNodeConfig("node-a", baseYAML); err != nil { t.Fatal(err) }
-	body := `{"config":"{\\"mode\\":\\"per_client\\",\\"strategy\\":\\"fallback\\",\\"clients\\":[{\\"client_cidr\\":\\"192.168.50.0/24\\",\\"proxy_name\\":\\"node-a-egress\\"}]}"}`
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/node-a/smartdns-routing", strings.NewReader(body))
+	routingJSON, err := json.Marshal(SmartDNSRoutingConfig{
+		Mode: SmartDNSProxyModePerClient, Strategy: SmartDNSStrategyFallback,
+		Clients: []SmartDNSClientRoute{{ClientCIDR:"192.168.50.0/24",ProxyName:"node-a-egress"}},
+	})
+	if err != nil { t.Fatal(err) }
+	bodyJSON, err := json.Marshal(map[string]string{"config":string(routingJSON)})
+	if err != nil { t.Fatal(err) }
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/node-a/smartdns-routing", bytes.NewReader(bodyJSON))
 	req.SetPathValue("code","node-a")
 	rec := httptest.NewRecorder()
 	(&App{store:store}).handleSetMachineSmartDNSRouting(rec,req)
@@ -1940,8 +1946,13 @@ func TestHandleSetMachineSmartDNSRoutingStoresPerClientWithoutPersistingRuntimeL
 
 func TestValidateSmartDNSPerClientRoutingRejectsOverlappingCIDRs(t *testing.T) {
 	proxies := []Proxy{{Name:"egress",MachineCode:"node-a",Enabled:true}}
-	raw := `{"mode":"per_client","strategy":"fallback","clients":[{"client_cidr":"192.168.0.0/16","proxy_name":"egress"},{"client_cidr":"192.168.1.0/24","proxy_name":"egress"}]}`
-	if _, err := validateSmartDNSRoutingConfig(raw,proxies,"node-a"); err == nil || !strings.Contains(err.Error(),"重叠") {
+	cfg := SmartDNSRoutingConfig{Mode:SmartDNSProxyModePerClient,Strategy:SmartDNSStrategyFallback,Clients:[]SmartDNSClientRoute{
+		{ClientCIDR:"192.168.0.0/16",ProxyName:"egress"},
+		{ClientCIDR:"192.168.1.0/24",ProxyName:"egress"},
+	}}
+	raw, err := json.Marshal(cfg)
+	if err != nil { t.Fatal(err) }
+	if _, err := validateSmartDNSRoutingConfig(string(raw),proxies,"node-a"); err == nil || !strings.Contains(err.Error(),"重叠") {
 		t.Fatalf("overlapping CIDRs must be rejected, got %v",err)
 	}
 }
