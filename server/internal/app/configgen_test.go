@@ -1300,6 +1300,7 @@ func TestSyncAuthorizedNodeConfigsExpandsSharedProxyAnchors(t *testing.T) {
 		if err := store.CreateProxy(&proxy); err != nil {
 			t.Fatalf("CreateProxy(%s): %v", proxy.Name, err)
 		}
+		grantProxyToAgentForTest(t, store, "node-a", proxy.ID)
 	}
 
 	app := &App{store: store}
