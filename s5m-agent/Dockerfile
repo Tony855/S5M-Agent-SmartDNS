@@ -23,7 +23,11 @@ RUN go mod download
 # This compiles the strict per-client ingress contract reader and transaction checks;
 # host-side network/firewall provisioning remains a separate, opt-in host service.
 COPY s5m-agent/*.go ./
+COPY s5m-agent/mmdbverify/ ./mmdbverify/
 RUN mkdir -p /out && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -X main.agentSupportsSmartDNS=false" -o /out/s5m-agent .
+
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/mmdb-verify-target ./mmdbverify \
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/mmdb-verify-build ./mmdbverify
 
 FROM ${ALPINE_IMAGE} AS mihomo-fetch
 ARG TARGETARCH
@@ -48,26 +52,26 @@ RUN set -eux; \
     chmod 0755 /usr/local/bin/mihomo; \
     /usr/local/bin/mihomo -v
 
-FROM ${ALPINE_IMAGE} AS mmdb-fetch
+FROM --platform=$BUILDPLATFORM ${ALPINE_IMAGE} AS mmdb-fetch
 RUN apk add --no-cache ca-certificates python3
 COPY scripts/lib/https-allowlist-download.py /usr/local/bin/https-allowlist-download.py
+COPY --from=agent-builder /out/mmdb-verify-build /usr/local/bin/mmdb-verify
 RUN set -eux; \
     mkdir -p /out; \
     for attempt in 1 2 3; do \
       if python3 /usr/local/bin/https-allowlist-download.py \
-        --url "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb" \
+        --url "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/f378ba89c314450fab523fbe913850b54902d8ab/country.mmdb" \
         --output /out/Country.mmdb \
         --sha256 "4d6e48b9e08fc4e7c5caa7dcda5f12d56648e515dcfc9303954b27c28963dfd9" \
         --max-bytes 16777216 \
-        --allowed-host github.com \
-        --allowed-host release-assets.githubusercontent.com \
-        --allowed-host objects.githubusercontent.com; then \
+        --allowed-host raw.githubusercontent.com; then \
         break; \
       fi; \
-      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      if [ "$attempt" -eq 3 ]; then echo "S5M_MMDB_STATE=download_failed source_commit=f378ba89c314450fab523fbe913850b54902d8ab" >&2; exit 1; fi; \
       sleep "$attempt"; \
     done; \
-    test -s /out/Country.mmdb
+    test -s /out/Country.mmdb || { echo "S5M_MMDB_STATE=download_failed source_commit=f378ba89c314450fab523fbe913850b54902d8ab" >&2; exit 1; }; \
+    /usr/local/bin/mmdb-verify /out/Country.mmdb
 
 FROM ${ALPINE_IMAGE} AS s6-overlay-fetch
 ARG TARGETARCH
@@ -108,6 +112,7 @@ RUN apk add --no-cache ca-certificates tzdata bind-tools \
 COPY --from=s6-overlay-fetch /out/ /
 WORKDIR /app
 COPY --from=agent-builder /out/s5m-agent /app/s5m-agent
+COPY --from=agent-builder /out/mmdb-verify-target /usr/local/bin/mmdb-verify
 COPY --from=mihomo-fetch /usr/local/bin/mihomo /usr/local/bin/mihomo
 COPY --from=mmdb-fetch /out/Country.mmdb /app/Country.mmdb
 COPY s5m-agent/index.html /app/index.html
