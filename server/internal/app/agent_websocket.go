@@ -1811,9 +1811,6 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	return nil
 }
 
-
- // ackAgentWSActivated persists the Agent's post-readiness receipt. The caller
-// has already authenticated and serialized this machine's WebSocket session.
 // ackAgentWSActivated persists the Agent's post-readiness receipt. The caller
 // has already authenticated and serialized this machine's WebSocket session.
 func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error {
