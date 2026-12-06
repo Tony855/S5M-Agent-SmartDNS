@@ -2647,6 +2647,41 @@ func TestAgentWSConfigACKRejectsInvalidAndStaleTransactions(t *testing.T) {
 	}
 }
 
+func TestAgentWSActivatedReceiptRequiresExactAppliedTransaction(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	policyHash := strings.Repeat("a", 64)
+	smartDNSHash := strings.Repeat("b", 64)
+	transaction := agentWSConfigTransaction{
+		ID: "request-activated", Generation: 11, DesiredSHA256: policyHash,
+		SmartDNSSHA256: smartDNSHash, State: "applied", ApplyState: "applied",
+		AppliedSHA256: policyHash, SmartDNSAppliedSHA256: smartDNSHash,
+	}
+	raw, err := json.Marshal(transaction)
+	if err != nil { t.Fatal(err) }
+	if err := app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)}); err != nil { t.Fatal(err) }
+
+	wrong := agentWSMessage{ID:transaction.ID,ConfigGeneration:transaction.Generation,
+		AppliedSHA256:strings.Repeat("c",64),SmartDNSAppliedSHA256:smartDNSHash}
+	if err := app.ackAgentWSActivated(code,wrong); err == nil { t.Fatal("wrong policy digest activation receipt was accepted") }
+
+	valid := agentWSMessage{ID:transaction.ID,ConfigGeneration:transaction.Generation,
+		AppliedSHA256:policyHash,SmartDNSAppliedSHA256:smartDNSHash}
+	if err := app.ackAgentWSActivated(code,valid); err != nil { t.Fatalf("persist activation receipt: %v",err) }
+	if err := app.ackAgentWSActivated(code,valid); err != nil { t.Fatalf("identical activation retry must be idempotent: %v",err) }
+
+	conflict := valid
+	conflict.SmartDNSAppliedSHA256 = strings.Repeat("d",64)
+	if err := app.ackAgentWSActivated(code,conflict); err == nil { t.Fatal("conflicting activation retry was accepted") }
+
+	settings, err := app.store.GetSettings()
+	if err != nil { t.Fatal(err) }
+	var current agentWSConfigTransaction
+	if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&current); err != nil { t.Fatal(err) }
+	if current.State != "activated" || current.ActivatedAt == 0 {
+		t.Fatalf("activation receipt was not durably recorded: %#v",current)
+	}
+}
+
 func TestAgentWSConfigACKRecordsFailureAndAllowsOnlyIdenticalRetry(t *testing.T) {
 	app, code, _ := websocketTestApp(t)
 	pending := agentWSConfigTransaction{
