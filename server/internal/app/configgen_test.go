@@ -2067,6 +2067,7 @@ func TestBuildConfigForMachineExplicitlyEnablesScopedSmartDNSURLTest(t *testing.
 	for i := range proxies {
 		p := proxies[i]
 		if err := store.CreateProxy(&p); err != nil { t.Fatalf("CreateProxy(%s): %v", p.Name, err) }
+		if p.Enabled && (p.MachineCode == "__GLOBAL__" || p.MachineCode == "node-a") { grantProxyToAgentForTest(t, store, "node-a", p.ID) }
 	}
 	got, err := (&App{store: store}).BuildConfigForMachine("node-a")
 	if err != nil { t.Fatalf("BuildConfigForMachine: %v", err) }
@@ -2758,6 +2759,7 @@ func TestBuildConfigForMachineSmartDNSStateOverride(t *testing.T) {
 	if err := store.SetMachineProxyMode("node-a", "rule"); err != nil { t.Fatal(err) }
 	proxy := Proxy{Name: "node-proxy", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "node-a", Enabled: true}
 	if err := store.CreateProxy(&proxy); err != nil { t.Fatal(err) }
+	grantProxyToAgentForTest(t, store, "node-a", proxy.ID)
 	if err := store.UpdateSettings(map[string]string{"smartdns_enabled_node-a": "false"}); err != nil { t.Fatal(err) }
 	app := &App{store: store}
 
