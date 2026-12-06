@@ -45,23 +45,28 @@ class Opener:
 class DownloadPolicyTests(unittest.TestCase):
     hosts = {"github.com", "api.github.com", "raw.githubusercontent.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
-    def test_all_agent_dockerfiles_use_allowlisted_s6_overlay_downloads(self):
+    def test_all_agent_dockerfiles_use_pinned_mmdb_bootstrap(self):
         root = Path(__file__).resolve().parents[2]
         expected = "4d6e48b9e08fc4e7c5caa7dcda5f12d56648e515dcfc9303954b27c28963dfd9"
+        source = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/f378ba89c314450fab523fbe913850b54902d8ab/country.mmdb"
         for name in ("Dockerfile", "Dockerfile.smartdns", "Dockerfile.routeros"):
             with self.subTest(dockerfile=name):
                 content = (root / "s5m-agent" / name).read_text(encoding="utf-8")
+                self.assertIn("FROM --platform=$BUILDPLATFORM", content)
+                self.assertIn("AS mmdb-fetch", content)
                 self.assertIn("COPY scripts/lib/https-allowlist-download.py", content)
-                self.assertIn('python3 /usr/local/bin/https-allowlist-download.py', content)
-                self.assertIn('--url "${base}/s6-overlay-noarch.tar.xz"', content)
-                self.assertIn('--sha256 "${S6_OVERLAY_NOARCH_SHA256}"', content)
-                self.assertIn('--url "${base}/s6-overlay-${s6_arch}.tar.xz"', content)
-                self.assertIn('--sha256 "${expected_s6_sha256}"', content)
-                self.assertIn("--allowed-host release-assets.githubusercontent.com", content)
-                self.assertIn("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/f378ba89c314450fab523fbe913850b54902d8ab/country.mmdb", content)
+                self.assertIn("python3 /usr/local/bin/https-allowlist-download.py", content)
+                self.assertIn(f'--url "{source}"', content)
+                self.assertIn(f'--sha256 "{expected}"', content)
+                self.assertIn("--max-bytes 16777216", content)
                 self.assertIn("--allowed-host raw.githubusercontent.com", content)
-                self.assertNotIn("https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb", content)
-                self.assertNotIn('curl --fail --show-error --silent --location "${base}/s6-overlay-', content)
+                self.assertIn("COPY --from=agent-builder /out/mmdb-verify-build /usr/local/bin/mmdb-verify", content)
+                self.assertIn("COPY --from=agent-builder /out/mmdb-verify-target /usr/local/bin/mmdb-verify", content)
+                self.assertIn("/usr/local/bin/mmdb-verify /out/Country.mmdb", content)
+                self.assertIn("COPY --from=mmdb-fetch /out/Country.mmdb /app/Country.mmdb", content)
+                self.assertIn("18-mmdb-bootstrap", content)
+                self.assertNotIn("releases/download/latest/country.mmdb", content)
+                self.assertNotIn("--allowed-host api.github.com", content)
 
     def test_accepts_only_allowlisted_https_urls(self):
         for url in (
