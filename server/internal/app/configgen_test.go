@@ -1275,15 +1275,22 @@ func TestSyncAuthorizedNodeConfigsExpandsSharedProxyAnchors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNodeConfig: %v", err)
 	}
-	if got == nil {
-		t.Fatal("node config missing after sync")
+	if got == nil || got.YAML != existingYAML {
+		t.Fatalf("approved per-node YAML must remain unchanged until explicit review/save: %+v", got)
 	}
-	if !strings.Contains(got.YAML, "mixed-port: 7890") || strings.Contains(got.YAML, "&s5m_shared_proxy") || strings.Contains(got.YAML, "<<:") {
-		t.Fatalf("saved per-node YAML should contain expanded proxy fields, not merge aliases:\n%s", got.YAML)
+	if reason, err := store.AgentPolicyReview("node-a"); err != nil || reason == "" {
+		t.Fatalf("changed shared-proxy candidate must require review: reason=%q err=%v", reason, err)
+	}
+	candidate, err := app.BuildConfigForMachine("node-a")
+	if err != nil {
+		t.Fatalf("BuildConfigForMachine candidate: %v", err)
+	}
+	candidate, err = normalizeAgentProxyConfig(candidate)
+	if err != nil {
+		t.Fatalf("normalize candidate: %v", err)
 	}
 	for _, want := range []string{
 		"allow-lan: false",
-		"secret: keep-this-secret",
 		"same-vless-443",
 		"same-vless-8443",
 		"port: 443",
@@ -1291,13 +1298,16 @@ func TestSyncAuthorizedNodeConfigsExpandsSharedProxyAnchors(t *testing.T) {
 		"uuid: 123e4567-e89b-12d3-a456-426614174000",
 		"servername: example.com",
 	} {
-		if !strings.Contains(got.YAML, want) {
-			t.Errorf("synced config lost %q:\n%s", want, got.YAML)
+		if !strings.Contains(candidate, want) {
+			t.Errorf("generated candidate lost %q:\n%s", want, candidate)
 		}
 	}
+	if strings.Contains(candidate, "&s5m_shared_proxy") || strings.Contains(candidate, "<<:") {
+		t.Fatalf("normalized candidate must expand shared-proxy aliases:\n%s", candidate)
+	}
 	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(got.YAML), &doc); err != nil {
-		t.Fatalf("synced YAML invalid: %v", err)
+	if err := yaml.Unmarshal([]byte(candidate), &doc); err != nil {
+		t.Fatalf("candidate YAML invalid: %v", err)
 	}
 	proxies, ok := doc["proxies"].([]any)
 	if !ok || len(proxies) != 2 {
@@ -1306,7 +1316,7 @@ func TestSyncAuthorizedNodeConfigsExpandsSharedProxyAnchors(t *testing.T) {
 	wantPorts := []int{443, 8443}
 	wantNames := []string{"same-vless-443", "same-vless-8443"}
 	if output := os.Getenv("S5M_MIHOMO_TEST_CONFIG"); output != "" {
-		if err := os.WriteFile(output, []byte(got.YAML), 0o600); err != nil {
+		if err := os.WriteFile(output, []byte(candidate), 0o600); err != nil {
 			t.Fatalf("write Mihomo integration config: %v", err)
 		}
 	}
@@ -2843,10 +2853,16 @@ func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
 	if err := app.syncAuthorizedNodeConfigs(); err != nil { t.Fatalf("syncAuthorizedNodeConfigs: %v", err) }
 	for code, want := range map[string]struct{ tun, dns, ipv6 bool }{
 		"node-a": {tun: false, dns: true, ipv6: true},
-		"node-b": {tun: true, dns: true, ipv6: true},
+		"node-b": {tun: true, dns: true, ipv6: false},
 	} {
 		saved, err := store.GetNodeConfig(code)
 		if err != nil || saved == nil { t.Fatalf("GetNodeConfig(%s): saved=%+v err=%v", code, saved, err) }
+		if saved.YAML != configs[code] {
+			t.Errorf("%s approved YAML changed during background sync: got %q want %q", code, saved.YAML, configs[code])
+		}
+		if reason, err := store.AgentPolicyReview(code); err != nil || reason == "" {
+			t.Errorf("%s changed candidate must require review: reason=%q err=%v", code, reason, err)
+		}
 		var root map[string]any
 		if err := yaml.Unmarshal([]byte(saved.YAML), &root); err != nil { t.Fatalf("decode %s YAML: %v", code, err) }
 		tun, tunOK := root["tun"].(map[string]any)
