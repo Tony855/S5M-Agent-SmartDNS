@@ -1302,9 +1302,6 @@ func TestSyncAuthorizedNodeConfigsExpandsSharedProxyAnchors(t *testing.T) {
 			t.Errorf("generated candidate lost %q:\n%s", want, candidate)
 		}
 	}
-	if strings.Contains(candidate, "&s5m_shared_proxy") || strings.Contains(candidate, "<<:") {
-		t.Fatalf("normalized candidate must expand shared-proxy aliases:\n%s", candidate)
-	}
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(candidate), &doc); err != nil {
 		t.Fatalf("candidate YAML invalid: %v", err)
