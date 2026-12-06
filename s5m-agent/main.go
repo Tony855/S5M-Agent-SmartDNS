@@ -2839,10 +2839,16 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			restoredDigest := ""
 			if rollbackVerified && lifecycleState.PendingFrom == agentRuntimeManaged {
 				currentConfig, readErr := configHashSource()
-				currentSmartDNS, smartErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
+				currentSmartDNSHash := ""
+				var smartErr error
+				if lifecycleState.LastKnownGoodSmartDNSSHA256 != "" {
+					var currentSmartDNS []byte
+					currentSmartDNS, smartErr = readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
+					if smartErr == nil { currentSmartDNSHash = controllerConfigHash(currentSmartDNS) }
+				}
 				if readErr != nil || smartErr != nil ||
 					controllerConfigHash(currentConfig) != lifecycleState.LastKnownGoodSHA256 ||
-					controllerConfigHash(currentSmartDNS) != lifecycleState.LastKnownGoodSmartDNSSHA256 {
+					currentSmartDNSHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
 					rollbackVerified = false
 				} else {
 					restoredDigest = lifecycleState.LastKnownGoodSHA256
