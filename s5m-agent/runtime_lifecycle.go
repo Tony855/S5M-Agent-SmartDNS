@@ -181,6 +181,31 @@ func agentRuntimeBootstrapAllowed() (bool, error) {
 	return state.Mode == agentRuntimeBootstrapDirect && !state.EverManaged && !state.PolicyActivated, nil
 }
 
+
+// validateAgentConfigGenerationForLifecycle keeps legacy generation-zero
+// compatibility limited to a never-managed Bootstrap Direct installation.
+// Once an Agent has entered Managed (or is recovering/locked/pending), an old
+// controller must not be able to bypass the generation and ACK protocol.
+func validateAgentConfigGenerationForLifecycle(generation uint64) error {
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil {
+		return fmt.Errorf("cannot validate controller config generation against Agent lifecycle state: %w", err)
+	}
+	if generation == 0 {
+		if state.Mode != agentRuntimeBootstrapDirect || state.EverManaged || state.PolicyActivated {
+			return fmt.Errorf("legacy generation-zero config is forbidden outside first-install Bootstrap Direct mode")
+		}
+		return nil
+	}
+	if state.Mode == agentRuntimeManagedPending {
+		return fmt.Errorf("Agent has an unresolved policy transaction; refusing another config generation")
+	}
+	if state.Mode == agentRuntimeLocked {
+		return fmt.Errorf("Agent runtime is Locked; refusing config apply until explicit recovery")
+	}
+	return nil
+}
+
 // beginAgentManagedPolicyApply durably reserves a strictly newer generation
 // and binds it to one request and both canonical payload digests before mutation.
 func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
