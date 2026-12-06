@@ -220,3 +220,27 @@ func TestAgentSmartDNSSnapshotRequiresPayloadDigestPair(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentPendingPolicyTransactionResumesOnlyExactIdentityAfterReconnect(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+	policy := testRuntimeDigest('a')
+	smart := testRuntimeDigest('b')
+	if err := beginAgentManagedPolicyApply(9, "stable-request-9", policy, smart); err != nil { t.Fatal(err) }
+	if err := markAgentManagedPolicyApplied(9, "stable-request-9", policy, smart); err != nil { t.Fatal(err) }
+	if err := validateAgentConfigGenerationForLifecycle(9); err != nil {
+		t.Fatalf("the exact pending generation must be eligible for recovery: %v", err)
+	}
+	if err := beginAgentManagedPolicyApply(9, "stable-request-9", policy, smart); err != nil {
+		t.Fatalf("exact pending transaction must resume idempotently: %v", err)
+	}
+	if err := beginAgentManagedPolicyApply(9, "new-request-9", policy, smart); err == nil {
+		t.Fatal("pending transaction must reject a different request ID")
+	}
+	if err := beginAgentManagedPolicyApply(9, "stable-request-9", testRuntimeDigest('c'), smart); err == nil {
+		t.Fatal("pending transaction must reject a different policy digest")
+	}
+	if err := validateAgentConfigGenerationForLifecycle(10); err == nil {
+		t.Fatal("pending transaction must reject a newer generation before resolution")
+	}
+}
