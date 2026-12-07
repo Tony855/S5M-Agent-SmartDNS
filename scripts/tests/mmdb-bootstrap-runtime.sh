@@ -41,7 +41,12 @@ fi
 if [ -n "${MOCK_MIHOMO_LOCK:-}" ]; then
   if ! mkdir "$MOCK_MIHOMO_LOCK" 2>/dev/null; then
     touch "$MOCK_MIHOMO_OVERLAP"
-    exit 99
+    attempt=0
+    while [ -d "$MOCK_MIHOMO_LOCK" ] && [ "$attempt" -lt 100 ]; do
+      sleep 0.05
+      attempt=$((attempt + 1))
+    done
+    mkdir "$MOCK_MIHOMO_LOCK" 2>/dev/null || exit 99
   fi
   sleep 1
   rmdir "$MOCK_MIHOMO_LOCK"
