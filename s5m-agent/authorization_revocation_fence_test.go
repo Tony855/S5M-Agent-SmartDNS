@@ -88,6 +88,41 @@ func TestAuthorizationRevocationFenceCorruptionFailsClosed(t *testing.T) {
 	}
 }
 
+func TestAuthorizationRevocationFenceRejectsAmbiguousJSONMembers(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	cases := []struct {
+		name string
+		data string
+	}{
+		{
+			name: "duplicate version",
+			data: `{"version":1,"version":1,"event_id":"123e4567-e89b-42d3-a456-426614174000","revoke_epoch":1,"revoked_proxy_ids":[]}`,
+		},
+		{
+			name: "case folded version",
+			data: `{"Version":1,"event_id":"123e4567-e89b-42d3-a456-426614174000","revoke_epoch":1,"revoked_proxy_ids":[]}`,
+		},
+		{
+			name: "non canonical member",
+			data: `{"version":1,"event-id":"123e4567-e89b-42d3-a456-426614174000","revoke_epoch":1,"revoked_proxy_ids":[]}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(authorizationRevocationFencePath(), []byte(tc.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkAuthorizationRevocationFence(); err == nil {
+				t.Fatal("ambiguous or non-canonical fence JSON must fail closed")
+			}
+			if err := os.Remove(authorizationRevocationFencePath()); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestAuthorizationRevocationFenceRejectsSymlinkAndLoosePermissions(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("MIHOMO_HOME", home)
