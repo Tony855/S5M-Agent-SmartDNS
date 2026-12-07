@@ -55,8 +55,8 @@ type agentAuthorizationIsolationEvidence struct {
 }
 
 func validateAgentAuthorizationRevocationMachine(event agentAuthorizationRevocationEvent, localMachineCode string) error {
-	localMachineCode = strings.TrimSpace(localMachineCode)
-	if localMachineCode == "" || strings.TrimSpace(event.MachineCode) != localMachineCode {
+	if localMachineCode == "" || strings.TrimSpace(localMachineCode) != localMachineCode ||
+		event.MachineCode != localMachineCode {
 		return fmt.Errorf("authorization revocation event machine_code does not match this Agent")
 	}
 	return nil
