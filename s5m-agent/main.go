@@ -2740,7 +2740,11 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		case "authorization_revocation.none":
 			// No pending revocation for this authenticated Agent.
 		case "authorization_revoked":
-			if err := json.Unmarshal(mustMarshalAgentWSRaw(revocationWire), &revocationResponse.Event); err != nil {
+			revocationPayload, marshalErr := json.Marshal(revocationWire)
+			if marshalErr != nil {
+				return fmt.Errorf("编码授权撤销事件失败: %w", marshalErr)
+			}
+			if err := json.Unmarshal(revocationPayload, &revocationResponse.Event); err != nil {
 				return fmt.Errorf("解析授权撤销事件失败: %w", err)
 			}
 			receipt, err := applyAgentAuthorizationRevocation(revocationResponse.Event)
