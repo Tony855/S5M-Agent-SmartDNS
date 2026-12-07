@@ -2,10 +2,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"sync"
 )
 
 func sampleAuthorizationFence(epoch uint64, eventID string) authorizationRevocationFence {
@@ -167,5 +169,34 @@ func TestAuthorizationRevocationFencePreservesEmptyProxyIDArray(t *testing.T) {
 	}
 	if !strings.Contains(string(data), `"revoked_proxy_ids":[]`) {
 		t.Fatalf("empty proxy ID array was not preserved as []: %s", data)
+	}
+}
+
+func TestAuthorizationRevocationFenceConcurrentEpochUpdatesRemainMonotonic(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	const writers = 32
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for epoch := uint64(1); epoch <= writers; epoch++ {
+		wg.Add(1)
+		go func(epoch uint64) {
+			defer wg.Done()
+			<-start
+			fence := sampleAuthorizationFence(epoch, fmt.Sprintf("123e4567-e89b-42d3-a456-%012x", epoch))
+			_ = persistAuthorizationRevocationFence(fence)
+		}(epoch)
+	}
+	close(start)
+	wg.Wait()
+
+	got, err := readAuthorizationRevocationFence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RevokeEpoch != writers {
+		t.Fatalf("final revoke epoch = %d, want %d", got.RevokeEpoch, writers)
+	}
+	if got.EventID != fmt.Sprintf("123e4567-e89b-42d3-a456-%012x", writers) {
+		t.Fatalf("final event ID = %q, does not match highest epoch", got.EventID)
 	}
 }
