@@ -131,3 +131,20 @@ func TestAgentRecoveryTicketDoesNotClearBindingWhenNoEventIsDue(t *testing.T) {
 		t.Fatalf("Agent binding must remain until a durable recovery ACK: %v", err)
 	}
 }
+
+
+func TestOperationalAuthorizationRejectionLocksDataPlaneBeforeRecovery(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	if err := lockAgentDataPlaneForAuthorizationRevocation(); err != nil {
+		t.Fatalf("persist fail-closed authorization latch: %v", err)
+	}
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatalf("read locked lifecycle state: %v", err) }
+	if state.Mode != agentRuntimeLocked || !state.EverRevocationFenced {
+		t.Fatalf("lifecycle state after operational auth rejection = %+v; want locked monotonic latch", state)
+	}
+	if err := checkAuthorizationRevocationFence(); err == nil {
+		t.Fatal("missing authoritative Fence file was treated as clear after operational authorization rejection")
+	}
+}
