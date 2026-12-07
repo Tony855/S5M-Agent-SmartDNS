@@ -92,15 +92,3 @@ func rejectDuplicateAgentJSONMembers(data []byte) error {
 	}
 	return nil
 }
-
-func isCanonicalAgentJSONMemberName(value string) bool {
-	if value == "" {
-		return false
-	}
-	for _, char := range value {
-		if !((char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') || char == '_') {
-			return false
-		}
-	}
-	return true
-}
