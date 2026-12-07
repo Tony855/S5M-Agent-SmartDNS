@@ -1,0 +1,148 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+const authorizationRevocationFenceFilename = "authorization-revocation.fence"
+
+var authorizationRevocationEventIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$`)
+
+// authorizationRevocationFence is intentionally independent of agent.json and
+// runtime lifecycle state. Presence blocks data-plane startup across restarts.
+type authorizationRevocationFence struct {
+	Version        int      `json:"version"`
+	EventID        string   `json:"event_id"`
+	RevokeEpoch    uint64   `json:"revoke_epoch"`
+	RevokedProxyIDs []string `json:"revoked_proxy_ids"`
+}
+
+var errAuthorizationRevocationFenceActive = errors.New("Agent authorization revocation fence is active")
+
+func authorizationRevocationFencePath() string {
+	return filepath.Join(mihomoHome(), authorizationRevocationFenceFilename)
+}
+
+func validateAuthorizationRevocationFence(f authorizationRevocationFence) error {
+	if f.Version != 1 {
+		return fmt.Errorf("unsupported authorization revocation fence version %d", f.Version)
+	}
+	if !authorizationRevocationEventIDPattern.MatchString(f.EventID) {
+		return errors.New("authorization revocation fence event_id is invalid")
+	}
+	if f.RevokeEpoch == 0 {
+		return errors.New("authorization revocation fence revoke_epoch must be positive")
+	}
+	if len(f.RevokedProxyIDs) > 4096 {
+		return errors.New("authorization revocation fence contains too many proxy IDs")
+	}
+	seen := make(map[string]struct{}, len(f.RevokedProxyIDs))
+	for _, id := range f.RevokedProxyIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || len(id) > 128 {
+			return errors.New("authorization revocation fence contains an invalid proxy ID")
+		}
+		if _, ok := seen[id]; ok {
+			return fmt.Errorf("authorization revocation fence contains duplicate proxy ID %q", id)
+		}
+		seen[id] = struct{}{}
+	}
+	return nil
+}
+
+// persistAuthorizationRevocationFence is monotonic and idempotent. It refuses
+// corrupt prior state and conflicting event IDs at the same epoch.
+func persistAuthorizationRevocationFence(next authorizationRevocationFence) error {
+	if err := validateAuthorizationRevocationFence(next); err != nil {
+		return err
+	}
+	path := authorizationRevocationFencePath()
+	current, err := readAuthorizationRevocationFence()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("existing authorization revocation fence is unreadable; refusing overwrite: %w", err)
+	}
+	if err == nil {
+		if next.RevokeEpoch < current.RevokeEpoch {
+			return fmt.Errorf("stale authorization revoke epoch %d; current epoch is %d", next.RevokeEpoch, current.RevokeEpoch)
+		}
+		if next.RevokeEpoch == current.RevokeEpoch {
+			if next.EventID != current.EventID {
+				return errors.New("conflicting authorization revocation event at the same epoch")
+			}
+			return nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return fmt.Errorf("create authorization fence directory: %w", err)
+	}
+	sort.Strings(next.RevokedProxyIDs)
+	data, err := json.Marshal(next)
+	if err != nil {
+		return fmt.Errorf("encode authorization revocation fence: %w", err)
+	}
+	if len(data) == 0 || len(data) > 1<<20 {
+		return errors.New("authorization revocation fence exceeds size limit")
+	}
+	if err := atomicWriteFile(path, data, 0600); err != nil {
+		return fmt.Errorf("persist authorization revocation fence: %w", err)
+	}
+	return nil
+}
+
+// readAuthorizationRevocationFence rejects symlinks, non-regular files,
+// permissive modes, unknown fields, trailing JSON and malformed state.
+func readAuthorizationRevocationFence() (authorizationRevocationFence, error) {
+	var f authorizationRevocationFence
+	path := authorizationRevocationFencePath()
+	info, err := os.Lstat(path)
+	if err != nil {
+		return f, err
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return f, errors.New("authorization revocation fence is not a regular file")
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return f, errors.New("authorization revocation fence permissions are too broad")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return f, err
+	}
+	if len(data) == 0 || len(data) > 1<<20 {
+		return f, errors.New("authorization revocation fence has invalid size")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&f); err != nil {
+		return f, fmt.Errorf("decode authorization revocation fence: %w", err)
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return f, errors.New("authorization revocation fence contains trailing JSON")
+	}
+	if err := validateAuthorizationRevocationFence(f); err != nil {
+		return f, err
+	}
+	return f, nil
+}
+
+// checkAuthorizationRevocationFence is the fail-closed service-entrypoint guard.
+// A missing fence means no revocation has been recorded; corrupt state blocks.
+func checkAuthorizationRevocationFence() error {
+	_, err := readAuthorizationRevocationFence()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("authorization revocation fence state is invalid; refusing data-plane startup: %w", err)
+	}
+	return errAuthorizationRevocationFenceActive
+}
