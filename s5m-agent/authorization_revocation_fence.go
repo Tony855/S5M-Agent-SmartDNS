@@ -75,6 +75,14 @@ func persistAuthorizationRevocationFence(next authorizationRevocationFence) erro
 	// Record revocation history in the separate lifecycle file first. If the
 	// process crashes before writing the fence, startup still fails closed.
 	lifecycle, lifecycleErr := readAgentRuntimeLifecycleState()
+	if errors.Is(lifecycleErr, os.ErrNotExist) {
+		// Unit tests and an early authenticated bootstrap event may reach the
+		// fence before the normal cont-init lifecycle initializer has run.
+		if initErr := initializeAgentRuntimeLifecycleState(); initErr != nil {
+			return fmt.Errorf("initialize Agent lifecycle before revocation fence: %w", initErr)
+		}
+		lifecycle, lifecycleErr = readAgentRuntimeLifecycleState()
+	}
 	if lifecycleErr != nil {
 		return fmt.Errorf("cannot persist revocation history without a valid Agent lifecycle state: %w", lifecycleErr)
 	}
