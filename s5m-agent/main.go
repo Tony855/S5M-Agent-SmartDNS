@@ -3518,6 +3518,13 @@ func validateSmartDNSUpstreamRouteForDeploymentBeforeServiceStart() error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--check-authorization-revocation-fence" {
+		if err := checkAuthorizationRevocationFence(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--check-controller-dns" {
 		if err := checkAgentControlPlaneDNS(os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
