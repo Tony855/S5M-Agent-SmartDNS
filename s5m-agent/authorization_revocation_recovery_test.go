@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -82,6 +81,9 @@ func TestAgentRecoveryTicketPollFencesAndACKsBeforeCompletion(t *testing.T) {
 	}))
 	defer server.Close()
 
+	if err := atomicWriteFile(filepath.Join(home, "agent.json"), []byte(`{"central_url":"https://controller.example","token":"operational","recovery_ticket":"recovery-ticket-secret-value"}`), 0600); err != nil {
+		t.Fatalf("seed Agent binding file: %v", err)
+	}
 	cfg := Config{CentralURL: server.URL, RecoveryTicket: "recovery-ticket-secret-value"}
 	completed, err := runAgentRecoveryTicket(cfg)
 	if err != nil { t.Fatalf("run recovery ticket: %v", err) }
@@ -93,12 +95,11 @@ func TestAgentRecoveryTicketPollFencesAndACKsBeforeCompletion(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(mihomoHome(), authorizationRevocationReceiptFilename)); !os.IsNotExist(err) {
 		t.Fatalf("ACK receipt should be cleared only after recovery confirmation; stat err=%v", err)
 	}
-	if _, err := os.Stat(filepath.Join(mihomoHome(), "agent.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(mihomoHome(), "agent.json")); err != nil {
 		// This helper intentionally does not clear binding credentials. The
 		// main connection loop owns that final step after confirmed ACK.
-		if err == nil { t.Fatal("recovery helper unexpectedly removed agent.json") }
+		t.Fatalf("recovery helper removed Agent binding before caller acceptance: %v", err)
 	}
-	_ = fmt.Sprintf("%s", machineCode)
 }
 
 func TestAgentRecoveryTicketDoesNotClearBindingWhenNoEventIsDue(t *testing.T) {
