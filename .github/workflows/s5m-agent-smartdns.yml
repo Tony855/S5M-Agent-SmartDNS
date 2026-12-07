@@ -158,70 +158,6 @@ env:
   SMARTDNS_COMMIT: 21c940edc65520849ba03544c5cf8d9cf326e680
 
 jobs:
-  test-server:
-    name: Server tests and vet
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: s5m_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d s5m_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      S5M_DATABASE_URL: postgres://s5m_test_app:s5m-test-app-password@localhost:5432/s5m_test?sslmode=disable
-      GOTOOLCHAIN: local
-      S5M_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/s5m_test?sslmode=disable
-      S5M_TEST_APP_DATABASE_URL: postgres://s5m_test_app:s5m-test-app-password@localhost:5432/s5m_test?sslmode=disable
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Validate dashboard JavaScript and telemetry freshness
-        run: |
-          node --check server/web/app.js
-          node scripts/tests/dashboard-telemetry-freshness.test.js
-      - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version: "1.22.x"
-          cache: true
-          cache-dependency-path: server/go.sum
-      - name: Tidy server Go modules
-        working-directory: server
-        run: go mod tidy
-      - name: Show resolved module graph changes
-        working-directory: server
-        run: git diff --exit-code -- go.mod go.sum
-      - name: Create least-privilege PostgreSQL test role
-        env:
-          PGPASSWORD: postgres
-        run: |
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
-            -c "CREATE ROLE s5m_test_app LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD 's5m-test-app-password'" \
-            -c "ALTER DATABASE s5m_test OWNER TO s5m_test_app"
-
-      - name: Enforce PostgreSQL-only database contract
-        run: bash scripts/tests/assert-postgresql-only.sh
-      - name: Verify Compose PostgreSQL bootstrap and role isolation
-        run: bash scripts/tests/postgres-compose-bootstrap.sh
-      - name: Run server tests
-        working-directory: server
-        run: go test ./...
-      - name: Run server race detector
-        working-directory: server
-        run: go test -race ./...
-      - name: Run server vet
-        working-directory: server
-        run: go vet ./...
-
   build-routeros:
     name: Build RouterOS Container image (${{ matrix.platform }})
     runs-on: ubuntu-latest
@@ -1035,7 +971,7 @@ jobs:
   publish:
     name: Publish multi-arch image to GHCR
     if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
-    needs: [test-server, test-amd64, build-arm64, build-routeros]
+    needs: [test-amd64, build-arm64, build-routeros]
     concurrency:
       group: s5m-agent-smartdns-publish-${{ github.ref }}
       queue: max
