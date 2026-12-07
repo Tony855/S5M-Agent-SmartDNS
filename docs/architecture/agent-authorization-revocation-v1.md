@@ -585,3 +585,23 @@ recovery implementation must clear the fence only after validating the exact
 superseding authorization revision, Apply generation, Activated receipt, and
 runtime readiness. Unit and workflow validation are still required for this
 follow-up change.
+
+
+## Exact-head implementation audit (2026-12-08, Agent #443)
+
+The current Agent transport implementation uses the existing authenticated operational WebSocket and a serialized poll/response slot (heartbeat ACK -> revocation poll/response -> config request). It does not send unsolicited server frames. The Agent now validates the local machine code, persists the monotonic Fence before waiting for Mihomo/SmartDNS process exit, persists an isolation receipt with the active lease token, and sends an exact ACK.
+
+A lost ACK confirmation is now recoverable on the Agent side: after reconnect, the Agent reads the durable receipt and replays the exact ACK before polling. It binds the confirmation to the replay request ID, event ID and epoch, and removes the receipt only after a positive confirmation plus directory fsync. If the old lease expired, it retains the receipt and polls for a fresh lease for the same pending event. The new receipt round-trip/cleanup test covers the durable local state. This is not yet a cross-repository disconnect/reconnect E2E result.
+
+### Important remaining authorization boundary
+
+The existing operational WebSocket revalidates the operational credential on heartbeat and every request. Therefore, after DeleteAgentBinding removes that credential, the current socket cannot be relied on to complete a poll or ACK, and a disconnected Agent cannot reconnect through that credential. The current poll/ACK path is suitable for grant-set reductions that retain the Agent operational credential; it is not a complete delivery path for credential deletion or Agent removal.
+
+The separate revocation-only ticket described above remains mandatory for credential deletion and offline delivery. No current-head implementation claim is made for ticket issuance, root-owned Agent ticket storage, a revocation-only endpoint, ticket rotation/consumption, or its PostgreSQL 17 authorization tests. This is a hard merge blocker, not an optional future enhancement.
+
+### Current validation boundary
+
+- Master #394 latest head: Installer Validation passed; SmartDNS real-daemon workflow is still running.
+- Agent #443 latest head: Installer Validation was queued after the reconnect replay changes; no job result is available yet.
+- Agent unit tests and Master/Agent cross-repository PostgreSQL 17 E2E have not been observed passing on these exact coordinated heads.
+- No PR is ready to merge until credential-deletion recovery transport, process-stop integration, duplicate/stale-event, Apply/Revoke race and mixed-version E2E gates are green.
