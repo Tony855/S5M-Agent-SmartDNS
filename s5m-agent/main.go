@@ -2748,9 +2748,8 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if replayAck.Type == "authorization_revocation.acknowledged" &&
 				replayAck.EventID == pendingRevocationReceipt.EventID &&
 				replayAck.RevokeEpoch == pendingRevocationReceipt.RevokeEpoch && replayAck.OK {
-				if err := clearPendingAgentAuthorizationRevocationReceipt(); err != nil {
-					return err
-				}
+				// Keep this durable ACK intent until the recovery-only channel
+				// replays it using the independent ticket after operational auth fails.
 				return fmt.Errorf("Agent authorization revoked and data-plane isolated; awaiting separately authorized recovery")
 			}
 			// A lease may have expired while the Agent was offline. Keep the
@@ -2839,9 +2838,8 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				revocationAck.RevokeEpoch != receipt.RevokeEpoch || !revocationAck.OK {
 				return fmt.Errorf("主控端授权撤销 ACK 确认无效")
 			}
-			if err := clearPendingAgentAuthorizationRevocationReceipt(); err != nil {
-				return err
-			}
+			// Keep this durable ACK intent until the recovery-only channel
+			// replays it using the independent ticket after operational auth fails.
 			return fmt.Errorf("Agent authorization revoked and data-plane isolated; awaiting separately authorized recovery")
 		default:
 			return fmt.Errorf("主控端返回未知授权撤销响应类型 %q", revocationResponse.Type)
