@@ -3904,16 +3904,31 @@ func main() {
 		}
 		if err := sessionErr; err != nil {
 			if isAgentAuthorizationRevoked(err) {
+				isolated, recoveryErr := runAgentRecoveryTicket(cfg)
+				if recoveryErr != nil {
+					// Keep agent.json and the recovery bearer on disk. Clearing it
+					// before the durable revoke ACK would destroy the only offline
+					// delivery path for this Agent.
+					fmt.Printf("独立撤销恢复通道暂不可用，保留本地恢复凭据并重试: %s\\n", safeMihomoValidationDiagnostic([]byte(recoveryErr.Error())))
+					time.Sleep(5 * time.Second)
+					continue
+				}
+				if !isolated {
+					fmt.Println("等待独立恢复通道投递撤销事件；本地凭据保持不变")
+					time.Sleep(5 * time.Second)
+					continue
+				}
 				if clearErr := clearRevokedAgentBinding(); clearErr != nil {
-					fmt.Printf("撤销授权后清除本地凭证失败: %s\n", safeMihomoValidationDiagnostic([]byte(clearErr.Error())))
+					fmt.Printf("撤销授权后清除本地凭证失败: %s\\n", safeMihomoValidationDiagnostic([]byte(clearErr.Error())))
+					time.Sleep(5 * time.Second)
 				} else {
-					fmt.Println("主控端已撤销 Agent 授权，本地绑定凭证已清除")
+					fmt.Println("主控端撤销事件已确认且数据面已隔离，本地绑定凭证已清除")
 				}
 				backoff = 2 * time.Second
 				continue
 			}
 			markAgentConnectionFailed(bindingGeneration)
-			fmt.Printf("Agent WebSocket 会话断开: %s\n", safeMihomoValidationDiagnostic([]byte(err.Error())))
+			fmt.Printf("Agent WebSocket 会话断开: %s\\n", safeMihomoValidationDiagnostic([]byte(err.Error())))
 		}
 		// A session that stayed healthy for at least two minutes resets the
 		// exponential backoff; short-lived sessions continue backing off.
