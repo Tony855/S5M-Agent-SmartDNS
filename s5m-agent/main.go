@@ -3673,7 +3673,7 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--validate-smartdns-upstream-before-service" {
 		if err := validateSmartDNSUpstreamRouteBeforeServiceStart(); err != nil {
-			fmt.Fprintf(os.Stderr, "SmartDNS upstream route guard rejected startup: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "SmartDNS upstream route guard rejected startup: %v\n", err)
 			if errors.Is(err, errSmartDNSUpstreamRouteNotReady) { os.Exit(2) }
 			os.Exit(1)
 		}
@@ -3681,7 +3681,7 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--validate-smartdns-upstream-for-deployment" {
   if err := validateSmartDNSUpstreamRouteForDeploymentBeforeServiceStart(); err != nil {
-   fmt.Fprintf(os.Stderr, "SmartDNS deployment route guard rejected readiness: %v\\n", err)
+   fmt.Fprintf(os.Stderr, "SmartDNS deployment route guard rejected readiness: %v\n", err)
    os.Exit(1)
   }
   return
@@ -3695,7 +3695,7 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--ensure-v2net-dns-bootstrap-before-services" {
 		if err := initializeAgentRuntimeLifecycleState(); err != nil {
-			fmt.Fprintf(os.Stderr, "初始化 Agent 运行生命周期失败: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "初始化 Agent 运行生命周期失败: %v\n", err)
 			os.Exit(1)
 		}
 		if err := os.MkdirAll(mihomoHome(), 0700); err != nil {
@@ -3909,7 +3909,7 @@ func main() {
 					// Keep agent.json and the recovery bearer on disk. Clearing it
 					// before the durable revoke ACK would destroy the only offline
 					// delivery path for this Agent.
-					fmt.Printf("独立撤销恢复通道暂不可用，保留本地恢复凭据并重试: %s\\n", safeMihomoValidationDiagnostic([]byte(recoveryErr.Error())))
+					fmt.Printf("独立撤销恢复通道暂不可用，保留本地恢复凭据并重试: %s\n", safeMihomoValidationDiagnostic([]byte(recoveryErr.Error())))
 					time.Sleep(5 * time.Second)
 					continue
 				}
@@ -3919,7 +3919,7 @@ func main() {
 					continue
 				}
 				if clearErr := clearRevokedAgentBinding(); clearErr != nil {
-					fmt.Printf("撤销授权后清除本地凭证失败: %s\\n", safeMihomoValidationDiagnostic([]byte(clearErr.Error())))
+					fmt.Printf("撤销授权后清除本地凭证失败: %s\n", safeMihomoValidationDiagnostic([]byte(clearErr.Error())))
 					time.Sleep(5 * time.Second)
 				} else {
 					fmt.Println("主控端撤销事件已确认且数据面已隔离，本地绑定凭证已清除")
@@ -3928,7 +3928,7 @@ func main() {
 				continue
 			}
 			markAgentConnectionFailed(bindingGeneration)
-			fmt.Printf("Agent WebSocket 会话断开: %s\\n", safeMihomoValidationDiagnostic([]byte(err.Error())))
+			fmt.Printf("Agent WebSocket 会话断开: %s\n", safeMihomoValidationDiagnostic([]byte(err.Error())))
 		}
 		// A session that stayed healthy for at least two minutes resets the
 		// exponential backoff; short-lived sessions continue backing off.
