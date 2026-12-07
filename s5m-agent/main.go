@@ -2741,7 +2741,10 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if err := readAgentWSJSONStrict(conn, &replayAck, 30*time.Second); err != nil {
 				return fmt.Errorf("read replayed authorization revocation ACK confirmation: %w", err)
 			}
-			if replayAck.Type == "authorization_revocation.acknowledged" && replayAck.ID == replayID &&
+			if replayAck.ID != replayID {
+				return fmt.Errorf("authorization revocation ACK replay response ID mismatch")
+			}
+			if replayAck.Type == "authorization_revocation.acknowledged" &&
 				replayAck.EventID == pendingRevocationReceipt.EventID &&
 				replayAck.RevokeEpoch == pendingRevocationReceipt.RevokeEpoch && replayAck.OK {
 				if err := clearPendingAgentAuthorizationRevocationReceipt(); err != nil {
