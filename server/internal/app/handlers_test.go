@@ -833,6 +833,9 @@ func TestHandleGetAgentsExposesPendingAndCompletedCommandState(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("UpdateSettings: %v", err)
 	}
+	if _, err := store.EnsureAgentIdentity(context.Background(), machineCode); err != nil {
+		t.Fatalf("register Agent identity: %v", err)
+	}
 
 	app := &App{store: store}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
