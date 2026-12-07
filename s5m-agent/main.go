@@ -2708,6 +2708,58 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			return fmt.Errorf("主控端状态心跳确认无效: %s", heartbeatAck.Message)
 		}
 
+		// If a prior connection was lost after the server committed an ACK but
+		// before its confirmation reached this Agent, replay the exact durable
+		// receipt before polling. The server accepts an exact ACK replay.
+		pendingRevocationReceipt, pendingReceiptErr := readPendingAgentAuthorizationRevocationReceipt()
+		if pendingReceiptErr == nil {
+			localMachineCode, machineErr := getMachineID()
+			if machineErr != nil || localMachineCode != pendingRevocationReceipt.MachineCode {
+				return fmt.Errorf("pending authorization revocation receipt does not match this Agent identity")
+			}
+			replayID := fmt.Sprintf("revoke-ack-replay-%d", time.Now().UnixNano())
+			if err := writeAgentWSJSON(conn, map[string]any{
+				"type": "authorization_revocation.ack", "id": replayID,
+				"revocation_lease_token": pendingRevocationReceipt.LeaseToken,
+				"revocation_event_id": pendingRevocationReceipt.EventID,
+				"revocation_agent_id": pendingRevocationReceipt.AgentID,
+				"revoke_epoch": pendingRevocationReceipt.RevokeEpoch,
+				"authorization_revision": pendingRevocationReceipt.AuthorizationRevision,
+				"isolated": pendingRevocationReceipt.Isolated,
+				"isolation_sha256": pendingRevocationReceipt.IsolationSHA256,
+			}); err != nil {
+				return fmt.Errorf("replay pending authorization revocation ACK: %w", err)
+			}
+			var replayAck struct {
+				Type string `json:"type"`
+				ID string `json:"id"`
+				EventID string `json:"event_id"`
+				RevokeEpoch uint64 `json:"revoke_epoch"`
+				OK bool `json:"ok"`
+				Message string `json:"message"`
+			}
+			if err := readAgentWSJSONStrict(conn, &replayAck, 30*time.Second); err != nil {
+				return fmt.Errorf("read replayed authorization revocation ACK confirmation: %w", err)
+			}
+			if replayAck.Type == "authorization_revocation.acknowledged" && replayAck.ID == replayID &&
+				replayAck.EventID == pendingRevocationReceipt.EventID &&
+				replayAck.RevokeEpoch == pendingRevocationReceipt.RevokeEpoch && replayAck.OK {
+				if err := clearPendingAgentAuthorizationRevocationReceipt(); err != nil {
+					return err
+				}
+				return fmt.Errorf("Agent authorization revoked and data-plane isolated; awaiting separately authorized recovery")
+			}
+			// A lease may have expired while the Agent was offline. Keep the
+			// receipt and continue to poll; the outbox will issue a fresh lease
+			// for the same event, after which applyAgentAuthorizationRevocation
+			// refreshes only the lease token in the durable receipt.
+			if replayAck.Type != "error" && replayAck.Type != "authorization_revocation.error" {
+				return fmt.Errorf("unexpected authorization revocation ACK replay response %q", replayAck.Type)
+			}
+		} else if pendingReceiptErr != nil && !os.IsNotExist(pendingReceiptErr) {
+			return fmt.Errorf("read pending authorization revocation ACK receipt: %w", pendingReceiptErr)
+		}
+
 		// 2. Poll the authenticated request/response channel for durable
 		// authorization revocation before requesting or applying another policy.
 		revocationPollID := fmt.Sprintf("revoke-%d", time.Now().UnixNano())
@@ -2782,6 +2834,9 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				revocationAck.ID != revocationPollID || revocationAck.EventID != receipt.EventID ||
 				revocationAck.RevokeEpoch != receipt.RevokeEpoch || !revocationAck.OK {
 				return fmt.Errorf("主控端授权撤销 ACK 确认无效")
+			}
+			if err := clearPendingAgentAuthorizationRevocationReceipt(); err != nil {
+				return err
 			}
 			return fmt.Errorf("Agent authorization revoked and data-plane isolated; awaiting separately authorized recovery")
 		default:
