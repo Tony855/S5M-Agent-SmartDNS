@@ -114,6 +114,15 @@ func TestAgentWebSocketRecoversPerClientConfigWhenSmartDNSRuntimeIsUnhealthy(t *
 		t.Fatalf("UpdateSettings: %v", err)
 	}
 
+	// Model an administrator-approved immutable Apply before the Agent reconnects.
+	// config.request must only recover this exact pending snapshot; it must never create one.
+	const policyYAML = "mode: rule\nproxies:\n  - name: proxy-a\n    type: socks5\n    server: 192.0.2.10\n    port: 1080\nrules:\n  - MATCH,DIRECT\n"
+	const approvedSmartDNSYAML = "bind 172.31.0.10:6055\ngroup-match -client-ip 192.168.50.0/24 proxy-a\n"
+	const approvedIngressContract = `{"ready":true,"ipv4_address":"172.31.0.10","mappings":[{"client_cidr":"192.168.50.0/24","listen_port":16000,"proxy_name":"proxy-a"}]}`
+	if _, err := app.store.PrepareAgentApplySnapshot(context.Background(), code, "recover-per-client", policyYAML, approvedSmartDNSYAML, approvedIngressContract); err != nil {
+		t.Fatalf("prepare administrator-approved recovery snapshot: %v", err)
+	}
+
 	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
 	defer server.Close()
 	header := http.Header{}
