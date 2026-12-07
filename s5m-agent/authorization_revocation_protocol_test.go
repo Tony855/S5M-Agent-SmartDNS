@@ -89,6 +89,7 @@ func TestPersistAgentAuthorizationRevocationReceiptRequiresDurableIsolation(t *t
 		AuthorizationRevision: 9,
 		Isolated: true,
 		IsolationSHA256: hex.EncodeToString(proof[:]),
+		LeaseToken: "123e4567-e89b-42d3-a456-426614174002",
 	}
 	if err := persistAgentAuthorizationRevocationReceipt(receipt); err != nil {
 		t.Fatalf("valid isolation receipt rejected: %v", err)
@@ -99,6 +100,20 @@ func TestPersistAgentAuthorizationRevocationReceiptRequiresDurableIsolation(t *t
 	}
 	if info.Mode().Perm() != 0600 {
 		t.Fatalf("receipt permissions = %o, want 600", info.Mode().Perm())
+	}
+	loaded, err := readPendingAgentAuthorizationRevocationReceipt()
+	if err != nil {
+		t.Fatalf("read durable pending ACK receipt: %v", err)
+	}
+	if loaded.EventID != receipt.EventID || loaded.LeaseToken != receipt.LeaseToken ||
+		loaded.IsolationSHA256 != receipt.IsolationSHA256 {
+		t.Fatalf("loaded pending ACK receipt differs from persisted receipt: %+v", loaded)
+	}
+	if err := clearPendingAgentAuthorizationRevocationReceipt(); err != nil {
+		t.Fatalf("clear confirmed ACK receipt: %v", err)
+	}
+	if _, err := readPendingAgentAuthorizationRevocationReceipt(); !os.IsNotExist(err) {
+		t.Fatalf("receipt remains after confirmed ACK cleanup: %v", err)
 	}
 	receipt.Isolated = false
 	if err := persistAgentAuthorizationRevocationReceipt(receipt); err == nil {
