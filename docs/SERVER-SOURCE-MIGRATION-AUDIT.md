@@ -1,0 +1,98 @@
+# Agent / Master server source migration audit
+
+Audit date: 2026-12-07
+
+## Current tree comparison
+
+The audit compares Git blob IDs for every tracked file below `server/` on both default branches.
+
+| Metric | Master | Agent |
+|---|---:|---:|
+| Total files | 93 | 92 |
+| Paths present in both | 83 | 83 |
+| Identical blobs among common paths | 54 | 54 |
+| Divergent blobs among common paths | 29 | 29 |
+| Master-only paths | 10 | — |
+| Agent-only paths | — | 9 |
+
+A direct directory copy is unsafe. In particular, `server/internal/app/handlers.go`,
+`store.go`, `agent_websocket.go`, `configgen.go`, and the migration history
+have material behavior differences.
+
+## Classification
+
+### Product identity / deployment isolation — retain repository-specific values
+
+- `server/internal/app/config.go`: distinct default backup directories.
+- `server/internal/app/store.go`: distinct database product identities and schema behavior.
+- `server/migrations/00001_initial_schema.sql`: product identity constraints differ.
+- `server/postgres/**`, Docker and environment files: deployment-specific identity and credentials must not cross repositories.
+- `server/postgres_backup.go`: backup artifact naming is product-specific.
+
+These are not candidates for blind synchronization.
+
+### Agent-only SmartDNS/Mihomo implementation — retain in Agent until extracted
+
+- `server/cmd/dns-plan-extractor/**`
+- `server/internal/app/mihomo_dns_upstream_extract.go` and tests
+- `server/internal/app/mihomo_egress_extract.go` and tests
+- `server/internal/app/mihomo_graph.go` and tests
+
+These files implement Agent-side DNS/Mihomo configuration extraction and graph behavior. They are not safe to delete merely because they do not exist in Master.
+
+### Master-only newer transaction / apply work — review for a deliberate backport
+
+- `server/internal/app/agent_apply_transaction_test.go`
+- `server/internal/app/agent_apply_websocket_test.go`
+- `server/internal/app/smartdns_config_*_fixture_test.go`
+- `server/internal/app/smartdns_config_ipv6_ingress_test.go`
+- `server/migrations/00002_agent_apply_transactions.sql`
+- `server/migrations/00003_remove_global_config.sql`
+- `server/migrations/00004_agent_apply_activation_receipts.sql`
+
+The migration sequence cannot be copied into Agent as-is: Agent already has its own
+`00002_remove_global_config.sql`. Schema versions and upgrade paths must be reconciled
+with explicit forward-only migrations and upgrade tests.
+
+### Shared paths with divergent behavior — require semantic merge, not blob replacement
+
+The 29 divergent paths are:
+
+- `server/.env.example`, `server/DOCKER_DEPLOY.md`, `server/Dockerfile`,
+  `server/POSTGRESQL.md`, `server/docker-compose.yml`
+- `server/internal/app/agent_runtime_capabilities.go`,
+  `agent_runtime_capabilities_test.go`, `agent_status.go`, `agent_status_test.go`,
+  `agent_websocket.go`, `agent_websocket_test.go`, `config.go`, `configgen.go`,
+  `configgen_test.go`, `handlers.go`, `handlers_test.go`, `postgres_backup.go`,
+  `postgres_db_test.go`, `smartdns_config_test.go`, `smartdns_default_routing_test.go`,
+  `smartdns_mihomo_test.go`, `store.go`, `store_test.go`, `template.go`,
+  `template_rollback_test.go`, `template_test.go`
+- `server/migrations/00001_initial_schema.sql`
+- `server/web/app.js`, `server/web/index.html`
+
+The largest semantic divergences are in the WebSocket protocol, configuration generation,
+handler/store policy, and template lifecycle. These require API/schema contracts and
+cross-product tests before extraction or replacement.
+
+## Current source publication boundary
+
+- `Tony855/S5M-Master/server/` is the canonical source for the Master controller.
+- Agent's duplicate mutable `source.zip` importer has been removed.
+- Master publishes versioned source only from an explicit `s5m-server-v*` tag and records
+  the exact commit, server tree, and archive SHA-256 in its release manifest.
+- No Agent consumer is enabled until a real immutable release exists and the Agent-specific
+  files and divergent behavior have a documented extraction boundary.
+- Do not create a floating `main` consumer, do not replace Agent's `server/` from a tarball,
+  and do not remove the compatibility mirror while Agent workflows still build/test it.
+
+## Required completion gates
+
+1. Extract Agent-specific SmartDNS/Mihomo modules behind a documented package/API boundary.
+2. Reconcile WebSocket, config generation, handlers, store, templates, and migrations with tests.
+3. Create and test an immutable Master source release; pin the full commit SHA, server tree SHA,
+   and archive SHA-256 in Agent.
+4. Verify fresh install and upgrade paths against both current and previous schema states.
+5. Only then remove the Agent compatibility mirror and its build/test dependencies.
+
+This audit is intentionally a migration gate, not a claim that the 29 divergent files have
+already been reconciled.

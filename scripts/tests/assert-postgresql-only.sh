@@ -17,15 +17,11 @@ if grep -nE 'modernc\.org/|github\.com/mattn/go-sqlite3|github\.com/ncruces/go-s
   exit 1
 fi
 
-if grep -R -nF "WITH ADMIN OPTION" scripts/server-installer server/postgres/init; then
+if grep -R -nF "WITH ADMIN OPTION" server/postgres/init; then
   echo "Unnecessary PostgreSQL role ADMIN OPTION grant remains." >&2
   exit 1
 fi
 
-installer_roles="scripts/server-installer/00-preflight.sh"
-grep -Fq "ALTER ROLE %I WITH LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L" "$installer_roles"
-grep -Fq "ALTER ROLE %I WITH LOGIN INHERIT NOSUPERUSER CREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L" "$installer_roles"
-grep -Fq "GRANT %I TO %I" "$installer_roles"
 compose_roles="server/postgres/init/10-create-app-db.sh"
 grep -Fq "CREATE ROLE %I LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L" "$compose_roles"
 grep -Fq "CREATE ROLE %I LOGIN INHERIT NOSUPERUSER CREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L" "$compose_roles"
