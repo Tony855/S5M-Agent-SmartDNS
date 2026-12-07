@@ -85,7 +85,11 @@ func persistAuthorizationRevocationFence(next authorizationRevocationFence) erro
 	}
 	// Sort a private copy so persisting a value does not mutate a caller-owned
 	// slice (which may be reused by retry or concurrent receipt code).
-	next.RevokedProxyIDs = append([]int64(nil), next.RevokedProxyIDs...)
+	if next.RevokedProxyIDs != nil {
+		copiedProxyIDs := make([]int64, len(next.RevokedProxyIDs))
+		copy(copiedProxyIDs, next.RevokedProxyIDs)
+		next.RevokedProxyIDs = copiedProxyIDs
+	}
 	sort.Slice(next.RevokedProxyIDs, func(i, j int) bool { return next.RevokedProxyIDs[i] < next.RevokedProxyIDs[j] })
 	data, err := json.Marshal(next)
 	if err != nil {
