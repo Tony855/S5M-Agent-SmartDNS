@@ -3907,7 +3907,7 @@ func main() {
 		if recoveryTicket, ticketErr := readAgentAuthorizationRecoveryTicket(); ticketErr == nil {
 			cfg.RecoveryTicket = recoveryTicket
 		} else if !os.IsNotExist(ticketErr) {
-			fmt.Printf("独立撤销恢复凭据不可读取，授权撤销时将保持锁定: %s\\n", safeMihomoValidationDiagnostic([]byte(ticketErr.Error())))
+			fmt.Printf("独立撤销恢复凭据不可读取，授权撤销时将保持锁定: %s\n", safeMihomoValidationDiagnostic([]byte(ticketErr.Error())))
 		}
 		if routeErr := refreshAndApplyCentralRouteExclusions(cfg.CentralURL); routeErr != nil {
 			fmt.Printf("刷新主控直连排除地址失败（将继续重试）: %s\n", safeMihomoValidationDiagnostic([]byte(routeErr.Error())))
