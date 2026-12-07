@@ -117,6 +117,8 @@ Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份、恢复和数
 ### 升级与回滚原则
 
 - 通过 `/usr/local/sbin/s5m-agent-deploy` 更新，不要先删除现有容器。
+- 默认升级保留现有 `DATA_DIR`、节点绑定与运行配置；不要在普通升级时清空 `/opt/s5m-agent/data`。
+- 只有明确执行完整重置时才设置 `WIPE_DATA=1`，并同时提供 `CONFIRM_DATA_WIPE=DELETE:<DATA_DIR>`（例如 `CONFIRM_DATA_WIPE=DELETE:/opt/s5m-agent/data`）；缺少精确确认时脚本必须拒绝清理。
 - 每次升级前记录镜像 tag、Image ID 和数据备份。
 - 启动/健康检查失败时保留旧容器和日志，确认回滚完成后再清理。
 - 容器回滚不等于回滚共享 `/data` 中被新版本修改的数据；不兼容数据格式必须先在测试节点验证。
