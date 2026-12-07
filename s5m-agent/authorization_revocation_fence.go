@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strings"
 )
 
 const authorizationRevocationFenceFilename = "authorization-revocation.fence"
