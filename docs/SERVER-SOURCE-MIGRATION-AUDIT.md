@@ -156,3 +156,54 @@ The initial schema files also differ in the `s5m_product_identity.product_id` va
 ### Publication status after Master PR #386
 
 Master PR #386 is merged at `9210809b0ed08919091e16f96e6863d3ba72ea0d`, and its post-merge Installer Validation and Agent/SmartDNS image workflows completed successfully. This only establishes the source-release workflow contract; it does not create a release artifact. At the time of this audit, the Master Releases endpoint is empty and no `s5m-server-vX.Y.Z` tag, source archive, manifest, or archive SHA-256 has been published. Agent source consumption therefore remains blocked.
+
+
+## Authorization revocation protocol implementation gate (2026-12-08)
+
+This section defines the cross-repository contract. It is a design/acceptance gate, not a claim that runtime support is implemented.
+
+### Transport decision
+
+The current Agent WebSocket session is a strict request/response loop: heartbeat request/ACK, then config request/response, followed by command work. Do not add unsolicited server-push frames to this protocol without introducing and testing a multiplexed reader. Revocation delivery must initially be returned as a response to an explicit authenticated Agent poll/request (or a dedicated request/response exchange) so only one goroutine owns WebSocket reads.
+
+### Durable event contract
+
+A revocation event contains:
+- `type=authorization_revoked`
+- `event_id` (UUID)
+- `agent_id` and `machine_code` bound to the authenticated WebSocket identity
+- positive monotonic `revoke_epoch` and `authorization_revision`
+- sorted, unique `revoked_proxy_ids`
+
+Master must commit the event in the same transaction that revokes credentials/grants. Delivery requires a durable claim lease, attempt counter, bounded exponential backoff, expired-lease reclamation, and an ACK transition conditional on the exact event ID, agent identity, epoch, revision, lease token, and proof digest. An ACK from an old lease or a different event must not acknowledge the current event.
+
+### Agent processing order
+
+1. Validate event schema, authenticated identity, positive epoch/revision, UUID, and unique positive proxy IDs.
+2. Reject stale epochs; treat an identical event ID/epoch as idempotent; reject a different event ID at the same epoch.
+3. Persist the monotonic revocation latch and fence atomically/durably before stopping any data-plane service.
+4. Stop every affected runtime path (Mihomo, RouterOS Mihomo, SmartDNS ingress/upstream) and verify process/service isolation.
+5. Persist an isolation receipt with event ID, epoch, revision, stopped-service set, and canonical SHA-256 digest.
+6. Return the receipt through the same authenticated request/response exchange. Never clear a fence merely because the Agent restarted or reconnected.
+
+### Recovery and race rules
+
+- Recovery is a separate authenticated, operator-authorized transition with a revision newer than the revoke event; reconnect and ordinary Apply are not recovery authorization.
+- Apply snapshots created before revocation cannot activate after the revoke transaction commits.
+- Revoke wins an Apply/Revoke race unless a newer, explicitly authorized recovery transition is committed.
+- Duplicate delivery must return the same durable receipt; stale epochs and mismatched identity must fail closed.
+- If the lifecycle state or fence is missing/corrupt after a recorded revocation, every service entrypoint must remain blocked.
+
+### Required acceptance matrix
+
+- Master transaction rollback leaves neither a revoked grant nor a phantom outbox event.
+- Two dispatchers cannot claim the same unexpired lease; expired leases are reclaimable.
+- Delivery retry after timeout/reconnect; duplicate event idempotency; stale epoch rejection.
+- Agent crash after fence persistence but before service stop; restart must finish isolation.
+- Agent crash after isolation but before ACK; redelivery returns the persisted receipt.
+- ACK replay with stale lease token, wrong machine, wrong event ID, wrong epoch/revision, or wrong digest is rejected.
+- Apply/Revoke concurrency, multiple proxy grants per Agent, empty grant set, and credential re-registration.
+- SmartDNS, standard Mihomo, RouterOS and no-SmartDNS image variants all fail closed under an active/corrupt fence.
+- Mixed-version compatibility is explicit and tested; unsupported peers must be rejected safely, not silently downgraded.
+
+Do not merge either repository's implementation until this matrix passes against PostgreSQL 17 and real service-entrypoint tests.
