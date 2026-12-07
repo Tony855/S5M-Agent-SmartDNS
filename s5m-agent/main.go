@@ -3841,8 +3841,10 @@ func main() {
 				Token          string `json:"token"`
 				RecoveryTicket string `json:"recovery_ticket"`
 			}
-			if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&result); err != nil || strings.TrimSpace(result.Token) == "" {
-				http.Error(w, "主控端返回的注册凭证无效", http.StatusBadGateway)
+			if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&result); err != nil ||
+				strings.TrimSpace(result.Token) == "" || strings.TrimSpace(result.RecoveryTicket) == "" ||
+				len(result.RecoveryTicket) < 32 || len(result.RecoveryTicket) > 128 {
+				http.Error(w, "主控端返回的注册凭证或独立恢复凭据无效；请升级主控端", http.StatusBadGateway)
 				return
 			}
 			if err := os.MkdirAll(mihomoHome(), 0700); err != nil {
