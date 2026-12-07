@@ -2752,12 +2752,9 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				// operational credential is deleted before the next reconnect.
 				// Continue this authenticated session; a grant reduction does
 				// not itself revoke the Agent's operational binding.
-			}
-			// A lease may have expired while the Agent was offline. Keep the
-			// receipt and continue to poll; the outbox will issue a fresh lease
-			// for the same event, after which applyAgentAuthorizationRevocation
-			// refreshes only the lease token in the durable receipt.
-			if replayAck.Type != "error" && replayAck.Type != "authorization_revocation.error" {
+			} else if replayAck.Type != "error" && replayAck.Type != "authorization_revocation.error" {
+				// A lease may have expired while the Agent was offline. Keep the
+				// receipt and continue to poll for a fresh lease for the same event.
 				return fmt.Errorf("unexpected authorization revocation ACK replay response %q", replayAck.Type)
 			}
 		} else if pendingReceiptErr != nil && !os.IsNotExist(pendingReceiptErr) {
