@@ -2747,6 +2747,13 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if err := decodeAgentWSJSONStrict(revocationPayload, &revocationResponse.Event); err != nil {
 				return fmt.Errorf("解析授权撤销事件失败: %w", err)
 			}
+			localMachineCode, machineErr := getMachineID()
+			if machineErr != nil {
+				return fmt.Errorf("读取本机机器码以验证授权撤销事件失败: %w", machineErr)
+			}
+			if err := validateAgentAuthorizationRevocationMachine(revocationResponse.Event, localMachineCode); err != nil {
+				return fmt.Errorf("授权撤销事件与本机身份不匹配: %w", err)
+			}
 			receipt, err := applyAgentAuthorizationRevocation(revocationResponse.Event)
 			if err != nil {
 				return fmt.Errorf("授权撤销已触发 Fence，但隔离证明尚未完成: %w", err)
