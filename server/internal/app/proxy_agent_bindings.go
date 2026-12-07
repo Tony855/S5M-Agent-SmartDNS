@@ -16,7 +16,7 @@ func (s *Store) EnsureAgentIdentity(ctx context.Context, machineCode string) (st
 	if machineCode == "" || machineCode == "__GLOBAL__" {
 		return "", fmt.Errorf("Agent machine_code 无效")
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO agent_identities(machine_code) VALUES($1) ON CONFLICT(machine_code) DO NOTHING`, machineCode); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO agent_identities(machine_code, registered_at) VALUES($1, CURRENT_TIMESTAMP) ON CONFLICT(machine_code) DO UPDATE SET registered_at=COALESCE(agent_identities.registered_at, CURRENT_TIMESTAMP)`, machineCode); err != nil {
 		return "", fmt.Errorf("创建 Agent 稳定身份失败: %w", err)
 	}
 	var agentID string
@@ -119,7 +119,7 @@ func (s *Store) ReplaceProxyAgentBindings(proxyID int64, machineCodes []string) 
 		}
 		if strings.TrimSpace(credential) == "" { return fmt.Errorf("Agent 专属凭据为空，拒绝授权: %s", code) }
 		var id string
-		if err := tx.QueryRow(`SELECT agent_id::text FROM agent_identities WHERE machine_code = ? FOR SHARE`, code).Scan(&id); err != nil {
+		if err := tx.QueryRow(`SELECT agent_id::text FROM agent_identities WHERE machine_code = ? AND registered_at IS NOT NULL FOR SHARE`, code).Scan(&id); err != nil {
 			if err == sql.ErrNoRows {
 				return fmt.Errorf("Agent 未注册，拒绝授权: %s", code)
 			}
@@ -228,7 +228,7 @@ func (s *Store) ValidateProxyAgentCodes(machineCodes []string) error {
 		}
 		if strings.TrimSpace(credential) == "" { return fmt.Errorf("Agent 专属凭据为空，拒绝授权: %s", code) }
 		var identity string
-		if err := s.db.QueryRow("SELECT agent_id::text FROM agent_identities WHERE machine_code = ?", code).Scan(&identity); err != nil {
+		if err := s.db.QueryRow("SELECT agent_id::text FROM agent_identities WHERE machine_code = ? AND registered_at IS NOT NULL", code).Scan(&identity); err != nil {
 			if err == sql.ErrNoRows { return fmt.Errorf("Agent 未注册，拒绝授权: %s", code) }
 			return fmt.Errorf("读取 Agent 身份失败: %w", err)
 		}
@@ -241,7 +241,7 @@ func (s *Store) ListProxiesWithAgentBindings() ([]Proxy, error) {
 	byID := make(map[int64]int, len(proxies))
 	for i := range proxies { proxies[i].MachineCodes = make([]string, 0); byID[proxies[i].ID] = i }
 	if len(proxies) == 0 { return proxies, nil }
-	rows, err := s.db.Query("SELECT b.proxy_id, a.machine_code FROM proxy_agent_bindings b JOIN agent_identities a ON a.agent_id=b.agent_id WHERE b.state='active' ORDER BY b.proxy_id, a.machine_code")
+	rows, err := s.db.Query("SELECT b.proxy_id, a.machine_code FROM proxy_agent_bindings b JOIN agent_identities a ON a.agent_id=b.agent_id WHERE b.state='active' AND a.registered_at IS NOT NULL ORDER BY b.proxy_id, a.machine_code")
 	if err != nil { return nil, err }
 	defer rows.Close()
 	for rows.Next() {
@@ -261,7 +261,7 @@ func (s *Store) ListActiveProxyIDsForAgent(machineCode string) ([]int64, error) 
 		SELECT b.proxy_id
 		  FROM proxy_agent_bindings b
 		  JOIN agent_identities a ON a.agent_id = b.agent_id
-		 WHERE a.machine_code = ? AND b.state = 'active'
+		 WHERE a.machine_code = ? AND b.state = 'active' AND a.registered_at IS NOT NULL
 		 ORDER BY b.proxy_id
 	`, machineCode)
 	if err != nil {
