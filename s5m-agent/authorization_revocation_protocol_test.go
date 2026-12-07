@@ -24,6 +24,22 @@ func validAgentAuthorizationRevocationEvent() agentAuthorizationRevocationEvent 
 	}
 }
 
+func TestValidateAgentAuthorizationRevocationMachine(t *testing.T) {
+	event := validAgentAuthorizationRevocationEvent()
+	if err := validateAgentAuthorizationRevocationMachine(event, event.MachineCode); err != nil {
+		t.Fatalf("matching local Agent identity rejected: %v", err)
+	}
+	for _, localCode := range []string{"", "another-agent", " agent-1 "} {
+		if err := validateAgentAuthorizationRevocationMachine(event, localCode); err == nil {
+			t.Fatalf("mismatched local machine code %q accepted", localCode)
+		}
+	}
+	event.MachineCode = "another-agent"
+	if err := validateAgentAuthorizationRevocationMachine(event, "agent-1"); err == nil {
+		t.Fatal("event addressed to another Agent was accepted")
+	}
+}
+
 func TestValidateAgentAuthorizationRevocationEvent(t *testing.T) {
 	valid := validAgentAuthorizationRevocationEvent()
 	if err := validateAgentAuthorizationRevocationEvent(valid, valid.ID); err != nil {
