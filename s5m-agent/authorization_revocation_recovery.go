@@ -2,15 +2,78 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
+	"syscall"
 )
+
+const agentAuthorizationRecoveryTicketFilename = "authorization-recovery.ticket"
+
+func agentAuthorizationRecoveryTicketPath() string {
+	return filepath.Join(mihomoHome(), agentAuthorizationRecoveryTicketFilename)
+}
+
+func persistAgentAuthorizationRecoveryTicket(ticket string) error {
+	ticket = strings.TrimSpace(ticket)
+	decoded, err := base64.RawURLEncoding.DecodeString(ticket)
+	if err != nil || len(decoded) != 32 || len(ticket) < 40 || len(ticket) > 128 {
+		return fmt.Errorf("controller recovery ticket has invalid encoding or length")
+	}
+	if err := os.MkdirAll(mihomoHome(), 0700); err != nil {
+		return fmt.Errorf("create Agent recovery ticket directory: %w", err)
+	}
+	if err := atomicWriteFile(agentAuthorizationRecoveryTicketPath(), []byte(ticket), 0600); err != nil {
+		return fmt.Errorf("persist Agent recovery ticket: %w", err)
+	}
+	return nil
+}
+
+// readAgentAuthorizationRecoveryTicket refuses symlinks, non-regular files,
+// permissive modes, and files not owned by the effective Agent service user.
+func readAgentAuthorizationRecoveryTicket() (string, error) {
+	path := agentAuthorizationRecoveryTicketPath()
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+	if err != nil { return "", err }
+	file := os.NewFile(uintptr(fd), path)
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil { return "", err }
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		return "", fmt.Errorf("Agent recovery ticket file type or permissions are invalid")
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != uint32(os.Geteuid()) {
+		return "", fmt.Errorf("Agent recovery ticket file owner is invalid")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, 129))
+	if err != nil { return "", err }
+	ticket := string(data)
+	decoded, decodeErr := base64.RawURLEncoding.DecodeString(ticket)
+	if decodeErr != nil || len(decoded) != 32 || len(ticket) < 40 || len(ticket) > 128 ||
+		strings.TrimSpace(ticket) != ticket {
+		return "", fmt.Errorf("Agent recovery ticket file contents are invalid")
+	}
+	return ticket, nil
+}
+
+func clearAgentAuthorizationRecoveryTicket() error {
+	path := agentAuthorizationRecoveryTicketPath()
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove Agent recovery ticket: %w", err)
+	}
+	if err := syncDirectoryForFile(path); err != nil {
+		return fmt.Errorf("sync Agent recovery ticket directory: %w", err)
+	}
+	return nil
+}
 
 type agentRecoveryAckPayload struct {
 	LeaseToken string `json:"lease_token"`
