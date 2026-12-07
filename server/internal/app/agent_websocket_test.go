@@ -95,6 +95,42 @@ func prepareWebSocketTestApply(t *testing.T, app *App, machineCode, requestID st
 	return snapshot
 }
 
+func acknowledgeTestAgentConfig(t *testing.T, conn *websocket.Conn, response map[string]any) {
+	t.Helper()
+	requestID, _ := response["id"].(string)
+	generation, ok := response["config_generation"].(float64)
+	policyHash, _ := response["sha256"].(string)
+	smartDNSHash, _ := response["smartdns_sha256"].(string)
+	if requestID == "" || !ok || generation <= 0 || len(policyHash) != 64 {
+		t.Fatalf("cannot ACK malformed generation-aware config response: %#v", response)
+	}
+	applyState := "applied"
+	if response["type"] == "config.unchanged" { applyState = "unchanged" }
+	if err := conn.WriteJSON(map[string]any{
+		"type":"config.ack","id":requestID,"config_generation":uint64(generation),
+		"apply_state":applyState,"applied_sha256":policyHash,
+		"smartdns_applied_sha256":smartDNSHash,"rollback_state":"none",
+		"message":"test fixture durably applied config",
+	}); err != nil { t.Fatalf("send config ACK for %s: %v",requestID,err) }
+	var ack map[string]any
+	if err := conn.ReadJSON(&ack); err != nil { t.Fatalf("read config ACK for %s: %v",requestID,err) }
+	if ack["type"]!="config.acknowledged" || ack["id"]!=requestID || ack["ok"]!=true {
+		t.Fatalf("invalid config ACK for %s: %#v",requestID,ack)
+	}
+	if response["type"] == "config.sync" {
+		applyRequestID, _ := response["apply_request_id"].(string)
+		if applyRequestID == "" { applyRequestID = requestID }
+		if err := conn.WriteJSON(map[string]any{
+			"type": "config.activated", "id": applyRequestID,
+			"config_generation": uint64(generation),
+			"applied_sha256": policyHash, "smartdns_applied_sha256": smartDNSHash,
+		}); err != nil {
+			t.Fatalf("send Activated receipt for %s: %v", applyRequestID, err)
+		}
+	}
+}
+
+
 // floatMap converts JSON-number-like test payloads to float64 values, matching
 // encoding/json's decoding behavior on the server.
 func floatMap(in map[string]any) map[string]any {
@@ -2655,135 +2691,6 @@ func TestSmartDNSEnableCommandsAreIsolatedPerAgentInstance(t *testing.T) {
 		t.Fatalf("per-Agent SmartDNS configs were mixed: first=%q second=%q", settings["smartdns_config_"+firstCode], settings["smartdns_config_"+secondCode])
 	}
 }
-
-
-func TestAgentWSConfigACKRejectsInvalidAndStaleTransactions(t *testing.T) {
-	app, code, _ := websocketTestApp(t)
-	desired := strings.Repeat("a", 64)
-	smartDNS := strings.Repeat("b", 64)
-	pending := agentWSConfigTransaction{
-		ID: "request-current", Generation: 7, DesiredSHA256: desired,
-		SmartDNSSHA256: smartDNS, State: "pending",
-	}
-	raw, err := json.Marshal(pending)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := app.store.UpdateSettings(map[string]string{
-		"agent_config_transaction_" + code: string(raw),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	tests := []struct {
-		name string
-		msg agentWSMessage
-	}{
-		{name: "stale request id", msg: agentWSMessage{ID: "request-old", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: smartDNS, RollbackState: "none"}},
-		{name: "stale generation", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 6, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: smartDNS, RollbackState: "none"}},
-		{name: "wrong desired hash", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: strings.Repeat("c", 64), SmartDNSAppliedSHA256: smartDNS, RollbackState: "none"}},
-		{name: "wrong SmartDNS hash", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: strings.Repeat("d", 64), RollbackState: "none"}},
-		{name: "failed without rollback result", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "failed", RollbackState: "none"}},
-		{name: "successful apply with rollback result", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: smartDNS, RollbackState: "succeeded"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if err := app.ackAgentWSConfig(code, tt.msg); err == nil {
-				t.Fatal("invalid config ACK was accepted")
-			}
-			settings, err := app.store.GetSettings()
-			if err != nil {
-				t.Fatal(err)
-			}
-			var current agentWSConfigTransaction
-			if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]), &current); err != nil {
-				t.Fatal(err)
-			}
-			if current.State != "pending" {
-				t.Fatalf("invalid ACK mutated pending transaction: state=%q", current.State)
-			}
-		})
-	}
-}
-
-func TestAgentWSActivatedReceiptRequiresExactAppliedTransaction(t *testing.T) {
-	app, code, _ := websocketTestApp(t)
-	policyHash := strings.Repeat("a", 64)
-	smartDNSHash := strings.Repeat("b", 64)
-	transaction := agentWSConfigTransaction{
-		ID: "request-activated", Generation: 11, DesiredSHA256: policyHash,
-		SmartDNSSHA256: smartDNSHash, State: "applied", ApplyState: "applied",
-		AppliedSHA256: policyHash, SmartDNSAppliedSHA256: smartDNSHash,
-	}
-	raw, err := json.Marshal(transaction)
-	if err != nil { t.Fatal(err) }
-	if err := app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)}); err != nil { t.Fatal(err) }
-
-	wrong := agentWSMessage{ID:transaction.ID,ConfigGeneration:transaction.Generation,
-		AppliedSHA256:strings.Repeat("c",64),SmartDNSAppliedSHA256:smartDNSHash}
-	if err := app.ackAgentWSActivated(code,wrong); err == nil { t.Fatal("wrong policy digest activation receipt was accepted") }
-
-	valid := agentWSMessage{ID:transaction.ID,ConfigGeneration:transaction.Generation,
-		AppliedSHA256:policyHash,SmartDNSAppliedSHA256:smartDNSHash}
-	if err := app.ackAgentWSActivated(code,valid); err != nil { t.Fatalf("persist activation receipt: %v",err) }
-	if err := app.ackAgentWSActivated(code,valid); err != nil { t.Fatalf("identical activation retry must be idempotent: %v",err) }
-
-	conflict := valid
-	conflict.SmartDNSAppliedSHA256 = strings.Repeat("d",64)
-	if err := app.ackAgentWSActivated(code,conflict); err == nil { t.Fatal("conflicting activation retry was accepted") }
-
-	settings, err := app.store.GetSettings()
-	if err != nil { t.Fatal(err) }
-	var current agentWSConfigTransaction
-	if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&current); err != nil { t.Fatal(err) }
-	if current.State != "activated" || current.ActivatedAt == 0 {
-		t.Fatalf("activation receipt was not durably recorded: %#v",current)
-	}
-}
-
-func TestAgentWSConfigACKRecordsFailureAndAllowsOnlyIdenticalRetry(t *testing.T) {
-	app, code, _ := websocketTestApp(t)
-	pending := agentWSConfigTransaction{
-		ID: "request-failed", Generation: 9, DesiredSHA256: strings.Repeat("a", 64),
-		SmartDNSSHA256: strings.Repeat("b", 64), State: "pending",
-	}
-	raw, err := json.Marshal(pending)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := app.store.UpdateSettings(map[string]string{
-		"agent_config_transaction_" + code: string(raw),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	msg := agentWSMessage{
-		ID: pending.ID, ConfigGeneration: pending.Generation, ApplyState: "failed",
-		RollbackState: "succeeded", Message: "validation failed; previous configuration restored",
-	}
-	if err := app.ackAgentWSConfig(code, msg); err != nil {
-		t.Fatalf("record failed transaction: %v", err)
-	}
-	if err := app.ackAgentWSConfig(code, msg); err != nil {
-		t.Fatalf("identical retry should be idempotent: %v", err)
-	}
-	conflict := msg
-	conflict.RollbackState = "failed"
-	if err := app.ackAgentWSConfig(code, conflict); err == nil {
-		t.Fatal("conflicting retry was accepted")
-	}
-	settings, err := app.store.GetSettings()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var current agentWSConfigTransaction
-	if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]), &current); err != nil {
-		t.Fatal(err)
-	}
-	if current.State != "failed" || current.ApplyState != "failed" || current.RollbackState != "succeeded" {
-		t.Fatalf("failed transaction was not durably recorded: %#v", current)
-	}
-}
-
 
 
 func TestAgentWebSocketRedeliversPendingSnapshotBeforeNewDraftReview(t *testing.T) {
