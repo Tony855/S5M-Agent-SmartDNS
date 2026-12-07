@@ -94,7 +94,11 @@ func validateAgentAuthorizationRevocationEvent(event agentAuthorizationRevocatio
 // /proc. A process that exits during inspection is treated as already stopped;
 // other inspection failures are not silently converted into an isolation proof.
 func authorizationDataPlaneProcesses() ([]string, error) {
-	entries, err := os.ReadDir("/proc")
+	return authorizationDataPlaneProcessesAt("/proc")
+}
+
+func authorizationDataPlaneProcessesAt(procRoot string) ([]string, error) {
+	entries, err := os.ReadDir(procRoot)
 	if err != nil {
 		return nil, fmt.Errorf("read /proc for revocation isolation proof: %w", err)
 	}
@@ -106,7 +110,7 @@ func authorizationDataPlaneProcesses() ([]string, error) {
 		if _, err := strconv.Atoi(entry.Name()); err != nil {
 			continue
 		}
-		commPath := filepath.Join("/proc", entry.Name(), "comm")
+		commPath := filepath.Join(procRoot, entry.Name(), "comm")
 		data, err := os.ReadFile(commPath)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrProcessDone) {
