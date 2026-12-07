@@ -33,8 +33,9 @@ import (
 
 // 结构体定义
 type Config struct {
-	CentralURL string `json:"central_url"`
-	Token      string `json:"token"`
+	CentralURL     string `json:"central_url"`
+	Token          string `json:"token"`
+	RecoveryTicket string `json:"recovery_ticket,omitempty"`
 }
 
 // Mihomo 配置目录统一由 MIHOMO_HOME 控制，默认使用持久化挂载目录 /data。
@@ -3839,7 +3840,8 @@ func main() {
 				return
 			}
 			var result struct {
-				Token string `json:"token"`
+				Token          string `json:"token"`
+				RecoveryTicket string `json:"recovery_ticket"`
 			}
 			if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&result); err != nil || strings.TrimSpace(result.Token) == "" {
 				http.Error(w, "主控端返回的注册凭证无效", http.StatusBadGateway)
@@ -3849,7 +3851,7 @@ func main() {
 				http.Error(w, "创建 Agent 数据目录失败", http.StatusInternalServerError)
 				return
 			}
-			b, err := json.Marshal(Config{CentralURL: centralURL, Token: result.Token})
+			b, err := json.Marshal(Config{CentralURL: centralURL, Token: result.Token, RecoveryTicket: result.RecoveryTicket})
 			if err != nil {
 				http.Error(w, "序列化绑定配置失败", http.StatusInternalServerError)
 				return
