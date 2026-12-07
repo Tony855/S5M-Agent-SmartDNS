@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"sync"
 	"syscall"
 )
 
@@ -27,6 +28,10 @@ type authorizationRevocationFence struct {
 }
 
 var errAuthorizationRevocationFenceActive = errors.New("Agent authorization revocation fence is active")
+
+// Serialize the read/compare/atomic-replace sequence. Atomic rename alone does
+// not make the monotonic epoch check atomic when multiple goroutines persist.
+var authorizationRevocationFenceWriteMu sync.Mutex
 
 func authorizationRevocationFencePath() string {
 	return filepath.Join(mihomoHome(), authorizationRevocationFenceFilename)
@@ -61,6 +66,9 @@ func validateAuthorizationRevocationFence(f authorizationRevocationFence) error 
 // persistAuthorizationRevocationFence is monotonic and idempotent. It refuses
 // corrupt prior state and conflicting event IDs at the same epoch.
 func persistAuthorizationRevocationFence(next authorizationRevocationFence) error {
+	authorizationRevocationFenceWriteMu.Lock()
+	defer authorizationRevocationFenceWriteMu.Unlock()
+
 	if err := validateAuthorizationRevocationFence(next); err != nil {
 		return err
 	}
