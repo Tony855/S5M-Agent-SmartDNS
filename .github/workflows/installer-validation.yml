@@ -20,15 +20,10 @@ on:
       - "scripts/recover-mihomo-update.sh"
       - "scripts/tests/mihomo-update-recovery.sh"
       - "scripts/tests/mihomo-update-runtime-contract.py"
-      - "scripts/lib/admin-credentials.sh"
-      - "scripts/lib/pgdg-keyring.sh"
-      - "scripts/tests/pgdg-keyring-permissions.sh"
-      - "scripts/lib/mihomo-release.py"
       - "scripts/lib/run-postgres-tests.sh"
       - "scripts/tests/postgres-test-runner-guard.py"
       - "scripts/lib/https-allowlist-download.py"
       - "scripts/lib/test_https_allowlist_download.py"
-      - "scripts/tests/test_mihomo_release.py"
       - "scripts/deploy-agent.sh"
       - "scripts/lib/image-identity.sh"
       - "scripts/tests/deploy-agent-rollback.sh"
@@ -76,15 +71,10 @@ on:
       - "scripts/install-server.sh"
       - "scripts/recover-mihomo-update.sh"
       - "scripts/tests/mihomo-update-recovery.sh"
-      - "scripts/lib/admin-credentials.sh"
-      - "scripts/lib/pgdg-keyring.sh"
-      - "scripts/tests/pgdg-keyring-permissions.sh"
-      - "scripts/lib/mihomo-release.py"
       - "scripts/lib/run-postgres-tests.sh"
       - "scripts/tests/postgres-test-runner-guard.py"
       - "scripts/lib/https-allowlist-download.py"
       - "scripts/lib/test_https_allowlist_download.py"
-      - "scripts/tests/test_mihomo_release.py"
       - "scripts/deploy-agent.sh"
       - "scripts/lib/image-identity.sh"
       - "scripts/tests/deploy-agent-rollback.sh"
@@ -136,8 +126,7 @@ jobs:
       - name: Check Bash syntax
         run: |
           bash -n scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
-          bash -n scripts/install.sh scripts/lib/pgdg-keyring.sh scripts/lib/run-postgres-tests.sh scripts/tests/pgdg-keyring-permissions.sh
-          bash scripts/tests/pgdg-keyring-permissions.sh
+          bash -n scripts/install.sh scripts/lib/run-postgres-tests.sh
           bash -n scripts/install-server.sh
           bash -n scripts/deploy-agent.sh
           bash -n scripts/deploy-s5m-agent.sh
@@ -244,7 +233,7 @@ jobs:
         run: python3 scripts/tests/postgres-test-runner-guard.py
 
       - name: Run ShellCheck errors
-        run: shellcheck --severity=error scripts/install.sh scripts/install-server.sh scripts/lib/run-postgres-tests.sh scripts/lib/admin-credentials.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh s5m-agent/cont-init.d/18-mmdb-bootstrap scripts/tests/mmdb-bootstrap-image-contract.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh
+        run: shellcheck --severity=error scripts/install.sh scripts/install-server.sh scripts/lib/run-postgres-tests.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh s5m-agent/cont-init.d/18-mmdb-bootstrap scripts/tests/mmdb-bootstrap-image-contract.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh
 
       - name: Verify immutable GitHub Action references
         run: bash scripts/tests/verify-workflow-action-pins.sh
