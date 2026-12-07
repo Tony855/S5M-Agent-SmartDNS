@@ -116,3 +116,11 @@ The migration-number collision is also concrete: Agent `00002_remove_global_conf
 3. Build a schema mapping from Agent's existing migration ledger to Master transaction tables; add a new forward-only Agent migration only after the mapping is reviewed.
 4. Run mixed-version integration tests (old Agent/new Master and new Agent/old Master) and verify that unsupported transaction messages fail closed.
 
+A second focused symbol inventory confirms additional behavior that must be preserved during semantic reconciliation:
+
+- Master `store.go` contains durable Apply transaction operations (`EnsureAgentIdentity`, `PrepareAgentApplySnapshot`, `AckAgentApply`, `ActivateAgentApply`, pending/latest snapshot queries, and request-ID lookup) that are absent from Agent's mirror. These are not safe to transplant as isolated functions; they depend on Master schema, transaction invariants, and the WebSocket Apply acknowledgement state machine.
+- Agent `template.go` contains `validateMihomoTemplateSecurity`, `isEncryptedMihomoDNSEndpoint`, and `isLiteralEncryptedBootstrapDNSEndpoint`, which are absent from Master. These Agent security checks must remain effective if template code is reconciled; a Master-side replacement must not silently drop encrypted-DNS endpoint validation.
+- Agent `handlers.go` has the additional `remoteAgentMihomoHealthy` helper. Its caller and health semantics need explicit ownership review before removal.
+
+This makes the next code-level unit of work clear: reconcile the Master Apply transaction store as one schema + store + WebSocket state-machine change, while independently preserving Agent template security validation and remote Mihomo health behavior. Do not split transaction persistence from its protocol and migration prerequisites.
+
