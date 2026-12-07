@@ -19,6 +19,7 @@ on:
       - "scripts/install-server.sh"
       - "scripts/recover-mihomo-update.sh"
       - "scripts/tests/mihomo-update-recovery.sh"
+      - "scripts/tests/mihomo-update-runtime-contract.py"
       - "scripts/lib/admin-credentials.sh"
       - "scripts/lib/pgdg-keyring.sh"
       - "scripts/tests/pgdg-keyring-permissions.sh"
@@ -198,6 +199,9 @@ jobs:
           PY
       - name: Test interrupted Mihomo update recovery
         run: bash scripts/tests/mihomo-update-recovery.sh
+
+      - name: Verify live Mihomo updater journal and lock contract
+        run: python3 scripts/tests/mihomo-update-runtime-contract.py
 
       - name: Verify Agent deployment immutable image pinning
         run: bash scripts/tests/deploy-agent-image-pin.sh
