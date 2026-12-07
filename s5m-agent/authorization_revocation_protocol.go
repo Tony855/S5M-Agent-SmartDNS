@@ -168,6 +168,15 @@ func applyAgentAuthorizationRevocation(event agentAuthorizationRevocationEvent) 
 	if err != nil {
 		return receipt, err
 	}
+	// Re-read the durable fence after the process-stop observation. A newer
+	// revoke may have superseded this event while services were shutting down.
+	persistedFence, err := readAuthorizationRevocationFence()
+	if err != nil {
+		return receipt, fmt.Errorf("re-read durable authorization fence after isolation: %w", err)
+	}
+	if persistedFence.EventID != event.EventID || persistedFence.RevokeEpoch != event.RevokeEpoch {
+		return receipt, fmt.Errorf("authorization fence changed while data-plane isolation was being verified")
+	}
 	fenceBytes, err := os.ReadFile(authorizationRevocationFencePath())
 	if err != nil {
 		return receipt, fmt.Errorf("read durable authorization fence for proof: %w", err)
