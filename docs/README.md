@@ -6,7 +6,7 @@
 
 | 文档 | 用途 / 状态 |
 |---|---|
-| [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) | **规范手册**：原生主控安装、PostgreSQL 17、Agent 部署、绑定、升级、备份和回滚 |
+| [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) | **Agent 规范手册**：Agent 部署、绑定、数据保留升级、显式重置和回滚；主控安装转到 Master 仓库 |
 | [部署指南入口](DEPLOYMENT_GUIDE_CN.md) | 简短入口，转到规范手册及 RouterOS 专项说明 |
 | [注册页多入口客服配置](TELEGRAM_SUPPORT_REGISTRATION_CN.md) | 可选 Telegram、WhatsApp、官网和文档入口；不配置时自动隐藏 |
 | [Agent 一键部署参考](AGENT-DEPLOYMENT.md) | deploy-agent.sh 参数、Compose 镜像覆盖、端口和安全约束；不是第二套安装步骤 |
