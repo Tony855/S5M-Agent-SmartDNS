@@ -3919,6 +3919,14 @@ func main() {
 		}
 		if err := sessionErr; err != nil {
 			if isAgentAuthorizationRevoked(err) {
+				// The ordinary credential has been explicitly rejected. Lock the
+				// managed data plane before attempting recovery, even if the ticket
+				// is missing or the recovery endpoint is temporarily unavailable.
+				if lockErr := lockAgentDataPlaneForAuthorizationRevocation(); lockErr != nil {
+					fmt.Printf("无法持久化撤销后的数据面锁定状态，保留本地凭据并重试: %s\\n", safeMihomoValidationDiagnostic([]byte(lockErr.Error())))
+					time.Sleep(5 * time.Second)
+					continue
+				}
 				isolated, recoveryErr := runAgentRecoveryTicket(cfg)
 				if recoveryErr != nil {
 					// Keep agent.json and the recovery bearer on disk. Clearing it
