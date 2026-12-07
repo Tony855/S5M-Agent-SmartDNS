@@ -35,7 +35,7 @@ import (
 type Config struct {
 	CentralURL     string `json:"central_url"`
 	Token          string `json:"token"`
-	RecoveryTicket string `json:"recovery_ticket,omitempty"`
+	RecoveryTicket string `json:"-"`
 }
 
 // Mihomo 配置目录统一由 MIHOMO_HOME 控制，默认使用持久化挂载目录 /data。
@@ -3460,6 +3460,9 @@ func clearRevokedAgentBinding() error {
 	closeAgentActiveWebSocketForRebind()
 	err := os.Remove(filepath.Join(mihomoHome(), "agent.json"))
 	if err != nil && !os.IsNotExist(err) { return fmt.Errorf("清除已撤销的本地绑定凭证失败: %w", err) }
+	if err := clearAgentAuthorizationRecoveryTicket(); err != nil {
+		return fmt.Errorf("清除已确认撤销后的恢复凭据失败: %w", err)
+	}
 	agentConnectionFailed.Store(false)
 	return nil
 }
@@ -3851,7 +3854,14 @@ func main() {
 				http.Error(w, "创建 Agent 数据目录失败", http.StatusInternalServerError)
 				return
 			}
-			b, err := json.Marshal(Config{CentralURL: centralURL, Token: result.Token, RecoveryTicket: result.RecoveryTicket})
+			// Keep the revocation-only credential separate from agent.json so
+			// ordinary binding cleanup/replacement cannot accidentally erase it
+			// before the durable isolation ACK has been confirmed.
+			if err := persistAgentAuthorizationRecoveryTicket(result.RecoveryTicket); err != nil {
+				http.Error(w, "保存独立撤销恢复凭据失败", http.StatusInternalServerError)
+				return
+			}
+			b, err := json.Marshal(Config{CentralURL: centralURL, Token: result.Token})
 			if err != nil {
 				http.Error(w, "序列化绑定配置失败", http.StatusInternalServerError)
 				return
@@ -3893,6 +3903,11 @@ func main() {
 		if err := json.Unmarshal(data, &cfg); err != nil || strings.TrimSpace(cfg.Token) == "" {
 			time.Sleep(5 * time.Second)
 			continue
+		}
+		if recoveryTicket, ticketErr := readAgentAuthorizationRecoveryTicket(); ticketErr == nil {
+			cfg.RecoveryTicket = recoveryTicket
+		} else if !os.IsNotExist(ticketErr) {
+			fmt.Printf("独立撤销恢复凭据不可读取，授权撤销时将保持锁定: %s\\n", safeMihomoValidationDiagnostic([]byte(ticketErr.Error())))
 		}
 		if routeErr := refreshAndApplyCentralRouteExclusions(cfg.CentralURL); routeErr != nil {
 			fmt.Printf("刷新主控直连排除地址失败（将继续重试）: %s\n", safeMihomoValidationDiagnostic([]byte(routeErr.Error())))
