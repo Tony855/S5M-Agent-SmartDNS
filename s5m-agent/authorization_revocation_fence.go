@@ -141,6 +141,11 @@ func readAuthorizationRevocationFence() (authorizationRevocationFence, error) {
 	if len(data) == 0 || len(data) > 1<<20 {
 		return f, errors.New("authorization revocation fence has invalid size")
 	}
+	// Reject duplicate and non-canonical member names before encoding/json can
+	// silently keep the last duplicate or case-fold a struct field name.
+	if err := rejectDuplicateAgentJSONMembers(data); err != nil {
+		return f, fmt.Errorf("authorization revocation fence has ambiguous JSON members: %w", err)
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&f); err != nil {
