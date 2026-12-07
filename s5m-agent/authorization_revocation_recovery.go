@@ -83,9 +83,7 @@ func runAgentRecoveryTicket(cfg Config) (bool, error) {
 	if strings.TrimSpace(cfg.RecoveryTicket) == "" {
 		return false, fmt.Errorf("Agent has no independent recovery ticket; refusing to discard its only recovery path")
 	}
-	pendingReceiptPresent := false
 	if pending, err := readPendingAgentAuthorizationRevocationReceipt(); err == nil {
-		pendingReceiptPresent = true
 		status, ackErr := sendAgentRecoveryTicketACK(cfg, pending)
 		if ackErr == nil {
 			if err := clearPendingAgentAuthorizationRevocationReceipt(); err != nil { return false, err }
@@ -119,17 +117,6 @@ func runAgentRecoveryTicket(cfg Config) (bool, error) {
 		return false, fmt.Errorf("decode Agent recovery event: %w", err)
 	}
 	if envelope.Event == nil {
-		// The ordinary WebSocket may already have persisted the Fence, received
-		// an ACK confirmation, and cleared its pending receipt before returning
-		// the revoked-session signal. In that case the durable Fence is the
-		// local proof that this recovery ticket has no remaining work.
-		if !pendingReceiptPresent {
-			if _, fenceErr := readAuthorizationRevocationFence(); fenceErr == nil {
-				return true, nil
-			} else if !errors.Is(fenceErr, os.ErrNotExist) {
-				return false, fmt.Errorf("inspect durable authorization fence after empty recovery poll: %w", fenceErr)
-			}
-		}
 		return false, nil
 	}
 	event := *envelope.Event
