@@ -129,3 +129,30 @@ This makes the next code-level unit of work clear: reconcile the Master Apply tr
 ### Correction to WebSocket dispatch comparison (2026-12-07)
 
 A subsequent direct comparison of both current `agent_websocket.go` files confirmed that `command.request` is dispatched in both repositories through `sendAgentWSCommand`. The earlier statement that Master lacked this branch was incorrect and is superseded by this correction. The confirmed semantic difference remains the `config.ack` routing/handler contract; the full producer/consumer state machine still requires a message-by-message trace and mixed-version tests before migration.
+
+
+### Migration lineage compatibility gate (2026-12-07)
+
+The migration collision is stronger than a filename conflict and must be treated as a product-lineage incompatibility:
+
+| Version | Agent current main | Master current main | Compatibility consequence |
+|---|---|---|---|
+| `00001_initial_schema.sql` | Creates the shared base tables and writes product identity `s5m_agent_smartdns` | Creates the shared base tables and writes product identity `s5m_master` | The base schema is similar, but the product identity is intentionally different. An Agent database cannot be opened by Master as if it were a Master database. |
+| `00002` | `00002_remove_global_config.sql` removes legacy global config storage | `00002_agent_apply_transactions.sql` creates durable Agent identities and Apply transaction snapshots | Same version number, different checksum and different schema effect. The current migration runner rejects the checksum mismatch for an already-applied version. |
+| `00003` | Not present in the Agent lineage | `00003_remove_global_config.sql` removes legacy global config storage | Copying Master migrations onto an Agent database does not safely replay or reconcile the existing Agent v2 ledger. |
+| `00004` | Not present in the Agent lineage | `00004_agent_apply_activation_receipts.sql` adds activation receipt state and digests | Depends on the Master Apply transaction table created by Master v2. It cannot be applied independently. |
+
+The current migration runner sorts numbered SQL files, rejects duplicate versions, rejects a database ledger version that has no corresponding file, and checks the exact SHA-256 checksum of every already-applied migration before continuing. This is a deliberate immutability guard; do not weaken it to make the two products appear compatible.
+
+**Required migration decision before any source switch:** choose one explicit strategy and test it against real upgrade fixtures:
+
+1. Keep Agent as a distinct product/schema lineage and add a new forward-only Agent migration that introduces only the required Apply transaction tables using a new Agent version number, with namespaced constraints/indexes and reviewed ownership; or
+2. Design a separately reviewed, transactional lineage-conversion tool that validates the Agent product identity, existing migration ledger/checksums, table/column state and backup, then performs an explicit product conversion. This is a product migration, not an ordinary Master source update.
+
+Do not change the Agent v1/v2 SQL files, renumber the existing migration, insert a fake Master v2 checksum, delete migration history, or copy Master v2/v3/v4 into the Agent migration directory. Those approaches either violate checksum immutability or misrepresent the database's actual schema state.
+
+The initial schema files also differ in the `s5m_product_identity.product_id` value, so even identical table layouts do not authorize cross-opening the databases. Fresh-install tests must assert the correct identity for each product; upgrade tests must prove that the existing Agent identity remains intact unless an explicit product-conversion procedure is being exercised.
+
+### Publication status after Master PR #386
+
+Master PR #386 is merged at `9210809b0ed08919091e16f96e6863d3ba72ea0d`, and its post-merge Installer Validation and Agent/SmartDNS image workflows completed successfully. This only establishes the source-release workflow contract; it does not create a release artifact. At the time of this audit, the Master Releases endpoint is empty and no `s5m-server-vX.Y.Z` tag, source archive, manifest, or archive SHA-256 has been published. Agent source consumption therefore remains blocked.
