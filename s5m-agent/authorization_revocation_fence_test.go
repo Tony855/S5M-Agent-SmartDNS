@@ -47,27 +47,19 @@ func TestAuthorizationRevocationFencePersistsAndBlocks(t *testing.T) {
 }
 
 
-func TestAuthorizationRevocationFenceMissingFailsClosedAfterManaged(t *testing.T) {
+func TestAuthorizationRevocationFenceMissingFailsClosedAfterPriorRevocation(t *testing.T) {
 	t.Setenv("MIHOMO_HOME", t.TempDir())
-	state := agentRuntimeLifecycleState{
-		SchemaVersion: agentRuntimeStateSchemaVersion,
-		Mode: agentRuntimeManaged,
-		EverManaged: true,
-		PolicyActivated: true,
-		Generation: 1,
-		AppliedGeneration: 1,
-		AcknowledgedGeneration: 1,
-		ActivatedGeneration: 1,
-		PolicySHA256: strings.Repeat("a", 64),
-		LastKnownGoodSHA256: strings.Repeat("a", 64),
-		LastKnownGoodGeneration: 1,
-		Capability: currentAgentRuntimeCapability(),
+	if err := initializeAgentRuntimeLifecycleState(); err != nil {
+		t.Fatal(err)
 	}
-	if err := writeAgentRuntimeLifecycleState(state); err != nil {
+	if err := persistAuthorizationRevocationFence(sampleAuthorizationFence(1, "123e4567-e89b-42d3-a456-426614174000")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(authorizationRevocationFencePath()); err != nil {
 		t.Fatal(err)
 	}
 	if err := checkAuthorizationRevocationFence(); err == nil {
-		t.Fatal("missing revocation fence must fail closed after Managed activation")
+		t.Fatal("missing revocation fence after a prior revoke must fail closed")
 	}
 }
 
