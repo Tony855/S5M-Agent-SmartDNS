@@ -163,12 +163,37 @@ func readAuthorizationRevocationFence() (authorizationRevocationFence, error) {
 // checkAuthorizationRevocationFence is the fail-closed service-entrypoint guard.
 // A missing fence means no revocation has been recorded; corrupt state blocks.
 func checkAuthorizationRevocationFence() error {
-	_, err := readAuthorizationRevocationFence()
-	if errors.Is(err, os.ErrNotExist) {
+	_, fenceErr := readAuthorizationRevocationFence()
+	if fenceErr == nil {
+		return errAuthorizationRevocationFenceActive
+	}
+	if !errors.Is(fenceErr, os.ErrNotExist) {
+		return fmt.Errorf("authorization revocation fence state is invalid; refusing data-plane startup: %w", fenceErr)
+	}
+
+	// Absence is a valid clear state only for a provably first-install Agent.
+	// Once the durable lifecycle says this volume has been Managed, a missing
+	// fence cannot distinguish an explicit clear from deletion/corruption.
+	// Fail closed until the protocol persists an explicit clear receipt.
+	state, stateErr := readAgentRuntimeLifecycleState()
+	if stateErr == nil {
+		if state.EverManaged || state.PolicyActivated ||
+			state.Mode == agentRuntimeManaged || state.Mode == agentRuntimeManagedPending ||
+			state.Mode == agentRuntimeManagedRecovery || state.Mode == agentRuntimeLocked {
+			return fmt.Errorf("authorization revocation fence is missing for a previously Managed Agent; refusing data-plane startup")
+		}
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("authorization revocation fence state is invalid; refusing data-plane startup: %w", err)
+	if !errors.Is(stateErr, os.ErrNotExist) {
+		return fmt.Errorf("Agent runtime lifecycle state is unreadable while authorization fence is missing; refusing data-plane startup: %w", stateErr)
 	}
-	return errAuthorizationRevocationFenceActive
+
+	// A bound volume without its lifecycle marker is not a clean first install.
+	bindingPath := filepath.Join(mihomoHome(), "agent.json")
+	if _, bindingErr := readSmartDNSFileNoFollow(bindingPath, 64<<10); bindingErr == nil {
+		return fmt.Errorf("Agent binding exists but authorization and lifecycle state are missing; refusing data-plane startup")
+	} else if !errors.Is(bindingErr, os.ErrNotExist) {
+		return fmt.Errorf("cannot establish unbound first-install state while authorization fence is missing: %w", bindingErr)
+	}
+	return nil
 }
