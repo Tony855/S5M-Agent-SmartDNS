@@ -1,4 +1,11 @@
 #!/command/with-contenv sh
 set -eu
 MIHOMO_HOME="${MIHOMO_HOME:-/data}"
+
+# The Agent control plane remains available for recovery while Mihomo is fenced.
+while ! /app/s5m-agent --check-authorization-revocation-fence; do
+  echo "RouterOS Mihomo startup blocked by authorization revocation fence; waiting for an authorized Apply" >&2
+  sleep 5
+done
+
 exec "${MIHOMO_HOME}/bin/mihomo" -d "${MIHOMO_HOME}" -f "${MIHOMO_HOME}/config.yaml"
