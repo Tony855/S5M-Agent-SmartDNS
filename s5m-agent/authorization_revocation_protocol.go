@@ -54,6 +54,14 @@ type agentAuthorizationIsolationEvidence struct {
 	StoppedServices []string `json:"stopped_services"`
 }
 
+func validateAgentAuthorizationRevocationMachine(event agentAuthorizationRevocationEvent, localMachineCode string) error {
+	localMachineCode = strings.TrimSpace(localMachineCode)
+	if localMachineCode == "" || strings.TrimSpace(event.MachineCode) != localMachineCode {
+		return fmt.Errorf("authorization revocation event machine_code does not match this Agent")
+	}
+	return nil
+}
+
 func validateAgentAuthorizationRevocationEvent(event agentAuthorizationRevocationEvent, requestID string) error {
 	if event.Type != "authorization_revoked" || event.ID != requestID || strings.TrimSpace(requestID) == "" {
 		return fmt.Errorf("authorization revocation event type or request ID mismatch")
