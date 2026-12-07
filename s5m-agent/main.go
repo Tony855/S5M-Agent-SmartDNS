@@ -2748,9 +2748,10 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if replayAck.Type == "authorization_revocation.acknowledged" &&
 				replayAck.EventID == pendingRevocationReceipt.EventID &&
 				replayAck.RevokeEpoch == pendingRevocationReceipt.RevokeEpoch && replayAck.OK {
-				// Keep this durable ACK intent until the recovery-only channel
-				// replays it using the independent ticket after operational auth fails.
-				return fmt.Errorf("Agent authorization revoked and data-plane isolated; awaiting separately authorized recovery")
+				// Keep the durable receipt as a fallback for the case where the
+				// operational credential is deleted before the next reconnect.
+				// Continue this authenticated session; a grant reduction does
+				// not itself revoke the Agent's operational binding.
 			}
 			// A lease may have expired while the Agent was offline. Keep the
 			// receipt and continue to poll; the outbox will issue a fresh lease
@@ -2838,9 +2839,12 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				revocationAck.RevokeEpoch != receipt.RevokeEpoch || !revocationAck.OK {
 				return fmt.Errorf("主控端授权撤销 ACK 确认无效")
 			}
-			// Keep this durable ACK intent until the recovery-only channel
-			// replays it using the independent ticket after operational auth fails.
-			return fmt.Errorf("Agent authorization revoked and data-plane isolated; awaiting separately authorized recovery")
+			// A grant reduction fences the data plane but does not revoke the
+			// operational Agent identity. Reconnect with the same binding so a
+			// separately authorized Apply/Activated recovery can be delivered.
+			// The durable receipt remains available for recovery-ticket replay
+			// if the operational credential is deleted before that reconnect.
+			return fmt.Errorf("authorization revoke acknowledged; operational binding retained")
 		default:
 			return fmt.Errorf("主控端返回未知授权撤销响应类型 %q", revocationResponse.Type)
 		}
