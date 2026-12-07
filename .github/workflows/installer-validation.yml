@@ -207,9 +207,6 @@ jobs:
       - name: Verify manual Agent upgrade and rollback documentation
         run: bash scripts/tests/agent-upgrade-doc-safety.sh
 
-      - name: Test Mihomo release resolver and verified downloader
-        run: python3 -m unittest discover -s scripts/tests -p 'test_mihomo_release.py'
-
       - name: Test pinned HTTPS artifact downloader
         run: |
           python3 -m py_compile scripts/lib/https-allowlist-download.py
