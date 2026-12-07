@@ -102,7 +102,7 @@ already been reconciled.
 A focused comparison of the current `agent_websocket.go` implementations confirms that the WebSocket divergence is behavioral, not formatting-only:
 
 - Agent routes `config.ack` to `ackAgentWSConfig`; Master routes the same message type to `ackAgentWSApply`, the transactional Apply acknowledgement path.
-- Agent handles `command.request` and `command.ack` in its request switch; Master does not expose the same `command.request` branch in that switch.
+- Both Agent and Master expose the `command.request` dispatch branch and `command.ack` message type. This is not a confirmed divergence and must not be treated as a migration gap.
 - Both retain `config.activated`, but that shared message name does not make the surrounding state machines interchangeable.
 
 Therefore, do not copy either WebSocket file over the other. Before merging these protocols, define an explicit protocol/capability version, document the state transitions for config request → apply → acknowledgement → activation, and add cross-version fixtures that prove old Agent binaries cannot falsely acknowledge a Master transaction (and vice versa). Command request/ack compatibility must be handled as a separate capability, not inferred from the presence of a shared WebSocket connection.
@@ -124,3 +124,8 @@ A second focused symbol inventory confirms additional behavior that must be pres
 
 This makes the next code-level unit of work clear: reconcile the Master Apply transaction store as one schema + store + WebSocket state-machine change, while independently preserving Agent template security validation and remote Mihomo health behavior. Do not split transaction persistence from its protocol and migration prerequisites.
 
+
+
+### Correction to WebSocket dispatch comparison (2026-12-07)
+
+A subsequent direct comparison of both current `agent_websocket.go` files confirmed that `command.request` is dispatched in both repositories through `sendAgentWSCommand`. The earlier statement that Master lacked this branch was incorrect and is superseded by this correction. The confirmed semantic difference remains the `config.ack` routing/handler contract; the full producer/consumer state machine still requires a message-by-message trace and mixed-version tests before migration.
