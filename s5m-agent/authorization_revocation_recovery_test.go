@@ -1,19 +1,22 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"path/filepath"
 	"testing"
 	"time"
 )
 
-func TestAgentConfigPersistsRecoveryTicketWithPrivateMode(t *testing.T) {
+func TestAgentConfigAndRecoveryTicketUseSeparatePrivateFiles(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("MIHOMO_HOME", home)
-	want := Config{CentralURL: "https://controller.example", Token: "operational-jwt", RecoveryTicket: "recovery-ticket-secret"}
+	ticket := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	want := Config{CentralURL: "https://controller.example", Token: "operational-jwt", RecoveryTicket: ticket}
 	data, err := json.Marshal(want)
 	if err != nil { t.Fatal(err) }
 	path := filepath.Join(mihomoHome(), "agent.json")
@@ -21,13 +24,20 @@ func TestAgentConfigPersistsRecoveryTicketWithPrivateMode(t *testing.T) {
 	info, err := os.Stat(path)
 	if err != nil { t.Fatal(err) }
 	if info.Mode().Perm() != 0600 { t.Fatalf("agent.json mode=%#o, want 0600", info.Mode().Perm()) }
-	stored, err := os.ReadFile(path)
+	if strings.Contains(string(data), ticket) { t.Fatal("recovery bearer was embedded in agent.json") }
+	var stored Config
+	if err := json.Unmarshal(data, &stored); err != nil { t.Fatal(err) }
+	if stored.CentralURL != want.CentralURL || stored.Token != want.Token || stored.RecoveryTicket != "" {
+		t.Fatalf("agent.json contains unexpected config: %+v", stored)
+	}
+	if err := persistAgentAuthorizationRecoveryTicket(ticket); err != nil { t.Fatalf("persist separate recovery ticket: %v", err) }
+	storedTicket, err := readAgentAuthorizationRecoveryTicket()
+	if err != nil { t.Fatalf("read separate recovery ticket: %v", err) }
+	if storedTicket != ticket { t.Fatal("recovery ticket changed during persistence") }
+	ticketInfo, err := os.Stat(agentAuthorizationRecoveryTicketPath())
 	if err != nil { t.Fatal(err) }
-	var got Config
-	if err := json.Unmarshal(stored, &got); err != nil { t.Fatal(err) }
-	if got != want { t.Fatalf("persisted Agent config=%+v, want %+v", got, want) }
+	if ticketInfo.Mode().Perm() != 0600 { t.Fatalf("recovery ticket mode=%#o, want 0600", ticketInfo.Mode().Perm()) }
 }
-
 func TestAgentRecoveryTicketPollFencesAndACKsBeforeCompletion(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("MIHOMO_HOME", home)
