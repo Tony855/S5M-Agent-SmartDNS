@@ -789,7 +789,14 @@ restore_previous_container() {
     err "旧容器恢复启动失败，请检查容器日志"
     return 1
   fi
-  log "旧容器已恢复并启动"
+  # docker start only confirms that the daemon accepted the request. Require
+  # the restored container to pass the same running/health/ingress gate as a
+  # candidate before declaring rollback complete.
+  if ! verify_container; then
+    err "旧容器已启动但恢复后的健康检查未通过；保留回滚现场供人工检查"
+    return 1
+  fi
+  log "旧容器已恢复并通过健康检查"
   return 0
 }
 
