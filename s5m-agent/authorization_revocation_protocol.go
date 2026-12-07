@@ -29,6 +29,7 @@ type agentAuthorizationRevocationEvent struct {
 	AuthorizationRevision uint64  `json:"authorization_revision"`
 	RevokedProxyIDs       []int64 `json:"revoked_proxy_ids"`
 	LeaseToken            string  `json:"revocation_lease_token"`
+	LeaseExpiresAt         string  `json:"lease_expires_at"`
 }
 
 type agentAuthorizationRevocationReceipt struct {
