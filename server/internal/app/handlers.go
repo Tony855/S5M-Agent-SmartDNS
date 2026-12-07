@@ -29,6 +29,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 	"gopkg.in/yaml.v3"
@@ -601,7 +602,8 @@ func (a *App) handleUpdateProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Proxy
-		MachineCodes *[]string `json:"machine_codes"`
+		LegacyMachineCode *string  `json:"machine_code"`
+		MachineCodes      *[]string `json:"machine_codes"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, 400, "参数错误")
@@ -609,14 +611,34 @@ func (a *App) handleUpdateProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	p := in.Proxy
 	p.ID = id
+	if in.MachineCodes != nil && in.LegacyMachineCode != nil {
+		writeErr(w, http.StatusBadRequest, "请使用 machine_codes；不能同时提交旧版 machine_code")
+		return
+	}
 	if msg := a.validateProxy(&p); msg != "" {
 		writeErr(w, 400, msg)
 		return
 	}
-	if in.MachineCodes == nil && p.MachineCode != "" {
-		if p.MachineCode == "__GLOBAL__" { writeErr(w, http.StatusBadRequest, "不允许通过旧 machine_code 创建全局授权；请提交明确的 machine_codes"); return }
-		legacyCodes := []string{p.MachineCode}
+	if in.MachineCodes == nil && in.LegacyMachineCode != nil {
+		legacyCode := strings.TrimSpace(*in.LegacyMachineCode)
+		if legacyCode == "__GLOBAL__" {
+			writeErr(w, http.StatusBadRequest, "不允许通过旧 machine_code 创建全局授权；请提交明确的 machine_codes")
+			return
+		}
+		p.MachineCode = legacyCode
+		legacyCodes := []string{}
+		if legacyCode != "" {
+			legacyCodes = append(legacyCodes, legacyCode)
+		}
 		in.MachineCodes = &legacyCodes
+	}
+	if in.MachineCodes != nil {
+		// Return malformed or unknown Agent selections as a client error, while
+		// the Store repeats the same checks under transaction locks to prevent races.
+		if err := a.store.ValidateProxyAgentCodes(*in.MachineCodes); err != nil {
+			writeErr(w, http.StatusBadRequest, "更新代理授权无效: "+err.Error())
+			return
+		}
 	}
 	if p.Extra == nil { p.Extra = map[string]any{} }
 	if err := a.store.UpdateProxyWithOptionalAgentBindings(&p, in.MachineCodes); err != nil {
@@ -2387,8 +2409,19 @@ func (a *App) handleImportProxies(w http.ResponseWriter, r *http.Request) {
 	proxies, skippedCount := filterDuplicateProxyImports(existing, proxies)
 	for _, p := range proxies {
 		if err := a.store.CreateProxyWithAgentBindings(p, machineCodes); err != nil {
-			p.Name = p.Name + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-			if retryErr := a.store.CreateProxyWithAgentBindings(p, machineCodes); retryErr != nil { failReasons = append(failReasons, fmt.Sprintf("节点 %q 存入失败: %v", p.Name, retryErr)); continue }
+			// Retry only a known proxy-name collision. Never retry ambiguous
+			// commits or unrelated database failures, which could duplicate imports.
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "proxies_name_key" {
+				p.Name = p.Name + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+				if retryErr := a.store.CreateProxyWithAgentBindings(p, machineCodes); retryErr != nil {
+					failReasons = append(failReasons, fmt.Sprintf("节点 %q 存入失败: %v", p.Name, retryErr))
+					continue
+				}
+			} else {
+				failReasons = append(failReasons, fmt.Sprintf("节点 %q 存入失败: %v", p.Name, err))
+				continue
+			}
 		}
 		successCount++
 	}
