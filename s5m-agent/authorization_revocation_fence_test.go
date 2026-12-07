@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"testing"
 	"sync"
+	"testing"
 )
 
 func sampleAuthorizationFence(epoch uint64, eventID string) authorizationRevocationFence {
