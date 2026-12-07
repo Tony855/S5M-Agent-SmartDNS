@@ -127,12 +127,17 @@ func acknowledgeTestAgentConfig(t *testing.T, conn *websocket.Conn, response map
 		}); err != nil {
 			t.Fatalf("send Activated receipt for %s: %v", applyRequestID, err)
 		}
+		var activatedAck map[string]any
+		if err := conn.ReadJSON(&activatedAck); err != nil {
+			t.Fatalf("read Activated receipt confirmation for %s: %v", applyRequestID, err)
+		}
+		if activatedAck["type"] != "config.activated.acknowledged" || activatedAck["id"] != applyRequestID || activatedAck["ok"] != true {
+			t.Fatalf("invalid Activated receipt confirmation for %s: %#v", applyRequestID, activatedAck)
+		}
 	}
 }
 
 
-// floatMap converts JSON-number-like test payloads to float64 values, matching
-// encoding/json's decoding behavior on the server.
 func floatMap(in map[string]any) map[string]any {
 	out := make(map[string]any, len(in))
 	for key, value := range in {
