@@ -571,3 +571,17 @@ delivery, isolation, receipt, or recovery gates. PostgreSQL 17 schema tests
 must assert the new constraints and failure/retry behavior, and coordinated
 Master/Agent runtime E2E is still required. The four formal acceptance gates
 remain open; neither PR is ready to merge.
+
+
+### Follow-up implementation checkpoint (2026-12-08)
+
+The Agent fence primitive now persists an independent `ever_revocation_fenced`
+lifecycle bit before writing the active fence. This preserves the distinction
+between a never-revoked Agent (where an absent fence is the normal clear state)
+and a previously revoked Agent whose active fence file has disappeared. In the
+latter case, the service guard fails closed. The bit is deliberately monotonic;
+it is not cleared by transport ACK or ordinary Apply. A future coordinated
+recovery implementation must clear the fence only after validating the exact
+superseding authorization revision, Apply generation, Activated receipt, and
+runtime readiness. Unit and workflow validation are still required for this
+follow-up change.
