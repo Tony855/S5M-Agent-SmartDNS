@@ -83,6 +83,9 @@ func persistAuthorizationRevocationFence(next authorizationRevocationFence) erro
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create authorization fence directory: %w", err)
 	}
+	// Sort a private copy so persisting a value does not mutate a caller-owned
+	// slice (which may be reused by retry or concurrent receipt code).
+	next.RevokedProxyIDs = append([]int64(nil), next.RevokedProxyIDs...)
 	sort.Slice(next.RevokedProxyIDs, func(i, j int) bool { return next.RevokedProxyIDs[i] < next.RevokedProxyIDs[j] })
 	data, err := json.Marshal(next)
 	if err != nil {
