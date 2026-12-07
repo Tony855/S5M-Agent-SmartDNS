@@ -10,7 +10,7 @@ import (
 func sampleAuthorizationFence(epoch uint64, eventID string) authorizationRevocationFence {
 	return authorizationRevocationFence{
 		Version: 1, EventID: eventID, RevokeEpoch: epoch,
-		RevokedProxyIDs: []string{"proxy-b", "proxy-a"},
+		RevokedProxyIDs: []int64{20, 10},
 	}
 }
 
