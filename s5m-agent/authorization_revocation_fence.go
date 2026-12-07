@@ -23,7 +23,7 @@ type authorizationRevocationFence struct {
 	Version        int      `json:"version"`
 	EventID        string   `json:"event_id"`
 	RevokeEpoch    uint64   `json:"revoke_epoch"`
-	RevokedProxyIDs []string `json:"revoked_proxy_ids"`
+	RevokedProxyIDs []int64 `json:"revoked_proxy_ids"`
 }
 
 var errAuthorizationRevocationFenceActive = errors.New("Agent authorization revocation fence is active")
@@ -45,14 +45,13 @@ func validateAuthorizationRevocationFence(f authorizationRevocationFence) error 
 	if len(f.RevokedProxyIDs) > 4096 {
 		return errors.New("authorization revocation fence contains too many proxy IDs")
 	}
-	seen := make(map[string]struct{}, len(f.RevokedProxyIDs))
+	seen := make(map[int64]struct{}, len(f.RevokedProxyIDs))
 	for _, id := range f.RevokedProxyIDs {
-		id = strings.TrimSpace(id)
-		if id == "" || len(id) > 128 {
+		if id <= 0 {
 			return errors.New("authorization revocation fence contains an invalid proxy ID")
 		}
 		if _, ok := seen[id]; ok {
-			return fmt.Errorf("authorization revocation fence contains duplicate proxy ID %q", id)
+			return fmt.Errorf("authorization revocation fence contains duplicate proxy ID %d", id)
 		}
 		seen[id] = struct{}{}
 	}
@@ -84,7 +83,7 @@ func persistAuthorizationRevocationFence(next authorizationRevocationFence) erro
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create authorization fence directory: %w", err)
 	}
-	sort.Strings(next.RevokedProxyIDs)
+	sort.Slice(next.RevokedProxyIDs, func(i, j int) bool { return next.RevokedProxyIDs[i] < next.RevokedProxyIDs[j] })
 	data, err := json.Marshal(next)
 	if err != nil {
 		return fmt.Errorf("encode authorization revocation fence: %w", err)
