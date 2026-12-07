@@ -1,4 +1,12 @@
 #!/command/with-contenv sh
 set -eu
 MIHOMO_HOME="${MIHOMO_HOME:-/data}"
+
+# Keep the control-plane service alive while a durable authorization fence is
+# active. Only the data-plane process waits; recovery can arrive over WebSocket.
+while ! /app/s5m-agent --check-authorization-revocation-fence; do
+  echo "Mihomo startup blocked by authorization revocation fence; waiting for an authorized Apply" >&2
+  sleep 5
+done
+
 exec /usr/local/bin/mihomo -d "$MIHOMO_HOME" -f "$MIHOMO_HOME/config.yaml"
