@@ -108,3 +108,47 @@ func TestAuthorizationRevocationFenceRejectsSymlinkAndLoosePermissions(t *testin
 		t.Fatal("permissive fence must fail closed")
 	}
 }
+
+func TestAuthorizationRevocationFenceSortsWithoutMutatingCaller(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	fence := sampleAuthorizationFence(1, "123e4567-e89b-42d3-a456-426614174000")
+	original := append([]int64(nil), fence.RevokedProxyIDs...)
+	if err := persistAuthorizationRevocationFence(fence); err != nil {
+		t.Fatal(err)
+	}
+	if len(fence.RevokedProxyIDs) != len(original) {
+		t.Fatalf("caller slice length changed: got %v, want %v", fence.RevokedProxyIDs, original)
+	}
+	for i := range original {
+		if fence.RevokedProxyIDs[i] != original[i] {
+			t.Fatalf("persist mutated caller slice: got %v, want %v", fence.RevokedProxyIDs, original)
+		}
+	}
+	persisted, err := readAuthorizationRevocationFence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(persisted.RevokedProxyIDs) != 2 || persisted.RevokedProxyIDs[0] != 10 || persisted.RevokedProxyIDs[1] != 20 {
+		t.Fatalf("persisted proxy IDs are not canonical sorted order: %v", persisted.RevokedProxyIDs)
+	}
+}
+
+func TestAuthorizationRevocationFenceRejectsInvalidProxyIDs(t *testing.T) {
+	cases := []struct {
+		name string
+		ids  []int64
+	}{
+		{name: "zero", ids: []int64{0}},
+		{name: "negative", ids: []int64{-1}},
+		{name: "duplicate", ids: []int64{7, 7}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fence := sampleAuthorizationFence(1, "123e4567-e89b-42d3-a456-426614174000")
+			fence.RevokedProxyIDs = tc.ids
+			if err := validateAuthorizationRevocationFence(fence); err == nil {
+				t.Fatalf("invalid proxy IDs %v were accepted", tc.ids)
+			}
+		})
+	}
+}
