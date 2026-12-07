@@ -17,6 +17,29 @@ import (
 
 const agentAuthorizationRecoveryTicketFilename = "authorization-recovery.ticket"
 
+// lockAgentDataPlaneForAuthorizationRevocation persists the monotonic
+// lifecycle latch immediately after the operational credential is rejected.
+// This is a local fail-closed barrier while the independent ticket transport
+// retrieves the authoritative event; an empty/failed poll never unlocks it.
+func lockAgentDataPlaneForAuthorizationRevocation() error {
+	state, err := readAgentRuntimeLifecycleState()
+	if os.IsNotExist(err) {
+		if initErr := initializeAgentRuntimeLifecycleState(); initErr != nil {
+			return fmt.Errorf("initialize Agent lifecycle before authorization lock: %w", initErr)
+		}
+		state, err = readAgentRuntimeLifecycleState()
+	}
+	if err != nil {
+		return fmt.Errorf("cannot safely lock Agent data plane after operational authorization rejection: %w", err)
+	}
+	state.Mode = agentRuntimeLocked
+	state.EverRevocationFenced = true
+	if err := writeAgentRuntimeLifecycleState(state); err != nil {
+		return fmt.Errorf("persist fail-closed Agent authorization latch: %w", err)
+	}
+	return nil
+}
+
 func agentAuthorizationRecoveryTicketPath() string {
 	return filepath.Join(mihomoHome(), agentAuthorizationRecoveryTicketFilename)
 }
