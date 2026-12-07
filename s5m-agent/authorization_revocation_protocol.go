@@ -76,18 +76,24 @@ func validateAgentAuthorizationRevocationEvent(event agentAuthorizationRevocatio
 		!authorizationRevocationEventIDPattern.MatchString(event.LeaseToken) {
 		return fmt.Errorf("authorization revocation event identity, revision, or lease token is invalid")
 	}
+	if _, err := time.Parse(time.RFC3339Nano, event.LeaseExpiresAt); err != nil {
+		return fmt.Errorf("authorization revocation event lease expiry is invalid")
+	}
 	if len(event.RevokedProxyIDs) > 4096 {
 		return fmt.Errorf("authorization revocation event contains too many proxy IDs")
 	}
-	seen := make(map[int64]struct{}, len(event.RevokedProxyIDs))
+	previousID := int64(0)
 	for _, id := range event.RevokedProxyIDs {
 		if id <= 0 {
 			return fmt.Errorf("authorization revocation event contains an invalid proxy ID")
 		}
-		if _, ok := seen[id]; ok {
-			return fmt.Errorf("authorization revocation event contains duplicate proxy ID %d", id)
+		// Master emits the immutable proxy snapshot in ascending order. Requiring
+		// canonical order prevents semantically identical envelopes from producing
+		// different isolation evidence digests across retries or implementations.
+		if id <= previousID {
+			return fmt.Errorf("authorization revocation event proxy IDs are not strictly increasing")
 		}
-		seen[id] = struct{}{}
+		previousID = id
 	}
 	return nil
 }
