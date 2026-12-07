@@ -3923,7 +3923,7 @@ func main() {
 				// managed data plane before attempting recovery, even if the ticket
 				// is missing or the recovery endpoint is temporarily unavailable.
 				if lockErr := lockAgentDataPlaneForAuthorizationRevocation(); lockErr != nil {
-					fmt.Printf("无法持久化撤销后的数据面锁定状态，保留本地凭据并重试: %s\\n", safeMihomoValidationDiagnostic([]byte(lockErr.Error())))
+					fmt.Printf("无法持久化撤销后的数据面锁定状态，保留本地凭据并重试: %s\n", safeMihomoValidationDiagnostic([]byte(lockErr.Error())))
 					time.Sleep(5 * time.Second)
 					continue
 				}
