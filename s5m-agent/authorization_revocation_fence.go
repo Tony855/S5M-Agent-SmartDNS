@@ -72,6 +72,18 @@ func persistAuthorizationRevocationFence(next authorizationRevocationFence) erro
 	if err := validateAuthorizationRevocationFence(next); err != nil {
 		return err
 	}
+	// Record revocation history in the separate lifecycle file first. If the
+	// process crashes before writing the fence, startup still fails closed.
+	lifecycle, lifecycleErr := readAgentRuntimeLifecycleState()
+	if lifecycleErr != nil {
+		return fmt.Errorf("cannot persist revocation history without a valid Agent lifecycle state: %w", lifecycleErr)
+	}
+	if !lifecycle.EverRevocationFenced {
+		lifecycle.EverRevocationFenced = true
+		if err := writeAgentRuntimeLifecycleState(lifecycle); err != nil {
+			return fmt.Errorf("persist revocation history before fence: %w", err)
+		}
+	}
 	path := authorizationRevocationFencePath()
 	current, err := readAuthorizationRevocationFence()
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -171,24 +183,19 @@ func checkAuthorizationRevocationFence() error {
 		return fmt.Errorf("authorization revocation fence state is invalid; refusing data-plane startup: %w", fenceErr)
 	}
 
-	// Absence is a valid clear state only for a provably first-install Agent.
-	// Once the durable lifecycle says this volume has been Managed, a missing
-	// fence cannot distinguish an explicit clear from deletion/corruption.
-	// Fail closed until the protocol persists an explicit clear receipt.
+	// Distinguish an Agent that has never been revoked from one whose active
+	// fence was deleted. EverRevocationFenced is persisted in the independent
+	// lifecycle record before the fence itself is written.
 	state, stateErr := readAgentRuntimeLifecycleState()
 	if stateErr == nil {
-		if state.EverManaged || state.PolicyActivated ||
-			state.Mode == agentRuntimeManaged || state.Mode == agentRuntimeManagedPending ||
-			state.Mode == agentRuntimeManagedRecovery || state.Mode == agentRuntimeLocked {
-			return fmt.Errorf("authorization revocation fence is missing for a previously Managed Agent; refusing data-plane startup")
+		if state.EverRevocationFenced {
+			return fmt.Errorf("authorization revocation fence is missing after a prior revocation; refusing data-plane startup")
 		}
 		return nil
 	}
 	if !errors.Is(stateErr, os.ErrNotExist) {
 		return fmt.Errorf("Agent runtime lifecycle state is unreadable while authorization fence is missing; refusing data-plane startup: %w", stateErr)
 	}
-
-	// A bound volume without its lifecycle marker is not a clean first install.
 	bindingPath := filepath.Join(mihomoHome(), "agent.json")
 	if _, bindingErr := readSmartDNSFileNoFollow(bindingPath, 64<<10); bindingErr == nil {
 		return fmt.Errorf("Agent binding exists but authorization and lifecycle state are missing; refusing data-plane startup")
