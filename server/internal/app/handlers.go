@@ -3043,9 +3043,33 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 2. 仅返回具有有效专属 Token 的设备。
-	// 不使用全局 Token 回退，也不展示只有心跳记录的未授权设备。
+	// 2. 仅返回已完成注册且仍具有有效专属 Token 的设备。
+	// Preallocated-only credentials are not selectable for proxy grants.
+	registeredRows, registeredErr := a.store.db.Query("SELECT machine_code FROM agent_identities WHERE registered_at IS NOT NULL")
+	if registeredErr != nil {
+		writeErr(w, http.StatusInternalServerError, "读取已注册 Agent 身份失败")
+		return
+	}
+	registeredCodes := make(map[string]struct{})
+	for registeredRows.Next() {
+		var code string
+		if err := registeredRows.Scan(&code); err != nil {
+			_ = registeredRows.Close()
+			writeErr(w, http.StatusInternalServerError, "读取已注册 Agent 身份失败")
+			return
+		}
+		registeredCodes[code] = struct{}{}
+	}
+	if err := registeredRows.Err(); err != nil {
+		_ = registeredRows.Close()
+		writeErr(w, http.StatusInternalServerError, "遍历已注册 Agent 身份失败")
+		return
+	}
+	_ = registeredRows.Close()
 	for code := range codes {
+		if _, registered := registeredCodes[code]; !registered {
+			continue
+		}
 		token := settings["agent_machine_"+code]
 		if strings.TrimSpace(token) == "" || token == settings["agent_token"] {
 			continue
