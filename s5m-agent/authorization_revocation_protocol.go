@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -124,6 +125,7 @@ func authorizationDataPlaneProcessesAt(procRoot string) ([]string, error) {
 			running = append(running, name)
 		}
 	}
+	sort.Strings(running)
 	return running, nil
 }
 
