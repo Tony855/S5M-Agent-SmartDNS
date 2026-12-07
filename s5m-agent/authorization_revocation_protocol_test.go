@@ -38,6 +38,10 @@ func TestValidateAgentAuthorizationRevocationMachine(t *testing.T) {
 	if err := validateAgentAuthorizationRevocationMachine(event, "agent-1"); err == nil {
 		t.Fatal("event addressed to another Agent was accepted")
 	}
+	event.MachineCode = " agent-1 "
+	if err := validateAgentAuthorizationRevocationMachine(event, "agent-1"); err == nil {
+		t.Fatal("non-canonical event machine code was accepted")
+	}
 }
 
 func TestValidateAgentAuthorizationRevocationEvent(t *testing.T) {
