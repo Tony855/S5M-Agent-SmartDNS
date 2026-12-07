@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -90,7 +92,7 @@ func runAgentRecoveryTicket(cfg Config) (bool, error) {
 		if status != http.StatusConflict {
 			return false, ackErr
 		}
-	} else if !isNotExistError(err) {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, fmt.Errorf("read pending recovery isolation receipt: %w", err)
 	}
 
@@ -138,6 +140,3 @@ func runAgentRecoveryTicket(cfg Config) (bool, error) {
 	return true, nil
 }
 
-func isNotExistError(err error) bool {
-	return err != nil && strings.Contains(strings.ToLower(err.Error()), "no such file or directory")
-}
