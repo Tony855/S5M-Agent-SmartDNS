@@ -239,7 +239,7 @@ jobs:
               assert "exit 2" in legacy_entry
               assert "S5M-Agent-SmartDNS.git" not in legacy_entry
           assert "scripts/server-installer" not in installer_entry
-          assert "scripts/install.sh" not in entry
+          assert "/root/S5M-Master/scripts/install.sh" in entry
           assert "MASTER_DIR" not in entry
 
           assert 'SRC="$ROOT/server"' in installer
