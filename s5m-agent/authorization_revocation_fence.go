@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"syscall"
 )
 
 const authorizationRevocationFenceFilename = "authorization-revocation.fence"
@@ -101,17 +102,24 @@ func persistAuthorizationRevocationFence(next authorizationRevocationFence) erro
 func readAuthorizationRevocationFence() (authorizationRevocationFence, error) {
 	var f authorizationRevocationFence
 	path := authorizationRevocationFencePath()
-	info, err := os.Lstat(path)
+	// Open with O_NOFOLLOW so a symlink swap between metadata validation and
+	// reading cannot redirect the fence check to an attacker-controlled file.
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return f, err
 	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return f, err
+	}
+	if !info.Mode().IsRegular() {
 		return f, errors.New("authorization revocation fence is not a regular file")
 	}
 	if info.Mode().Perm()&0077 != 0 {
 		return f, errors.New("authorization revocation fence permissions are too broad")
 	}
-	data, err := os.ReadFile(path)
+	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
 	if err != nil {
 		return f, err
 	}
