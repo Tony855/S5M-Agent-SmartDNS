@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -150,5 +151,21 @@ func TestAuthorizationRevocationFenceRejectsInvalidProxyIDs(t *testing.T) {
 				t.Fatalf("invalid proxy IDs %v were accepted", tc.ids)
 			}
 		})
+	}
+}
+
+func TestAuthorizationRevocationFencePreservesEmptyProxyIDArray(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	fence := sampleAuthorizationFence(1, "123e4567-e89b-42d3-a456-426614174000")
+	fence.RevokedProxyIDs = make([]int64, 0)
+	if err := persistAuthorizationRevocationFence(fence); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(authorizationRevocationFencePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"revoked_proxy_ids":[]`) {
+		t.Fatalf("empty proxy ID array was not preserved as []: %s", data)
 	}
 }
