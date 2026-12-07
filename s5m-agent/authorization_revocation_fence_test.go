@@ -46,6 +46,42 @@ func TestAuthorizationRevocationFencePersistsAndBlocks(t *testing.T) {
 	}
 }
 
+
+func TestAuthorizationRevocationFenceMissingFailsClosedAfterManaged(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	state := agentRuntimeLifecycleState{
+		SchemaVersion: agentRuntimeStateSchemaVersion,
+		Mode: agentRuntimeManaged,
+		EverManaged: true,
+		PolicyActivated: true,
+		Generation: 1,
+		AppliedGeneration: 1,
+		AcknowledgedGeneration: 1,
+		ActivatedGeneration: 1,
+		PolicySHA256: strings.Repeat("a", 64),
+		LastKnownGoodSHA256: strings.Repeat("a", 64),
+		LastKnownGoodGeneration: 1,
+		Capability: currentAgentRuntimeCapability(),
+	}
+	if err := writeAgentRuntimeLifecycleState(state); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAuthorizationRevocationFence(); err == nil {
+		t.Fatal("missing revocation fence must fail closed after Managed activation")
+	}
+}
+
+func TestAuthorizationRevocationFenceMissingLifecycleWithBindingFailsClosed(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "agent.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAuthorizationRevocationFence(); err == nil {
+		t.Fatal("bound Agent without lifecycle/fence state must fail closed")
+	}
+}
+
 func TestAuthorizationRevocationFenceIsMonotonicAndIdempotent(t *testing.T) {
 	t.Setenv("MIHOMO_HOME", t.TempDir())
 	first := sampleAuthorizationFence(4, "123e4567-e89b-42d3-a456-426614174000")
