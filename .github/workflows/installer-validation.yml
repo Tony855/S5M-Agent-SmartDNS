@@ -137,28 +137,9 @@ permissions:
   contents: read
 
 jobs:
-  validate-installer:
-    name: Validate native S5M-Server installer
+  validate-agent-platform:
+    name: Validate Agent platform, deployment and legacy-shim contracts
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: s5m_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d s5m_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      GOTOOLCHAIN: local
-      S5M_DATABASE_URL: postgres://s5m_test_app:s5m-test-app-password@localhost:5432/s5m_test?sslmode=disable
-      S5M_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/s5m_test?sslmode=disable
-      S5M_TEST_APP_DATABASE_URL: postgres://s5m_test_app:s5m-test-app-password@localhost:5432/s5m_test?sslmode=disable
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -529,12 +510,39 @@ jobs:
           sudo install -o root -g root -m 0755 scripts/host-ingress/network-lifecycle.py "$install_dir/network-lifecycle.py"
           systemd-analyze verify scripts/host-ingress/s5m-agent-ingress.service scripts/host-ingress/s5m-agent-ingress.timer
 
+
+  validate-agent-server-mirror:
+    name: Validate Agent server compatibility mirror
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: s5m_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d s5m_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      GOTOOLCHAIN: local
+      S5M_DATABASE_URL: postgres://s5m_test_app:s5m-test-app-password@localhost:5432/s5m_test?sslmode=disable
+      S5M_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/s5m_test?sslmode=disable
+      S5M_TEST_APP_DATABASE_URL: postgres://s5m_test_app:s5m-test-app-password@localhost:5432/s5m_test?sslmode=disable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
       - name: Check embedded web JavaScript syntax
         run: |
           node --check server/web/app.js
           node scripts/tests/proxy-import-parser.test.js
 
-      - name: Test and build bundled S5M-Server source
+      - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.23.x"
@@ -548,7 +556,7 @@ jobs:
             -c "CREATE ROLE s5m_test_app LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD 's5m-test-app-password'" \
             -c "ALTER DATABASE s5m_test OWNER TO s5m_test_app"
 
-      - name: Go tests
+      - name: Test and build Agent server compatibility mirror
         working-directory: server
         run: |
           go mod tidy
@@ -557,6 +565,7 @@ jobs:
           S5M_TEST_DATABASE_IS_DISPOSABLE=1 S5M_INSTALL_TEST_USE_EXTERNAL_DATABASE=1 bash ../scripts/lib/run-postgres-tests.sh "$PWD" 1 1 50
           go vet ./...
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/S5M-Server .
+
 
   validate-local-postgres17-runner:
     name: Validate local PostgreSQL 17 test runner
