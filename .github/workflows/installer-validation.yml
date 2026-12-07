@@ -270,7 +270,7 @@ jobs:
           assert 'BIN="/opt/S5M-Server/S5M-Server"' in installer
           assert 'BUILD_DIR="$(mktemp -d "$INSTALL_TMP_DIR/build.' in installer
           assert 'trap \'rm -rf "$INSTALL_TMP_DIR"\' EXIT' in installer
-          assert "S5M-Master" not in installer
+          assert "S5M-Master" not in "\n".join(path.read_text(encoding="utf-8") for path in phase_paths)
           assert "docker run" not in entry.lower()
           assert "docker compose" not in entry.lower()
           assert "docker-compose" not in entry.lower()
