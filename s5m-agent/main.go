@@ -2708,7 +2708,76 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			return fmt.Errorf("主控端状态心跳确认无效: %s", heartbeatAck.Message)
 		}
 
-		// 2. Fetch config on the same socket. A hash prevents needless YAML transfers.
+		// 2. Poll the authenticated request/response channel for durable
+		// authorization revocation before requesting or applying another policy.
+		revocationPollID := fmt.Sprintf("revoke-%d", time.Now().UnixNano())
+		if err := writeAgentWSJSON(conn, map[string]string{
+			"type": "authorization_revocation.poll", "id": revocationPollID,
+		}); err != nil {
+			return fmt.Errorf("发送授权撤销轮询失败: %w", err)
+		}
+		var revocationResponse struct {
+			Type string `json:"type"`
+			ID string `json:"id"`
+			Event agentAuthorizationRevocationEvent
+		}
+		// Decode the event from the top-level wire envelope, preserving the
+		// strict duplicate-member and unknown-field checks used by other replies.
+		var revocationWire map[string]json.RawMessage
+		if err := readAgentWSJSONStrict(conn, &revocationWire, 30*time.Second); err != nil {
+			return fmt.Errorf("读取授权撤销轮询响应失败: %w", err)
+		}
+		if raw, ok := revocationWire["type"]; ok {
+			_ = json.Unmarshal(raw, &revocationResponse.Type)
+		}
+		if raw, ok := revocationWire["id"]; ok {
+			_ = json.Unmarshal(raw, &revocationResponse.ID)
+		}
+		if revocationResponse.ID != revocationPollID {
+			return fmt.Errorf("授权撤销轮询响应 ID 不匹配")
+		}
+		switch revocationResponse.Type {
+		case "authorization_revocation.none":
+			// No pending revocation for this authenticated Agent.
+		case "authorization_revoked":
+			if err := json.Unmarshal(mustMarshalAgentWSRaw(revocationWire), &revocationResponse.Event); err != nil {
+				return fmt.Errorf("解析授权撤销事件失败: %w", err)
+			}
+			receipt, err := applyAgentAuthorizationRevocation(revocationResponse.Event)
+			if err != nil {
+				return fmt.Errorf("授权撤销已触发 Fence，但隔离证明尚未完成: %w", err)
+			}
+			if err := writeAgentWSJSON(conn, map[string]any{
+				"type": "authorization_revocation.ack", "id": revocationPollID,
+				"revocation_lease_token": revocationResponse.Event.LeaseToken,
+				"revocation_event_id": receipt.EventID, "revocation_agent_id": receipt.AgentID,
+				"revoke_epoch": receipt.RevokeEpoch,
+				"authorization_revision": receipt.AuthorizationRevision,
+				"isolated": receipt.Isolated, "isolation_sha256": receipt.IsolationSHA256,
+			}); err != nil {
+				return fmt.Errorf("发送授权撤销隔离 ACK 失败: %w", err)
+			}
+			var revocationAck struct {
+				Type string `json:"type"`
+				ID string `json:"id"`
+				EventID string `json:"event_id"`
+				RevokeEpoch uint64 `json:"revoke_epoch"`
+				OK bool `json:"ok"`
+			}
+			if err := readAgentWSJSONStrict(conn, &revocationAck, 30*time.Second); err != nil {
+				return fmt.Errorf("读取授权撤销 ACK 确认失败: %w", err)
+			}
+			if revocationAck.Type != "authorization_revocation.acknowledged" ||
+				revocationAck.ID != revocationPollID || revocationAck.EventID != receipt.EventID ||
+				revocationAck.RevokeEpoch != receipt.RevokeEpoch || !revocationAck.OK {
+				return fmt.Errorf("主控端授权撤销 ACK 确认无效")
+			}
+			return fmt.Errorf("Agent authorization revoked and data-plane isolated; awaiting separately authorized recovery")
+		default:
+			return fmt.Errorf("主控端返回未知授权撤销响应类型 %q", revocationResponse.Type)
+		}
+
+		// 3. Fetch config on the same socket. A hash prevents needless YAML transfers.
 		localHash := ""
 		if localData, readErr := configHashSource(); readErr == nil && len(localData) > 0 {
 			localHash = controllerConfigHash(localData)
