@@ -1,21 +1,5 @@
--- Durable Agent identity and immutable Apply snapshots. Existing machine_code
--- credentials remain the authentication input; this table gives each registered
--- Agent a stable UUID that is never derived from a mutable display identifier.
-CREATE TABLE agent_identities (
-    agent_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    machine_code TEXT NOT NULL UNIQUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
--- Preserve identities for all currently registered dedicated Agent credentials.
-INSERT INTO agent_identities(machine_code)
-SELECT substring(key FROM length('agent_machine_') + 1)
-FROM settings
-WHERE left(key, length('agent_machine_')) = 'agent_machine_'
-  AND length(substring(key FROM length('agent_machine_') + 1)) > 0
-  AND BTRIM(value) <> ''
-ON CONFLICT(machine_code) DO NOTHING;
-
+-- Agent identities and proxy grants are created by 00003_proxy_agent_bindings.sql.
+-- This migration adds only the immutable Apply transaction ledger.
 CREATE TABLE agent_apply_transactions (
     transaction_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     agent_id UUID NOT NULL REFERENCES agent_identities(agent_id) ON DELETE RESTRICT,
