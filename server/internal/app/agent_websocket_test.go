@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -35,6 +36,9 @@ func websocketTestApp(t *testing.T) (*App, string, string) {
 	}); err != nil {
 		t.Fatalf("UpdateSettings: %v", err)
 	}
+	if _, err := store.EnsureAgentIdentity(context.Background(), code); err != nil {
+		t.Fatalf("register WebSocket test Agent identity: %v", err)
+	}
 	sum := sha256.Sum256([]byte(secret))
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub": code, "role": "agent", "ver": hex.EncodeToString(sum[:]),
@@ -43,6 +47,52 @@ func websocketTestApp(t *testing.T) (*App, string, string) {
 		t.Fatalf("sign token: %v", err)
 	}
 	return app, code, token
+}
+
+func prepareWebSocketTestApply(t *testing.T, app *App, machineCode, requestID string) *AgentApplySnapshot {
+	t.Helper()
+	nodeConfig, err := app.store.GetNodeConfig(machineCode)
+	if err != nil {
+		t.Fatalf("read test Agent YAML before explicit Apply: %v", err)
+	}
+	if nodeConfig == nil || strings.TrimSpace(nodeConfig.YAML) == "" {
+		t.Fatal("explicit Apply fixture requires a saved Agent YAML")
+	}
+	yml, err := normalizeAgentProxyConfig(nodeConfig.YAML)
+	if err != nil {
+		t.Fatalf("normalize test Agent YAML: %v", err)
+	}
+	domesticListener, domesticReported := app.agentSmartDNSDomesticListenerStatus(machineCode)
+	smartDNSHealthy := app.agentHasHealthySmartDNS(machineCode)
+	if domesticReported {
+		yml, err = applyAgentRuntimeDNS(yml, smartDNSHealthy, domesticListener)
+	} else {
+		yml, err = applyAgentRuntimeDNS(yml, smartDNSHealthy)
+	}
+	if err != nil {
+		t.Fatalf("project test Agent runtime DNS: %v", err)
+	}
+	settings, err := app.store.GetSettings()
+	if err != nil {
+		t.Fatalf("read test Agent runtime capabilities: %v", err)
+	}
+	runtimeStatus, err := decodeAgentRuntimeCapabilitySnapshot(settings["agent_status_"+machineCode])
+	if err != nil {
+		t.Fatalf("decode test Agent runtime capabilities: %v", err)
+	}
+	yml, err = applyAgentRuntimeCapabilities(yml, runtimeStatus)
+	if err != nil {
+		t.Fatalf("project test Agent runtime capabilities: %v", err)
+	}
+	smartDNSYAML := settings["smartdns_config_"+machineCode]
+	if !agentRuntimeSupportsSmartDNS(runtimeStatus) {
+		smartDNSYAML = ""
+	}
+	snapshot, err := app.store.PrepareAgentApplySnapshot(context.Background(), machineCode, requestID, yml, smartDNSYAML, "{}")
+	if err != nil {
+		t.Fatalf("prepare explicit Agent Apply fixture %q: %v", requestID, err)
+	}
+	return snapshot
 }
 
 // floatMap converts JSON-number-like test payloads to float64 values, matching
