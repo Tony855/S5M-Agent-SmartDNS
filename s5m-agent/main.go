@@ -2744,7 +2744,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if marshalErr != nil {
 				return fmt.Errorf("编码授权撤销事件失败: %w", marshalErr)
 			}
-			if err := json.Unmarshal(revocationPayload, &revocationResponse.Event); err != nil {
+			if err := decodeAgentWSJSONStrict(revocationPayload, &revocationResponse.Event); err != nil {
 				return fmt.Errorf("解析授权撤销事件失败: %w", err)
 			}
 			receipt, err := applyAgentAuthorizationRevocation(revocationResponse.Event)
