@@ -1,12 +1,40 @@
 #!/command/with-contenv sh
 set -eu
 MIHOMO_HOME="${MIHOMO_HOME:-/data}"
+MIHOMO_PID=
 
-# Keep the control-plane service alive while a durable authorization fence is
-# active. Only the data-plane process waits; recovery can arrive over WebSocket.
-while ! /app/s5m-agent --check-authorization-revocation-fence; do
-  echo "Mihomo startup blocked by authorization revocation fence; waiting for an authorized Apply" >&2
-  sleep 5
+stop_mihomo() {
+  if [ -n "$MIHOMO_PID" ]; then
+    kill -TERM "$MIHOMO_PID" 2>/dev/null || true
+    wait "$MIHOMO_PID" 2>/dev/null || true
+    MIHOMO_PID=
+  fi
+}
+terminate() { stop_mihomo; exit 0; }
+trap terminate TERM INT
+
+while :; do
+  # Fence checks are repeated while Mihomo is running, not just at boot.
+  while ! /app/s5m-agent --check-authorization-revocation-fence; do
+    echo "Mihomo blocked by authorization revocation fence; waiting for an authorized Apply" >&2
+    sleep 5
+  done
+
+  /usr/local/bin/mihomo -d "$MIHOMO_HOME" -f "$MIHOMO_HOME/config.yaml" &
+  MIHOMO_PID=$!
+  while kill -0 "$MIHOMO_PID" 2>/dev/null; do
+    sleep 2
+    if ! /app/s5m-agent --check-authorization-revocation-fence; then
+      echo "Authorization revocation fence activated; stopping Mihomo dataplane" >&2
+      stop_mihomo
+      break
+    fi
+  done
+  if [ -n "$MIHOMO_PID" ]; then
+    wait "$MIHOMO_PID" || exit $?
+    MIHOMO_PID=
+  fi
+  # Do not restart on ordinary Mihomo exit; let s6 supervise it. The loop
+  # continues only when this wrapper itself stopped Mihomo for an active fence.
+  if /app/s5m-agent --check-authorization-revocation-fence; then exit 0; fi
 done
-
-exec /usr/local/bin/mihomo -d "$MIHOMO_HOME" -f "$MIHOMO_HOME/config.yaml"
