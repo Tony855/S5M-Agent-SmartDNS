@@ -27,6 +27,7 @@ type agentRuntimeLifecycleState struct {
 	SchemaVersion int `json:"schema_version"`
 	Mode agentRuntimeMode `json:"mode"`
 	EverManaged bool `json:"ever_managed"`
+	EverRevocationFenced bool `json:"ever_revocation_fenced,omitempty"`
 	PolicyActivated bool `json:"policy_activated"`
 	Generation uint64 `json:"generation"`
 	AppliedGeneration uint64 `json:"applied_generation"`
