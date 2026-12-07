@@ -64,6 +64,9 @@ func TestValidateAgentAuthorizationRevocationEvent(t *testing.T) {
 		{"invalid lease token", func(e *agentAuthorizationRevocationEvent) { e.LeaseToken = "not-a-uuid" }},
 		{"invalid proxy ID", func(e *agentAuthorizationRevocationEvent) { e.RevokedProxyIDs = []int64{0} }},
 		{"duplicate proxy ID", func(e *agentAuthorizationRevocationEvent) { e.RevokedProxyIDs = []int64{4, 4} }},
+		{"unsorted proxy IDs", func(e *agentAuthorizationRevocationEvent) { e.RevokedProxyIDs = []int64{8, 3} }},
+		{"invalid lease expiry", func(e *agentAuthorizationRevocationEvent) { e.LeaseExpiresAt = "not-a-time" }},
+		{"missing lease expiry", func(e *agentAuthorizationRevocationEvent) { e.LeaseExpiresAt = "" }},
 		{"too many proxy IDs", func(e *agentAuthorizationRevocationEvent) { e.RevokedProxyIDs = make([]int64, 4097); for i := range e.RevokedProxyIDs { e.RevokedProxyIDs[i] = int64(i + 1) } }},
 	}
 	for _, tc := range cases {
