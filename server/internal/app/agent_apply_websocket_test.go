@@ -41,10 +41,10 @@ func TestAgentWebSocketDurablyAcknowledgesApplyBeforeReply(t *testing.T) {
 		ack["config_generation"]!=float64(snapshot.Generation) {
 		t.Fatalf("unexpected Apply ACK response: %#v",ack)
 	}
-	active, err := app.store.LatestAcknowledgedAgentApplySnapshot(ctx,machineCode)
+	terminal, err := app.store.AgentApplyTransactionByRequestID(ctx, machineCode, snapshot.RequestID)
 	if err != nil { t.Fatal(err) }
-	if active==nil || active.Generation!=snapshot.Generation || active.SHA256!=snapshot.SHA256 {
-		t.Fatalf("Master replied before durable Apply ACK was visible: %+v",active)
+	if terminal==nil || terminal.State!="acknowledged" || terminal.Generation!=snapshot.Generation || terminal.SHA256!=snapshot.SHA256 {
+		t.Fatalf("Master replied before durable Apply ACK was visible: %+v",terminal)
 	}
 }
 
@@ -105,6 +105,10 @@ func TestAgentWebSocketRedeliversPendingSnapshotAndSupportsUnchangedReceipt(t *t
 		recovered["ok"]!=true || recovered["applied_sha256"]!=firstHash {
 		conn.Close();t.Fatalf("terminal durable ACK was not replayed after reconnect: %#v",recovered)
 	}
+	if err := conn.WriteJSON(map[string]any{
+		"type":"config.activated","id":"stable-pending-request","config_generation":uint64(1),
+		"applied_sha256":firstHash,"smartdns_applied_sha256":"",
+	}); err != nil { conn.Close(); t.Fatalf("send Activated receipt after recovered ACK: %v",err) }
 	unchanged:=request(conn,"fresh-unchanged-request",firstHash)
 	if unchanged["type"]!="config.unchanged" || unchanged["config_generation"]!=float64(1) {
 		conn.Close();t.Fatalf("active identical snapshot should return generation-aware unchanged: %#v",unchanged)
