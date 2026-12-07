@@ -1,0 +1,110 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func sampleAuthorizationFence(epoch uint64, eventID string) authorizationRevocationFence {
+	return authorizationRevocationFence{
+		Version: 1, EventID: eventID, RevokeEpoch: epoch,
+		RevokedProxyIDs: []string{"proxy-b", "proxy-a"},
+	}
+}
+
+func TestAuthorizationRevocationFencePersistsAndBlocks(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	if err := checkAuthorizationRevocationFence(); err != nil {
+		t.Fatalf("missing fence should allow bootstrap: %v", err)
+	}
+	fence := sampleAuthorizationFence(1, "123e4567-e89b-42d3-a456-426614174000")
+	if err := persistAuthorizationRevocationFence(fence); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readAuthorizationRevocationFence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RevokeEpoch != fence.RevokeEpoch || got.EventID != fence.EventID {
+		t.Fatalf("persisted fence mismatch: %+v", got)
+	}
+	if err := checkAuthorizationRevocationFence(); !errors.Is(err, errAuthorizationRevocationFenceActive) {
+		t.Fatalf("service guard error = %v, want active fence", err)
+	}
+	info, err := os.Stat(authorizationRevocationFencePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("fence permissions = %o, want 600", info.Mode().Perm())
+	}
+}
+
+func TestAuthorizationRevocationFenceIsMonotonicAndIdempotent(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	first := sampleAuthorizationFence(4, "123e4567-e89b-42d3-a456-426614174000")
+	if err := persistAuthorizationRevocationFence(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := persistAuthorizationRevocationFence(first); err != nil {
+		t.Fatalf("same event must be idempotent: %v", err)
+	}
+	stale := sampleAuthorizationFence(3, "123e4567-e89b-42d3-a456-426614174001")
+	if err := persistAuthorizationRevocationFence(stale); err == nil {
+		t.Fatal("stale epoch was accepted")
+	}
+	conflict := sampleAuthorizationFence(4, "123e4567-e89b-42d3-a456-426614174001")
+	if err := persistAuthorizationRevocationFence(conflict); err == nil {
+		t.Fatal("same epoch with another event ID was accepted")
+	}
+	newer := sampleAuthorizationFence(5, "123e4567-e89b-42d3-a456-426614174002")
+	if err := persistAuthorizationRevocationFence(newer); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readAuthorizationRevocationFence()
+	if err != nil || got.RevokeEpoch != 5 {
+		t.Fatalf("newer epoch not persisted: %+v, %v", got, err)
+	}
+}
+
+func TestAuthorizationRevocationFenceCorruptionFailsClosed(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	path := authorizationRevocationFencePath()
+	if err := os.WriteFile(path, []byte("{broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAuthorizationRevocationFence(); err == nil {
+		t.Fatal("corrupt fence must block startup")
+	}
+	if err := persistAuthorizationRevocationFence(sampleAuthorizationFence(1, "123e4567-e89b-42d3-a456-426614174000")); err == nil {
+		t.Fatal("corrupt prior fence must not be overwritten")
+	}
+}
+
+func TestAuthorizationRevocationFenceRejectsSymlinkAndLoosePermissions(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	target := filepath.Join(home, "target")
+	if err := os.WriteFile(target, []byte(`{"version":1,"event_id":"123e4567-e89b-42d3-a456-426614174000","revoke_epoch":1,"revoked_proxy_ids":[]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, authorizationRevocationFencePath()); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAuthorizationRevocationFence(); err == nil {
+		t.Fatal("symlink fence must fail closed")
+	}
+	if err := os.Remove(authorizationRevocationFencePath()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(authorizationRevocationFencePath(), []byte(`{"version":1,"event_id":"123e4567-e89b-42d3-a456-426614174000","revoke_epoch":1,"revoked_proxy_ids":[]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAuthorizationRevocationFence(); err == nil {
+		t.Fatal("permissive fence must fail closed")
+	}
+}
