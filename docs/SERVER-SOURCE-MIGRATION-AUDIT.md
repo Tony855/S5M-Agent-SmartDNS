@@ -96,3 +96,31 @@ cross-product tests before extraction or replacement.
 
 This audit is intentionally a migration gate, not a claim that the 29 divergent files have
 already been reconciled.
+
+## Follow-up protocol and migration evidence (2026-12-07)
+
+A focused comparison of the current `agent_websocket.go` implementations confirms that the WebSocket divergence is behavioral, not formatting-only:
+
+- Agent routes `config.ack` to `ackAgentWSConfig`; Master routes the same message type to `ackAgentWSApply`, the transactional Apply acknowledgement path.
+- Agent handles `command.request` and `command.ack` in its request switch; Master does not expose the same `command.request` branch in that switch.
+- Both retain `config.activated`, but that shared message name does not make the surrounding state machines interchangeable.
+
+Therefore, do not copy either WebSocket file over the other. Before merging these protocols, define an explicit protocol/capability version, document the state transitions for config request → apply → acknowledgement → activation, and add cross-version fixtures that prove old Agent binaries cannot falsely acknowledge a Master transaction (and vice versa). Command request/ack compatibility must be handled as a separate capability, not inferred from the presence of a shared WebSocket connection.
+
+The migration-number collision is also concrete: Agent `00002_remove_global_config.sql` and Master `00002_agent_apply_transactions.sql` have different meanings. Never copy/rename a migration into an already-used version. Any Agent backport of Master Apply transactions must use a new Agent migration number after reviewing the Agent's actual deployed schema states, with forward-only upgrade tests from both the pre-removal and post-removal Agent schemas.
+
+### Next executable reconciliation sequence
+
+1. Inventory every WebSocket message type and its producer/consumer on both sides; record required capability gates.
+2. Define a versioned transaction acknowledgement contract and golden JSON fixtures before code changes.
+3. Build a schema mapping from Agent's existing migration ledger to Master transaction tables; add a new forward-only Agent migration only after the mapping is reviewed.
+4. Run mixed-version integration tests (old Agent/new Master and new Agent/old Master) and verify that unsupported transaction messages fail closed.
+
+A second focused symbol inventory confirms additional behavior that must be preserved during semantic reconciliation:
+
+- Master `store.go` contains durable Apply transaction operations (`EnsureAgentIdentity`, `PrepareAgentApplySnapshot`, `AckAgentApply`, `ActivateAgentApply`, pending/latest snapshot queries, and request-ID lookup) that are absent from Agent's mirror. These are not safe to transplant as isolated functions; they depend on Master schema, transaction invariants, and the WebSocket Apply acknowledgement state machine.
+- Agent `template.go` contains `validateMihomoTemplateSecurity`, `isEncryptedMihomoDNSEndpoint`, and `isLiteralEncryptedBootstrapDNSEndpoint`, which are absent from Master. These Agent security checks must remain effective if template code is reconciled; a Master-side replacement must not silently drop encrypted-DNS endpoint validation.
+- Agent `handlers.go` has the additional `remoteAgentMihomoHealthy` helper. Its caller and health semantics need explicit ownership review before removal.
+
+This makes the next code-level unit of work clear: reconcile the Master Apply transaction store as one schema + store + WebSocket state-machine change, while independently preserving Agent template security validation and remote Mihomo health behavior. Do not split transaction persistence from its protocol and migration prerequisites.
+
