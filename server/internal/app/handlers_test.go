@@ -2032,7 +2032,7 @@ func TestProxyCRUDMachineCodesCreateAndUpdateSemantics(t *testing.T) {
 	defer store.db.Close()
 	for _, code := range []string{"crud-agent-a", "crud-agent-b"} {
 		if err := store.UpdateSettings(map[string]string{"agent_machine_"+code:"token-"+code}); err != nil { t.Fatal(err) }
-		if _, err := store.db.Exec("INSERT INTO agent_identities(machine_code) VALUES (?) ON CONFLICT(machine_code) DO NOTHING", code); err != nil { t.Fatal(err) }
+		if _, err := store.EnsureAgentIdentity(context.Background(), code); err != nil { t.Fatal(err) }
 	}
 	app := &App{store: store}
 	createBody, _ := json.Marshal(map[string]any{"name":"crud-multi","type":"socks5","server":"192.0.2.80","port":1080,"source_cidr":"0.0.0.0/0","enabled":true,"extra":map[string]any{},"machine_codes":[]string{"crud-agent-a","crud-agent-b"}})
@@ -2063,6 +2063,26 @@ func TestProxyCRUDMachineCodesCreateAndUpdateSemantics(t *testing.T) {
 	if clearRec.Code != http.StatusOK { t.Fatalf("empty grants update status=%d body=%s", clearRec.Code, clearRec.Body.String()) }
 	ids, err = store.ListActiveProxyIDsForAgent("crud-agent-a")
 	if err != nil || len(ids) != 0 { t.Fatalf("empty machine_codes did not revoke all: %v err=%v", ids, err) }
+
+	// Legacy clients explicitly sending an empty machine_code must also revoke
+	// all grants; omission remains distinct and preserves the current set.
+	updateBase["machine_codes"] = []string{"crud-agent-a"}
+	regrantBody, _ := json.Marshal(updateBase)
+	regrantReq := httptest.NewRequest(http.MethodPut, "/api/v1/proxies/"+strconv.FormatInt(proxyID, 10), strings.NewReader(string(regrantBody)))
+	regrantReq.SetPathValue("id", strconv.FormatInt(proxyID, 10))
+	regrantRec := httptest.NewRecorder()
+	app.handleUpdateProxy(regrantRec, regrantReq)
+	if regrantRec.Code != http.StatusOK { t.Fatalf("regrant status=%d body=%s", regrantRec.Code, regrantRec.Body.String()) }
+	delete(updateBase, "machine_codes")
+	updateBase["machine_code"] = ""
+	legacyEmptyBody, _ := json.Marshal(updateBase)
+	legacyEmptyReq := httptest.NewRequest(http.MethodPut, "/api/v1/proxies/"+strconv.FormatInt(proxyID, 10), strings.NewReader(string(legacyEmptyBody)))
+	legacyEmptyReq.SetPathValue("id", strconv.FormatInt(proxyID, 10))
+	legacyEmptyRec := httptest.NewRecorder()
+	app.handleUpdateProxy(legacyEmptyRec, legacyEmptyReq)
+	if legacyEmptyRec.Code != http.StatusOK { t.Fatalf("legacy empty machine_code status=%d body=%s", legacyEmptyRec.Code, legacyEmptyRec.Body.String()) }
+	ids, err = store.ListActiveProxyIDsForAgent("crud-agent-a")
+	if err != nil || len(ids) != 0 { t.Fatalf("legacy empty machine_code did not revoke all grants: %v err=%v", ids, err) }
 }
 
 func TestHandleListProxiesSerializesExplicitMachineCodes(t *testing.T) {
