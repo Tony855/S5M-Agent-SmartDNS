@@ -41,6 +41,7 @@ type agentAuthorizationRevocationReceipt struct {
 	AuthorizationRevision uint64 `json:"authorization_revision"`
 	Isolated              bool   `json:"isolated"`
 	IsolationSHA256       string `json:"isolation_sha256"`
+	LeaseToken            string `json:"lease_token"`
 }
 
 type agentAuthorizationIsolationEvidence struct {
@@ -150,7 +151,8 @@ func persistAgentAuthorizationRevocationReceipt(receipt agentAuthorizationRevoca
 	if receipt.Version != 1 || !authorizationRevocationEventIDPattern.MatchString(receipt.EventID) ||
 		!authorizationRevocationAgentIDPattern.MatchString(receipt.AgentID) ||
 		strings.TrimSpace(receipt.MachineCode) == "" || receipt.RevokeEpoch == 0 ||
-		receipt.AuthorizationRevision == 0 || !receipt.Isolated {
+		receipt.AuthorizationRevision == 0 || !receipt.Isolated ||
+		!authorizationRevocationEventIDPattern.MatchString(receipt.LeaseToken) {
 		return fmt.Errorf("authorization revocation receipt identity or isolation state is invalid")
 	}
 	digest, err := hex.DecodeString(receipt.IsolationSHA256)
@@ -211,9 +213,56 @@ func applyAgentAuthorizationRevocation(event agentAuthorizationRevocationEvent) 
 		MachineCode: event.MachineCode, RevokeEpoch: event.RevokeEpoch,
 		AuthorizationRevision: event.AuthorizationRevision,
 		Isolated: true, IsolationSHA256: hex.EncodeToString(proof[:]),
+		LeaseToken: event.LeaseToken,
 	}
 	if err := persistAgentAuthorizationRevocationReceipt(receipt); err != nil {
 		return agentAuthorizationRevocationReceipt{}, fmt.Errorf("persist durable authorization isolation receipt: %w", err)
 	}
 	return receipt, nil
+}
+
+
+// readPendingAgentAuthorizationRevocationReceipt loads the durable ACK intent.
+// The receipt is retained until the controller confirms the exact ACK, allowing
+// reconnects to replay it even when the original ACK response was lost.
+func readPendingAgentAuthorizationRevocationReceipt() (agentAuthorizationRevocationReceipt, error) {
+	var receipt agentAuthorizationRevocationReceipt
+	path := filepath.Join(mihomoHome(), authorizationRevocationReceiptFilename)
+	data, err := readSmartDNSFileNoFollow(path, 64<<10)
+	if err != nil {
+		return receipt, err
+	}
+	if err := decodeAgentWSJSONStrict(data, &receipt); err != nil {
+		return receipt, fmt.Errorf("decode pending authorization revocation receipt: %w", err)
+	}
+	if receipt.Version != 1 || !authorizationRevocationEventIDPattern.MatchString(receipt.EventID) ||
+		!authorizationRevocationAgentIDPattern.MatchString(receipt.AgentID) ||
+		receipt.MachineCode == "" || receipt.RevokeEpoch == 0 ||
+		receipt.AuthorizationRevision == 0 || !receipt.Isolated ||
+		!authorizationRevocationEventIDPattern.MatchString(receipt.LeaseToken) {
+		return receipt, fmt.Errorf("pending authorization revocation receipt is incomplete or invalid")
+	}
+	digest, err := hex.DecodeString(receipt.IsolationSHA256)
+	if err != nil || len(digest) != sha256.Size {
+		return receipt, fmt.Errorf("pending authorization revocation receipt proof digest is invalid")
+	}
+	return receipt, nil
+}
+
+// clearPendingAgentAuthorizationRevocationReceipt is called only after the
+// controller confirms the ACK. Directory fsync makes receipt removal durable.
+func clearPendingAgentAuthorizationRevocationReceipt() error {
+	path := filepath.Join(mihomoHome(), authorizationRevocationReceiptFilename)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove acknowledged authorization revocation receipt: %w", err)
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("open authorization receipt directory: %w", err)
+	}
+	defer dir.Close()
+	if err := dir.Sync(); err != nil {
+		return fmt.Errorf("sync authorization receipt directory after ACK: %w", err)
+	}
+	return nil
 }
