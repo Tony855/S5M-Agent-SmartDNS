@@ -605,3 +605,44 @@ The separate revocation-only ticket described above remains mandatory for creden
 - Agent #443 latest head: Installer Validation was queued after the reconnect replay changes; no job result is available yet.
 - Agent unit tests and Master/Agent cross-repository PostgreSQL 17 E2E have not been observed passing on these exact coordinated heads.
 - No PR is ready to merge until credential-deletion recovery transport, process-stop integration, duplicate/stale-event, Apply/Revoke race and mixed-version E2E gates are green.
+
+
+## Recovery-only ticket implementation checkpoint (2026-12-08)
+
+The coordinated follow-up now implements the first operational slice of the
+separate recovery identity:
+
+- Master enrollment issues a fresh 256-bit opaque recovery bearer and stores
+  only its SHA-256 digest, stable Agent ID, and generation in migration 00007.
+  A subsequent authorized enrollment revokes the prior active generation.
+- Master exposes only two recovery-only HTTP operations: poll the caller's own
+  pending revoke and ACK an isolation receipt for that same Agent. These routes
+  do not invoke operational Agent JWT validation and do not expose config,
+  telemetry, command, Apply, or re-registration capabilities. Poll and ACK are
+  rate-limited; recovery responses and enrollment credentials are non-cacheable.
+- Agent stores the raw recovery bearer in a separate
+  `authorization-recovery.ticket` file, distinct from `agent.json`, with
+  no-follow reads, effective-service-user ownership validation, mode 0600,
+  atomic write, and directory synchronization.
+- When the operational WebSocket reports revoked credentials, Agent no longer
+  immediately deletes `agent.json`. It uses the independent ticket to poll,
+  persists the existing monotonic Fence, waits for data-plane process isolation,
+  submits the exact receipt, and only then lets the caller clear operational
+  binding and ticket files.
+- A receipt acknowledged on the ordinary WebSocket is retained until the
+  recovery-only endpoint replays the exact ACK. This avoids losing the offline
+  ticket before the independent recovery channel confirms durable receipt.
+- PostgreSQL regression coverage verifies ticket survival after operational
+  credential deletion, ticket generation rotation, and the HTTP poll/ACK path.
+  Agent tests cover separate private ticket storage, recovery polling, Fence
+  persistence, ACK confirmation, and retention of the binding when no event is
+  yet due.
+
+This checkpoint is implementation progress, not final acceptance. The current
+recovery transport uses bounded HTTP request/response polling rather than a
+dedicated recovery WebSocket; this is intentional to keep the recovery surface
+narrow and avoid a second concurrent socket writer. Still required are current
+head CI on both repositories, actual s6 service-wrapper stop acceptance across
+all image variants, mixed-version Master/Agent PostgreSQL 17 E2E, Apply/Revoke
+race pressure tests, and main-branch reconciliation. Do not mark the protocol
+complete or merge the stacked feature PRs until those gates pass.
