@@ -847,7 +847,10 @@ jobs:
 
           # Exercise the real s6 run scripts: an active durable Fence must
           # stop both Mihomo and SmartDNS while leaving the Agent control plane.
-          docker exec "$container" sh -ec 'printf "%s\\n" "{\\"version\\":1,\\"event_id\\":\\"123e4567-e89b-42d3-a456-426614174000\\",\\"revoke_epoch\\":1,\\"revoked_proxy_ids\\":[]}" > /data/authorization-revocation.fence; chmod 0600 /data/authorization-revocation.fence'
+          docker exec "$container" sh -ec 'cat > /data/authorization-revocation.fence <<EOF
+          {"version":1,"event_id":"123e4567-e89b-42d3-a456-426614174000","revoke_epoch":1,"revoked_proxy_ids":[]}
+          EOF
+          chmod 0600 /data/authorization-revocation.fence'
           isolated=0
           for attempt in $(seq 1 40); do
             if ! docker exec "$container" pidof mihomo >/dev/null 2>&1 &&
