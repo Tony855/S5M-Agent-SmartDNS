@@ -6,6 +6,7 @@ import (
 	"testing"
 	"os"
 	"path/filepath"
+	"reflect"
 )
 
 func validAgentAuthorizationRevocationEvent() agentAuthorizationRevocationEvent {
@@ -77,6 +78,15 @@ func TestValidateAgentAuthorizationRevocationEvent(t *testing.T) {
 				t.Fatal("invalid revocation event accepted")
 			}
 		})
+	}
+}
+
+func TestAuthorizationDataPlaneServiceNamesFollowImageCapabilities(t *testing.T) {
+	if got, want := authorizationDataPlaneServiceNames(true), []string{"mihomo", "smartdns"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("SmartDNS image service evidence = %v, want %v", got, want)
+	}
+	if got, want := authorizationDataPlaneServiceNames(false), []string{"mihomo"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("No-SmartDNS/RouterOS image service evidence = %v, want %v", got, want)
 	}
 }
 
