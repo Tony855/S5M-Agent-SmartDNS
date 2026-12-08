@@ -1560,22 +1560,7 @@ func normalizeProxyAgentCodes(machineCodes []string) ([]string, error) {
 func replaceProxyAgentBindingsTx(tx *postgresTx, proxyID int64, machineCodes []string) error {
 	codes, err := normalizeProxyAgentCodes(machineCodes)
 	if err != nil { return err }
-	agentIDs := make([]string, 0, len(codes))
-	for _, code := range codes {
-		var credential string
-		if err := tx.QueryRow("SELECT value FROM settings WHERE key=? FOR SHARE", "agent_machine_"+code).Scan(&credential); err != nil {
-			if err == sql.ErrNoRows { return fmt.Errorf("Agent 未注册或已删除，拒绝授权: %s", code) }
-			return fmt.Errorf("锁定 Agent 专属凭据失败: %w", err)
-		}
-		if strings.TrimSpace(credential) == "" { return fmt.Errorf("Agent 专属凭据为空，拒绝授权: %s", code) }
-		var agentID string
-		if err := tx.QueryRow("SELECT agent_id::text FROM agent_identities WHERE machine_code=? AND registered_at IS NOT NULL FOR SHARE", code).Scan(&agentID); err != nil {
-			if err == sql.ErrNoRows { return fmt.Errorf("Agent 未注册，拒绝授权: %s", code) }
-			return fmt.Errorf("读取 Agent 身份失败: %w", err)
-		}
-		agentIDs = append(agentIDs, agentID)
-	}
-	if err := replaceProxyAgentGrantsTx(tx, []int64{proxyID}, agentIDs); err != nil {
+	if err := replaceProxyAgentGrantsTx(tx, []int64{proxyID}, codes); err != nil {
 		return fmt.Errorf("替换代理授权并写入撤权事件失败: %w", err)
 	}
 	return nil
