@@ -118,15 +118,29 @@ func authorizationDataPlaneProcessesAt(procRoot string) ([]string, error) {
 		if _, err := strconv.Atoi(entry.Name()); err != nil {
 			continue
 		}
-		commPath := filepath.Join(procRoot, entry.Name(), "comm")
-		data, err := os.ReadFile(commPath)
+		processDir := filepath.Join(procRoot, entry.Name())
+		comm, err := os.ReadFile(filepath.Join(processDir, "comm"))
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrProcessDone) {
 				continue
 			}
 			return nil, fmt.Errorf("read process identity %s: %w", entry.Name(), err)
 		}
-		name := strings.TrimSpace(string(data))
+		name := strings.TrimSpace(string(comm))
+		// Linux comm is mutable and truncated to TASK_COMM_LEN. Also inspect
+		// argv[0] so a renamed/truncated comm cannot hide a supervised daemon.
+		cmdline, cmdErr := os.ReadFile(filepath.Join(processDir, "cmdline"))
+		if cmdErr != nil && !errors.Is(cmdErr, os.ErrNotExist) && !errors.Is(cmdErr, os.ErrProcessDone) {
+			return nil, fmt.Errorf("read process command line %s: %w", entry.Name(), cmdErr)
+		}
+		argv0 := ""
+		if cmdErr == nil {
+			argv0 = strings.TrimSpace(strings.SplitN(string(cmdline), "\x00", 2)[0])
+		}
+		argv0Base := filepath.Base(argv0)
+		if name != "mihomo" && name != "smartdns" {
+			name = argv0Base
+		}
 		if name == "mihomo" || name == "smartdns" {
 			running = append(running, name)
 		}
