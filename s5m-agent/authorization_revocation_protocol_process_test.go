@@ -100,7 +100,9 @@ func TestAuthorizationDataPlaneProcessesObservesLiveNamedProcesses(t *testing.T)
 			t.Fatalf("stop fixture process: %v", err)
 		}
 		if err := cmd.Wait(); err != nil {
-			if exitErr, ok := err.(*exec.ExitError); !ok || !exitErr.Exited() {
+			// A fixture intentionally terminated with SIGKILL has ExitCode -1;
+			// it is expected to be reaped, not treated as a failed test process.
+			if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != -1 {
 				t.Fatalf("wait for stopped fixture process: %v", err)
 			}
 		}
