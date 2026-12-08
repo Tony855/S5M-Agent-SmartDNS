@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -146,5 +148,50 @@ func TestOperationalAuthorizationRejectionLocksDataPlaneBeforeRecovery(t *testin
 	}
 	if err := checkAuthorizationRevocationFence(); err == nil {
 		t.Fatal("missing authoritative Fence file was treated as clear after operational authorization rejection")
+	}
+}
+
+
+func TestAgentRecoveryTicketReplaysPersistedACKBeforePolling(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	t.Setenv("S5M_ALLOW_INSECURE_HTTP", "1")
+	machineCode, err := getMachineID()
+	if err != nil { t.Fatalf("get local machine ID: %v", err) }
+	proof := sha256.Sum256([]byte("already isolated and ACKed over the operational socket"))
+	pending := agentAuthorizationRevocationReceipt{
+		Version: 1, EventID: "423e4567-e89b-42d3-a456-426614174000",
+		AgentID: "523e4567-e89b-42d3-a456-426614174000", MachineCode: machineCode,
+		RevokeEpoch: 12, AuthorizationRevision: 21, Isolated: true,
+		IsolationSHA256: hex.EncodeToString(proof[:]),
+		LeaseToken: "623e4567-e89b-42d3-a456-426614174000",
+	}
+	if err := persistAgentAuthorizationRevocationReceipt(pending); err != nil { t.Fatalf("persist pending ACK: %v", err) }
+	var ackCalls, pollCalls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer recovery-ticket-secret-value" {
+			http.Error(w, "bad recovery bearer", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/agent/recovery/ack":
+			ackCalls++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		case "/api/v1/agent/recovery/poll":
+			pollCalls++
+			http.Error(w, "poll must not precede pending ACK replay", http.StatusConflict)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	completed, err := runAgentRecoveryTicket(Config{CentralURL: server.URL, RecoveryTicket: "recovery-ticket-secret-value"})
+	if err != nil { t.Fatalf("replay pending recovery ACK: %v", err) }
+	if !completed || ackCalls != 1 || pollCalls != 0 {
+		t.Fatalf("recovery replay completed=%v ackCalls=%d pollCalls=%d", completed, ackCalls, pollCalls)
+	}
+	if _, err := os.Stat(filepath.Join(home, authorizationRevocationReceiptFilename)); !os.IsNotExist(err) {
+		t.Fatalf("confirmed recovery ACK receipt was not durably removed: %v", err)
 	}
 }
