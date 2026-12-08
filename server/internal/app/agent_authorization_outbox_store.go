@@ -1,14 +1,75 @@
 package app
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 )
 
-func replaceProxyAgentGrantsTx(tx *postgresTx, proxyIDs []int64, desiredAgentIDs []string) error {
-	desired := make(map[string]struct{}, len(desiredAgentIDs))
-	for _, id := range desiredAgentIDs { desired[id] = struct{}{} }
+func replaceProxyAgentGrantsTx(tx *postgresTx, proxyIDs []int64, desiredMachineCodes []string) error {
+	desiredCodes, err := normalizeProxyAgentCodes(desiredMachineCodes)
+	if err != nil { return err }
+	desiredCodeSet := make(map[string]struct{}, len(desiredCodes))
+	for _, code := range desiredCodes { desiredCodeSet[code] = struct{}{} }
+
+	// Discover current owners, then lock the union of old and desired Agent
+	// credentials in deterministic machine_code order. This matches deletion's
+	// credential -> identity -> grant lock order and prevents duplicate revoke
+	// events when a credential deletion races a proxy replacement.
+	oldCodeSet := make(map[string]struct{})
+	for _, proxyID := range proxyIDs {
+		rows, err := tx.Query("SELECT a.machine_code FROM proxy_agent_bindings b JOIN agent_identities a ON a.agent_id=b.agent_id WHERE b.proxy_id=? AND b.state='active' ORDER BY a.machine_code", proxyID)
+		if err != nil { return err }
+		for rows.Next() {
+			var code string
+			if err := rows.Scan(&code); err != nil { rows.Close(); return err }
+			oldCodeSet[code] = struct{}{}
+		}
+		if err := rows.Err(); err != nil { rows.Close(); return err }
+		if err := rows.Close(); err != nil { return err }
+	}
+	allCodes := make(map[string]struct{}, len(oldCodeSet)+len(desiredCodeSet))
+	for code := range oldCodeSet { allCodes[code] = struct{}{} }
+	for code := range desiredCodeSet { allCodes[code] = struct{}{} }
+	orderedCodes := make([]string, 0, len(allCodes))
+	for code := range allCodes { orderedCodes = append(orderedCodes, code) }
+	sort.Strings(orderedCodes)
+
+	for _, code := range orderedCodes {
+		var credential string
+		err := tx.QueryRow("SELECT value FROM settings WHERE key=? FOR SHARE", "agent_machine_"+code).Scan(&credential)
+		_, desired := desiredCodeSet[code]
+		if err != nil && err != sql.ErrNoRows { return fmt.Errorf("锁定 Agent 专属凭据失败: %w", err) }
+		if desired && (err == sql.ErrNoRows || strings.TrimSpace(credential) == "") {
+			return fmt.Errorf("Agent 未注册或已删除，拒绝授权: %s", code)
+		}
+	}
+	agentIDByCode := make(map[string]string, len(orderedCodes))
+	for _, code := range orderedCodes {
+		var agentID string
+		var registered bool
+		err := tx.QueryRow("SELECT agent_id::text, registered_at IS NOT NULL FROM agent_identities WHERE machine_code=? FOR UPDATE", code).Scan(&agentID, &registered)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				if _, desired := desiredCodeSet[code]; desired { return fmt.Errorf("Agent 身份不存在，拒绝授权: %s", code) }
+				continue
+			}
+			return fmt.Errorf("锁定 Agent 稳定身份失败: %w", err)
+		}
+		if _, desired := desiredCodeSet[code]; desired && !registered {
+			return fmt.Errorf("Agent 尚未完成注册，拒绝授权: %s", code)
+		}
+		agentIDByCode[code] = agentID
+	}
+	desiredIDs := make(map[string]struct{}, len(desiredCodes))
+	for _, code := range desiredCodes {
+		id, ok := agentIDByCode[code]
+		if !ok { return fmt.Errorf("Agent 身份不存在，拒绝授权: %s", code) }
+		desiredIDs[id] = struct{}{}
+	}
+
 	oldByProxy := make(map[int64]map[string]struct{}, len(proxyIDs))
 	for _, proxyID := range proxyIDs {
 		rows, err := tx.Query("SELECT agent_id::text FROM proxy_agent_bindings WHERE proxy_id=? AND state='active' ORDER BY agent_id", proxyID)
@@ -23,18 +84,19 @@ func replaceProxyAgentGrantsTx(tx *postgresTx, proxyIDs []int64, desiredAgentIDs
 		if err := rows.Close(); err != nil { return err }
 		oldByProxy[proxyID] = current
 	}
+
 	removedByAgent := make(map[string][]int64)
 	addedByAgent := make(map[string]struct{})
 	for _, proxyID := range proxyIDs {
 		current := oldByProxy[proxyID]
 		for oldID := range current {
-			if _, keep := desired[oldID]; keep { continue }
+			if _, keep := desiredIDs[oldID]; keep { continue }
 			if _, err := tx.Exec("UPDATE proxy_agent_bindings SET state='revoked',revoked_at=CURRENT_TIMESTAMP WHERE proxy_id=? AND agent_id=?::uuid AND state='active'", proxyID, oldID); err != nil {
 				return fmt.Errorf("撤销代理 %d 的 Agent %s 授权失败: %w", proxyID, oldID, err)
 			}
 			removedByAgent[oldID] = append(removedByAgent[oldID], proxyID)
 		}
-		for newID := range desired {
+		for newID := range desiredIDs {
 			if _, exists := current[newID]; exists { continue }
 			if _, err := tx.Exec("INSERT INTO proxy_agent_bindings(proxy_id,agent_id,state,revoked_at) VALUES (?,?::uuid,'active',NULL) ON CONFLICT(proxy_id,agent_id) DO UPDATE SET state='active',revoked_at=NULL", proxyID, newID); err != nil {
 				return fmt.Errorf("写入代理 %d 的 Agent %s 授权失败: %w", proxyID, newID, err)
