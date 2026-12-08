@@ -741,3 +741,61 @@ rules: [MATCH,REJECT]
 		t.Fatal("missing IPv4 ingress address accepted")
 	}
 }
+
+
+// The SmartDNS transport policy is independent from the business traffic mode.
+// Every business mode must retain exactly one authoritative process-level DNS
+// egress rule, while its own terminal business rule remains unchanged.
+func TestSharedSmartDNSEgressIndependentOfBusinessRoutingModes(t *testing.T) {
+	modes := []string{"global", "rule", "split", "return", "game"}
+	proxy := Proxy{
+		Name: "dns-egress-node", Type: "socks5",
+		Server: "192.0.2.10", Port: 1080,
+		MachineCode: "node-a", Enabled: true,
+	}
+	plan, err := BuildSmartDNSRoutingPlan(
+		SmartDNSRoutingConfig{Mode: SmartDNSProxyModeShared},
+		[]SmartDNSProxyRef{{Name: proxy.Name, Enabled: true}},
+	)
+	if err != nil {
+		t.Fatalf("build shared DNS plan: %v", err)
+	}
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) {
+			generated, err := buildConfigFromProxiesWithMode(
+				[]Proxy{proxy}, "node-a", "test-secret", mode, "",
+			)
+			if err != nil {
+				t.Fatalf("build %s business policy: %v", mode, err)
+			}
+			got, err := applySmartDNSSharedFallback(generated, plan)
+			if err != nil {
+				t.Fatalf("apply independent SmartDNS policy: %v", err)
+			}
+			var doc map[string]any
+			if err := yaml.Unmarshal([]byte(got), &doc); err != nil {
+				t.Fatalf("decode merged policy: %v", err)
+			}
+			rules, ok := doc["rules"].([]any)
+			if !ok {
+				t.Fatalf("rules missing: %#v", doc["rules"])
+			}
+			count := 0
+			for _, raw := range rules {
+				rule, ok := raw.(string)
+				if !ok {
+					t.Fatalf("non-string rule: %#v", raw)
+				}
+				if strings.EqualFold(strings.TrimSpace(rule), "PROCESS-NAME,smartdns,SMARTDNS-PROXY") {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("%s mode must have exactly one SmartDNS egress rule, got %d: %#v", mode, count, rules)
+			}
+			if !strings.Contains(got, "name: SMARTDNS-PROXY") {
+				t.Fatalf("%s mode lost the independent DNS proxy group", mode)
+			}
+		})
+	}
+}
