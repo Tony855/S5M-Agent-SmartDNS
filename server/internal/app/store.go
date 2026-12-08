@@ -902,9 +902,20 @@ func (s *Store) DeleteAgentBinding(machineCode string) error {
 		return fmt.Errorf("锁定 Agent 稳定身份失败: %w", identityErr)
 	}
 	if identityErr == nil {
-		if _, err := tx.Exec(`UPDATE proxy_agent_bindings SET state='revoked', revoked_at=CURRENT_TIMESTAMP WHERE agent_id=?::uuid AND state='active'`, agentID); err != nil {
+		rows, err := tx.Query("SELECT proxy_id FROM proxy_agent_bindings WHERE agent_id=?::uuid AND state='active' ORDER BY proxy_id FOR UPDATE", agentID)
+		if err != nil { return fmt.Errorf("读取 Agent 当前代理授权失败: %w", err) }
+		revokedProxyIDs := make([]int64, 0)
+		for rows.Next() {
+			var proxyID int64
+			if err := rows.Scan(&proxyID); err != nil { rows.Close(); return err }
+			revokedProxyIDs = append(revokedProxyIDs, proxyID)
+		}
+		if err := rows.Err(); err != nil { rows.Close(); return err }
+		if err := rows.Close(); err != nil { return err }
+		if _, err := tx.Exec("UPDATE proxy_agent_bindings SET state='revoked', revoked_at=CURRENT_TIMESTAMP WHERE agent_id=?::uuid AND state='active'", agentID); err != nil {
 			return fmt.Errorf("撤销 Agent 的代理授权失败: %w", err)
 		}
+		if err := recordAgentRevocationTx(tx, agentID, revokedProxyIDs); err != nil { return err }
 		// An old pending snapshot must never survive credential revocation and
 		// become deliverable after the same machine_code registers again.
 		if _, err := tx.Exec(`
