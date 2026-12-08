@@ -902,9 +902,20 @@ func (s *Store) DeleteAgentBinding(machineCode string) error {
 		return fmt.Errorf("锁定 Agent 稳定身份失败: %w", identityErr)
 	}
 	if identityErr == nil {
-		if _, err := tx.Exec(`UPDATE proxy_agent_bindings SET state='revoked', revoked_at=CURRENT_TIMESTAMP WHERE agent_id=?::uuid AND state='active'`, agentID); err != nil {
+		rows, err := tx.Query("SELECT proxy_id FROM proxy_agent_bindings WHERE agent_id=?::uuid AND state='active' ORDER BY proxy_id FOR UPDATE", agentID)
+		if err != nil { return fmt.Errorf("读取 Agent 当前代理授权失败: %w", err) }
+		revokedProxyIDs := make([]int64, 0)
+		for rows.Next() {
+			var proxyID int64
+			if err := rows.Scan(&proxyID); err != nil { rows.Close(); return err }
+			revokedProxyIDs = append(revokedProxyIDs, proxyID)
+		}
+		if err := rows.Err(); err != nil { rows.Close(); return err }
+		if err := rows.Close(); err != nil { return err }
+		if _, err := tx.Exec("UPDATE proxy_agent_bindings SET state='revoked', revoked_at=CURRENT_TIMESTAMP WHERE agent_id=?::uuid AND state='active'", agentID); err != nil {
 			return fmt.Errorf("撤销 Agent 的代理授权失败: %w", err)
 		}
+		if err := recordAgentRevocationTx(tx, agentID, revokedProxyIDs); err != nil { return err }
 		// An old pending snapshot must never survive credential revocation and
 		// become deliverable after the same machine_code registers again.
 		if _, err := tx.Exec(`
@@ -1549,30 +1560,8 @@ func normalizeProxyAgentCodes(machineCodes []string) ([]string, error) {
 func replaceProxyAgentBindingsTx(tx *postgresTx, proxyID int64, machineCodes []string) error {
 	codes, err := normalizeProxyAgentCodes(machineCodes)
 	if err != nil { return err }
-	agentIDs := make([]string, 0, len(codes))
-	for _, code := range codes {
-		var credential string
-		if err := tx.QueryRow(`SELECT value FROM settings WHERE key = ? FOR SHARE`, "agent_machine_"+code).Scan(&credential); err != nil {
-			if err == sql.ErrNoRows { return fmt.Errorf("Agent 未注册或已删除，拒绝授权: %s", code) }
-			return fmt.Errorf("锁定 Agent 专属凭据失败: %w", err)
-		}
-		if strings.TrimSpace(credential) == "" { return fmt.Errorf("Agent 专属凭据为空，拒绝授权: %s", code) }
-		var agentID string
-		if err := tx.QueryRow(`SELECT agent_id::text FROM agent_identities WHERE machine_code = ? FOR SHARE`, code).Scan(&agentID); err != nil {
-			if err == sql.ErrNoRows { return fmt.Errorf("Agent 未注册，拒绝授权: %s", code) }
-			return fmt.Errorf("读取 Agent 身份失败: %w", err)
-		}
-		agentIDs = append(agentIDs, agentID)
-	}
-	if _, err := tx.Exec(`UPDATE proxy_agent_bindings SET state='revoked', revoked_at=CURRENT_TIMESTAMP WHERE proxy_id=? AND state='active'`, proxyID); err != nil {
-		return fmt.Errorf("撤销旧代理授权失败: %w", err)
-	}
-	for _, agentID := range agentIDs {
-		if _, err := tx.Exec(`INSERT INTO proxy_agent_bindings(proxy_id,agent_id,state,revoked_at)
-			VALUES (?,?::uuid,'active',NULL)
-			ON CONFLICT(proxy_id,agent_id) DO UPDATE SET state='active',revoked_at=NULL`, proxyID, agentID); err != nil {
-			return fmt.Errorf("写入代理授权失败: %w", err)
-		}
+	if err := replaceProxyAgentGrantsTx(tx, []int64{proxyID}, codes); err != nil {
+		return fmt.Errorf("替换代理授权并写入撤权事件失败: %w", err)
 	}
 	return nil
 }
