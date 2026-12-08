@@ -1059,6 +1059,32 @@ jobs:
             exit 1
           fi
 
+          # ARM64 real s6 acceptance: stop both managed data-plane processes
+          # under a persistent Fence while preserving the Agent control plane.
+          docker exec "$container" sh -ec 'cat > /data/authorization-revocation.fence <<EOF
+          {"version":1,"event_id":"123e4567-e89b-42d3-a456-426614174000","revoke_epoch":1,"revoked_proxy_ids":[]}
+          EOF
+          chmod 0600 /data/authorization-revocation.fence'
+          isolated=0
+          for attempt in $(seq 1 40); do
+            if ! docker exec "$container" pidof mihomo >/dev/null 2>&1 &&
+               ! docker exec "$container" pidof smartdns >/dev/null 2>&1; then
+              sleep 7
+              if ! docker exec "$container" pidof mihomo >/dev/null 2>&1 &&
+                 ! docker exec "$container" pidof smartdns >/dev/null 2>&1; then
+                isolated=1
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [[ "$isolated" != 1 ]]; then
+            echo "ARM64 s6 did not keep Mihomo and SmartDNS stopped under the durable authorization Fence" >&2
+            docker logs "$container" >&2 || true
+            exit 1
+          fi
+          docker exec "$container" pidof s5m-agent >/dev/null
+
   publish:
     name: Publish multi-arch image to GHCR
     if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
