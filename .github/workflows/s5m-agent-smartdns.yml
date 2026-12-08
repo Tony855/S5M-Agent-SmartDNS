@@ -845,6 +845,29 @@ jobs:
           docker exec "$container" /healthcheck.sh
           docker exec "$container" pidof smartdns >/dev/null
 
+          # Exercise the real s6 run scripts: an active durable Fence must
+          # stop both Mihomo and SmartDNS while leaving the Agent control plane.
+          docker exec "$container" sh -ec 'printf "%s\\n" "{\\"version\\":1,\\"event_id\\":\\"123e4567-e89b-42d3-a456-426614174000\\",\\"revoke_epoch\\":1,\\"revoked_proxy_ids\\":[]}" > /data/authorization-revocation.fence; chmod 0600 /data/authorization-revocation.fence'
+          isolated=0
+          for attempt in $(seq 1 40); do
+            if ! docker exec "$container" pidof mihomo >/dev/null 2>&1 &&
+               ! docker exec "$container" pidof smartdns >/dev/null 2>&1; then
+              sleep 7
+              if ! docker exec "$container" pidof mihomo >/dev/null 2>&1 &&
+                 ! docker exec "$container" pidof smartdns >/dev/null 2>&1; then
+                isolated=1
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [[ "$isolated" != 1 ]]; then
+            echo "s6 did not keep Mihomo and SmartDNS stopped under the durable authorization Fence" >&2
+            docker logs "$container" >&2 || true
+            exit 1
+          fi
+          docker exec "$container" pidof s5m-agent >/dev/null
+
           # The private Mihomo controller API must remain unpublished.
           if docker port "$container" 8088/tcp 2>/dev/null | grep -q .; then
             echo "Mihomo controller API 8088 must not be published" >&2
