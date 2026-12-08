@@ -8,7 +8,7 @@ concurrency:
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/proxy-agent-many-to-many-20261206]
     paths:
       - "s5m-agent/Dockerfile.routeros"
       - "s5m-agent/default-config-routeros.yaml"
