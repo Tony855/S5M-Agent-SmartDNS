@@ -44,6 +44,23 @@ func agentAuthorizationRecoveryTicketPath() string {
 	return filepath.Join(mihomoHome(), agentAuthorizationRecoveryTicketFilename)
 }
 
+func validateAgentAuthorizationRecoveryDirectory() error {
+	fd, err := syscall.Open(mihomoHome(), syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil { return fmt.Errorf("open Agent recovery storage directory without following links: %w", err) }
+	dir := os.NewFile(uintptr(fd), mihomoHome())
+	defer dir.Close()
+	info, err := dir.Stat()
+	if err != nil { return err }
+	if !info.IsDir() || info.Mode().Perm() != 0700 {
+		return fmt.Errorf("Agent recovery storage directory must be a private 0700 directory")
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("Agent recovery storage directory owner is invalid")
+	}
+	return nil
+}
+
 func persistAgentAuthorizationRecoveryTicket(ticket string) error {
 	if strings.TrimSpace(ticket) != ticket {
 		return fmt.Errorf("controller recovery ticket contains surrounding whitespace")
@@ -55,6 +72,9 @@ func persistAgentAuthorizationRecoveryTicket(ticket string) error {
 	if err := os.MkdirAll(mihomoHome(), 0700); err != nil {
 		return fmt.Errorf("create Agent recovery ticket directory: %w", err)
 	}
+	if err := validateAgentAuthorizationRecoveryDirectory(); err != nil {
+		return fmt.Errorf("Agent recovery storage directory is not private: %w", err)
+	}
 	if err := atomicWriteFile(agentAuthorizationRecoveryTicketPath(), []byte(ticket), 0600); err != nil {
 		return fmt.Errorf("persist Agent recovery ticket: %w", err)
 	}
@@ -64,6 +84,9 @@ func persistAgentAuthorizationRecoveryTicket(ticket string) error {
 // readAgentAuthorizationRecoveryTicket refuses symlinks, non-regular files,
 // permissive modes, and files not owned by the effective Agent service user.
 func readAgentAuthorizationRecoveryTicket() (string, error) {
+	if err := validateAgentAuthorizationRecoveryDirectory(); err != nil {
+		return "", fmt.Errorf("Agent recovery storage directory is not private: %w", err)
+	}
 	path := agentAuthorizationRecoveryTicketPath()
 	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
 	if err != nil { return "", err }
