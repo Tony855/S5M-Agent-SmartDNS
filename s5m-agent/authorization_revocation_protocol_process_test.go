@@ -6,6 +6,7 @@ import (
 	"time"
 	"path/filepath"
 	"reflect"
+	"syscall"
 	"testing"
 )
 
@@ -100,10 +101,15 @@ func TestAuthorizationDataPlaneProcessesObservesLiveNamedProcesses(t *testing.T)
 			t.Fatalf("stop fixture process: %v", err)
 		}
 		if err := cmd.Wait(); err != nil {
-			// A fixture intentionally terminated with SIGKILL has ExitCode -1;
-			// it is expected to be reaped, not treated as a failed test process.
-			if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != -1 {
+			// The fixture is intentionally killed; accept either a normal
+			// non-zero exit or signal termination, but require a reaped process.
+			exitErr, ok := err.(*exec.ExitError)
+			if !ok || exitErr.ProcessState == nil {
 				t.Fatalf("wait for stopped fixture process: %v", err)
+			}
+			waitStatus, ok := exitErr.Sys().(syscall.WaitStatus)
+			if !ok || (!exitErr.Exited() && !waitStatus.Signaled()) {
+				t.Fatalf("fixture process did not exit or receive a terminating signal: %v", err)
 			}
 		}
 	}
