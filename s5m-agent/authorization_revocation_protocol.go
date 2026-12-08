@@ -135,6 +135,18 @@ func authorizationDataPlaneProcessesAt(procRoot string) ([]string, error) {
 	return running, nil
 }
 
+// authorizationDataPlaneServiceNames reports only components that are part
+// of this image's compiled capability set. The process scanner still watches
+// both daemon names so an unexpected stray process cannot be mistaken for
+// successful isolation in a reduced image.
+func authorizationDataPlaneServiceNames(smartDNSSupported bool) []string {
+	services := []string{"mihomo"}
+	if smartDNSSupported {
+		services = append(services, "smartdns")
+	}
+	return services
+}
+
 func waitForAuthorizationDataPlaneIsolation(timeout time.Duration) ([]string, error) {
 	if timeout < time.Second || timeout > 2*time.Minute {
 		return nil, fmt.Errorf("authorization isolation wait timeout is outside the allowed range")
@@ -146,7 +158,7 @@ func waitForAuthorizationDataPlaneIsolation(timeout time.Duration) ([]string, er
 			return nil, err
 		}
 		if len(running) == 0 {
-			return []string{"mihomo", "smartdns"}, nil
+			return authorizationDataPlaneServiceNames(smartDNSFeatureSupported()), nil
 		}
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("data-plane services remain active after revocation fence: %v", running)
