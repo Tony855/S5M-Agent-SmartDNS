@@ -1343,9 +1343,17 @@ func TestAgentTokenGenerateAndRegisterLifecycle(t *testing.T) {
 	}
 	var result struct {
 		Token string `json:"token"`
+		RecoveryTicket string `json:"recovery_ticket"`
 	}
 	if err := json.Unmarshal(registered.Body.Bytes(), &result); err != nil || strings.TrimSpace(result.Token) == "" {
 		t.Fatalf("decode registered JWT: token=%q err=%v", result.Token, err)
+	}
+	if len(result.RecoveryTicket) < 32 || len(result.RecoveryTicket) > 128 {
+		t.Fatalf("registration recovery ticket length = %d, want 32-128", len(result.RecoveryTicket))
+	}
+	if registered.Header().Get("Cache-Control") != "no-store" || registered.Header().Get("Pragma") != "no-cache" {
+		t.Fatalf("registration credential response cache headers = %q/%q, want no-store/no-cache",
+			registered.Header().Get("Cache-Control"), registered.Header().Get("Pragma"))
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/agent/ws", nil)
 	req.Header.Set("Authorization", "Bearer "+result.Token)
