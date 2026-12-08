@@ -646,3 +646,27 @@ head CI on both repositories, actual s6 service-wrapper stop acceptance across
 all image variants, mixed-version Master/Agent PostgreSQL 17 E2E, Apply/Revoke
 race pressure tests, and main-branch reconciliation. Do not mark the protocol
 complete or merge the stacked feature PRs until those gates pass.
+
+
+### Credential-loss fail-closed and grant-only continuity follow-up
+
+A further audit distinguishes two cases that must not be conflated:
+
+- A grant-reduction event delivered and ACKed over the still-authenticated
+  operational WebSocket fences the data plane but does **not** remove
+  `agent.json` or the recovery ticket. The operational identity remains
+  connected/reconnectable so a later explicitly authorized Apply/Activated
+  recovery can be delivered. The durable receipt remains available for an
+  independent recovery-ticket replay if the operational credential is deleted
+  before a later reconnect.
+- When the Master explicitly rejects the operational credential (credential
+  deletion), Agent first persists `EverRevocationFenced=true` and switches
+  lifecycle mode to Locked. This blocks data-plane startup even if the
+  recovery-ticket file is absent or the recovery endpoint is temporarily
+  unavailable. It then uses the separate ticket to retrieve/ACK the durable
+  event. The local operational binding and ticket are cleared only after the
+  recovery channel confirms the ACK.
+
+An empty recovery poll never clears the lifecycle latch. This closes the
+previous dangerous possibility where a revoked Agent without a recovery ticket
+could continue running its managed data plane while waiting for an event.
