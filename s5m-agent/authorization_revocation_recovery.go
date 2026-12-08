@@ -45,7 +45,9 @@ func agentAuthorizationRecoveryTicketPath() string {
 }
 
 func persistAgentAuthorizationRecoveryTicket(ticket string) error {
-	ticket = strings.TrimSpace(ticket)
+	if strings.TrimSpace(ticket) != ticket {
+		return fmt.Errorf("controller recovery ticket contains surrounding whitespace")
+	}
 	decoded, err := base64.RawURLEncoding.DecodeString(ticket)
 	if err != nil || len(decoded) != 32 || len(ticket) < 40 || len(ticket) > 128 {
 		return fmt.Errorf("controller recovery ticket has invalid encoding or length")
