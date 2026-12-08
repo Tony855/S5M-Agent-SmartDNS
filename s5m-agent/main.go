@@ -33,8 +33,9 @@ import (
 
 // 结构体定义
 type Config struct {
-	CentralURL string `json:"central_url"`
-	Token      string `json:"token"`
+	CentralURL     string `json:"central_url"`
+	Token          string `json:"token"`
+	RecoveryTicket string `json:"-"`
 }
 
 // Mihomo 配置目录统一由 MIHOMO_HOME 控制，默认使用持久化挂载目录 /data。
@@ -2708,7 +2709,144 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			return fmt.Errorf("主控端状态心跳确认无效: %s", heartbeatAck.Message)
 		}
 
-		// 2. Fetch config on the same socket. A hash prevents needless YAML transfers.
+		// If a prior connection was lost after the server committed an ACK but
+		// before its confirmation reached this Agent, replay the exact durable
+		// receipt before polling. The server accepts an exact ACK replay.
+		pendingRevocationReceipt, pendingReceiptErr := readPendingAgentAuthorizationRevocationReceipt()
+		if pendingReceiptErr == nil {
+			localMachineCode, machineErr := getMachineID()
+			if machineErr != nil || localMachineCode != pendingRevocationReceipt.MachineCode {
+				return fmt.Errorf("pending authorization revocation receipt does not match this Agent identity")
+			}
+			replayID := fmt.Sprintf("revoke-ack-replay-%d", time.Now().UnixNano())
+			if err := writeAgentWSJSON(conn, map[string]any{
+				"type": "authorization_revocation.ack", "id": replayID,
+				"revocation_lease_token": pendingRevocationReceipt.LeaseToken,
+				"revocation_event_id": pendingRevocationReceipt.EventID,
+				"revocation_agent_id": pendingRevocationReceipt.AgentID,
+				"revoke_epoch": pendingRevocationReceipt.RevokeEpoch,
+				"authorization_revision": pendingRevocationReceipt.AuthorizationRevision,
+				"isolated": pendingRevocationReceipt.Isolated,
+				"isolation_sha256": pendingRevocationReceipt.IsolationSHA256,
+			}); err != nil {
+				return fmt.Errorf("replay pending authorization revocation ACK: %w", err)
+			}
+			var replayAck struct {
+				Type string `json:"type"`
+				ID string `json:"id"`
+				EventID string `json:"event_id"`
+				RevokeEpoch uint64 `json:"revoke_epoch"`
+				OK bool `json:"ok"`
+				Message string `json:"message"`
+			}
+			if err := readAgentWSJSONStrict(conn, &replayAck, 30*time.Second); err != nil {
+				return fmt.Errorf("read replayed authorization revocation ACK confirmation: %w", err)
+			}
+			if replayAck.ID != replayID {
+				return fmt.Errorf("authorization revocation ACK replay response ID mismatch")
+			}
+			if replayAck.Type == "authorization_revocation.acknowledged" &&
+				replayAck.EventID == pendingRevocationReceipt.EventID &&
+				replayAck.RevokeEpoch == pendingRevocationReceipt.RevokeEpoch && replayAck.OK {
+				// Keep the durable receipt as a fallback for the case where the
+				// operational credential is deleted before the next reconnect.
+				// Continue this authenticated session; a grant reduction does
+				// not itself revoke the Agent's operational binding.
+			} else if replayAck.Type != "error" && replayAck.Type != "authorization_revocation.error" {
+				// A lease may have expired while the Agent was offline. Keep the
+				// receipt and continue to poll for a fresh lease for the same event.
+				return fmt.Errorf("unexpected authorization revocation ACK replay response %q", replayAck.Type)
+			}
+		} else if pendingReceiptErr != nil && !os.IsNotExist(pendingReceiptErr) {
+			return fmt.Errorf("read pending authorization revocation ACK receipt: %w", pendingReceiptErr)
+		}
+
+		// 2. Poll the authenticated request/response channel for durable
+		// authorization revocation before requesting or applying another policy.
+		revocationPollID := fmt.Sprintf("revoke-%d", time.Now().UnixNano())
+		if err := writeAgentWSJSON(conn, map[string]string{
+			"type": "authorization_revocation.poll", "id": revocationPollID,
+		}); err != nil {
+			return fmt.Errorf("发送授权撤销轮询失败: %w", err)
+		}
+		var revocationResponse struct {
+			Type string `json:"type"`
+			ID string `json:"id"`
+			Event agentAuthorizationRevocationEvent
+		}
+		// Decode the event from the top-level wire envelope, preserving the
+		// strict duplicate-member and unknown-field checks used by other replies.
+		var revocationWire map[string]json.RawMessage
+		if err := readAgentWSJSONStrict(conn, &revocationWire, 30*time.Second); err != nil {
+			return fmt.Errorf("读取授权撤销轮询响应失败: %w", err)
+		}
+		if raw, ok := revocationWire["type"]; ok {
+			_ = json.Unmarshal(raw, &revocationResponse.Type)
+		}
+		if raw, ok := revocationWire["id"]; ok {
+			_ = json.Unmarshal(raw, &revocationResponse.ID)
+		}
+		if revocationResponse.ID != revocationPollID {
+			return fmt.Errorf("授权撤销轮询响应 ID 不匹配")
+		}
+		switch revocationResponse.Type {
+		case "authorization_revocation.none":
+			// No pending revocation for this authenticated Agent.
+		case "authorization_revoked":
+			revocationPayload, marshalErr := json.Marshal(revocationWire)
+			if marshalErr != nil {
+				return fmt.Errorf("编码授权撤销事件失败: %w", marshalErr)
+			}
+			if err := decodeAgentWSJSONStrict(revocationPayload, &revocationResponse.Event); err != nil {
+				return fmt.Errorf("解析授权撤销事件失败: %w", err)
+			}
+			localMachineCode, machineErr := getMachineID()
+			if machineErr != nil {
+				return fmt.Errorf("读取本机机器码以验证授权撤销事件失败: %w", machineErr)
+			}
+			if err := validateAgentAuthorizationRevocationMachine(revocationResponse.Event, localMachineCode); err != nil {
+				return fmt.Errorf("授权撤销事件与本机身份不匹配: %w", err)
+			}
+			receipt, err := applyAgentAuthorizationRevocation(revocationResponse.Event)
+			if err != nil {
+				return fmt.Errorf("授权撤销已触发 Fence，但隔离证明尚未完成: %w", err)
+			}
+			if err := writeAgentWSJSON(conn, map[string]any{
+				"type": "authorization_revocation.ack", "id": revocationPollID,
+				"revocation_lease_token": revocationResponse.Event.LeaseToken,
+				"revocation_event_id": receipt.EventID, "revocation_agent_id": receipt.AgentID,
+				"revoke_epoch": receipt.RevokeEpoch,
+				"authorization_revision": receipt.AuthorizationRevision,
+				"isolated": receipt.Isolated, "isolation_sha256": receipt.IsolationSHA256,
+			}); err != nil {
+				return fmt.Errorf("发送授权撤销隔离 ACK 失败: %w", err)
+			}
+			var revocationAck struct {
+				Type string `json:"type"`
+				ID string `json:"id"`
+				EventID string `json:"event_id"`
+				RevokeEpoch uint64 `json:"revoke_epoch"`
+				OK bool `json:"ok"`
+			}
+			if err := readAgentWSJSONStrict(conn, &revocationAck, 30*time.Second); err != nil {
+				return fmt.Errorf("读取授权撤销 ACK 确认失败: %w", err)
+			}
+			if revocationAck.Type != "authorization_revocation.acknowledged" ||
+				revocationAck.ID != revocationPollID || revocationAck.EventID != receipt.EventID ||
+				revocationAck.RevokeEpoch != receipt.RevokeEpoch || !revocationAck.OK {
+				return fmt.Errorf("主控端授权撤销 ACK 确认无效")
+			}
+			// A grant reduction fences the data plane but does not revoke the
+			// operational Agent identity. Reconnect with the same binding so a
+			// separately authorized Apply/Activated recovery can be delivered.
+			// The durable receipt remains available for recovery-ticket replay
+			// if the operational credential is deleted before that reconnect.
+			return fmt.Errorf("authorization revoke acknowledged; operational binding retained")
+		default:
+			return fmt.Errorf("主控端返回未知授权撤销响应类型 %q", revocationResponse.Type)
+		}
+
+		// 3. Fetch config on the same socket. A hash prevents needless YAML transfers.
 		localHash := ""
 		if localData, readErr := configHashSource(); readErr == nil && len(localData) > 0 {
 			localHash = controllerConfigHash(localData)
@@ -3323,6 +3461,9 @@ func clearRevokedAgentBinding() error {
 	closeAgentActiveWebSocketForRebind()
 	err := os.Remove(filepath.Join(mihomoHome(), "agent.json"))
 	if err != nil && !os.IsNotExist(err) { return fmt.Errorf("清除已撤销的本地绑定凭证失败: %w", err) }
+	if err := clearAgentAuthorizationRecoveryTicket(); err != nil {
+		return fmt.Errorf("清除已确认撤销后的恢复凭据失败: %w", err)
+	}
 	agentConnectionFailed.Store(false)
 	return nil
 }
@@ -3534,7 +3675,7 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--validate-smartdns-upstream-before-service" {
 		if err := validateSmartDNSUpstreamRouteBeforeServiceStart(); err != nil {
-			fmt.Fprintf(os.Stderr, "SmartDNS upstream route guard rejected startup: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "SmartDNS upstream route guard rejected startup: %v\n", err)
 			if errors.Is(err, errSmartDNSUpstreamRouteNotReady) { os.Exit(2) }
 			os.Exit(1)
 		}
@@ -3542,7 +3683,7 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--validate-smartdns-upstream-for-deployment" {
   if err := validateSmartDNSUpstreamRouteForDeploymentBeforeServiceStart(); err != nil {
-   fmt.Fprintf(os.Stderr, "SmartDNS deployment route guard rejected readiness: %v\\n", err)
+   fmt.Fprintf(os.Stderr, "SmartDNS deployment route guard rejected readiness: %v\n", err)
    os.Exit(1)
   }
   return
@@ -3556,7 +3697,7 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--ensure-v2net-dns-bootstrap-before-services" {
 		if err := initializeAgentRuntimeLifecycleState(); err != nil {
-			fmt.Fprintf(os.Stderr, "初始化 Agent 运行生命周期失败: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "初始化 Agent 运行生命周期失败: %v\n", err)
 			os.Exit(1)
 		}
 		if err := os.MkdirAll(mihomoHome(), 0700); err != nil {
@@ -3701,14 +3842,24 @@ func main() {
 				return
 			}
 			var result struct {
-				Token string `json:"token"`
+				Token          string `json:"token"`
+				RecoveryTicket string `json:"recovery_ticket"`
 			}
-			if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&result); err != nil || strings.TrimSpace(result.Token) == "" {
-				http.Error(w, "主控端返回的注册凭证无效", http.StatusBadGateway)
+			if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&result); err != nil ||
+				strings.TrimSpace(result.Token) == "" || strings.TrimSpace(result.RecoveryTicket) == "" ||
+				len(result.RecoveryTicket) < 32 || len(result.RecoveryTicket) > 128 {
+				http.Error(w, "主控端返回的注册凭证或独立恢复凭据无效；请升级主控端", http.StatusBadGateway)
 				return
 			}
 			if err := os.MkdirAll(mihomoHome(), 0700); err != nil {
 				http.Error(w, "创建 Agent 数据目录失败", http.StatusInternalServerError)
+				return
+			}
+			// Keep the revocation-only credential separate from agent.json so
+			// ordinary binding cleanup/replacement cannot accidentally erase it
+			// before the durable isolation ACK has been confirmed.
+			if err := persistAgentAuthorizationRecoveryTicket(result.RecoveryTicket); err != nil {
+				http.Error(w, "保存独立撤销恢复凭据失败", http.StatusInternalServerError)
 				return
 			}
 			b, err := json.Marshal(Config{CentralURL: centralURL, Token: result.Token})
@@ -3754,6 +3905,11 @@ func main() {
 			time.Sleep(5 * time.Second)
 			continue
 		}
+		if recoveryTicket, ticketErr := readAgentAuthorizationRecoveryTicket(); ticketErr == nil {
+			cfg.RecoveryTicket = recoveryTicket
+		} else if !os.IsNotExist(ticketErr) {
+			fmt.Printf("独立撤销恢复凭据不可读取，授权撤销时将保持锁定: %s\n", safeMihomoValidationDiagnostic([]byte(ticketErr.Error())))
+		}
 		if routeErr := refreshAndApplyCentralRouteExclusions(cfg.CentralURL); routeErr != nil {
 			fmt.Printf("刷新主控直连排除地址失败（将继续重试）: %s\n", safeMihomoValidationDiagnostic([]byte(routeErr.Error())))
 		}
@@ -3764,10 +3920,33 @@ func main() {
 		}
 		if err := sessionErr; err != nil {
 			if isAgentAuthorizationRevoked(err) {
+				// The ordinary credential has been explicitly rejected. Lock the
+				// managed data plane before attempting recovery, even if the ticket
+				// is missing or the recovery endpoint is temporarily unavailable.
+				if lockErr := lockAgentDataPlaneForAuthorizationRevocation(); lockErr != nil {
+					fmt.Printf("无法持久化撤销后的数据面锁定状态，保留本地凭据并重试: %s\n", safeMihomoValidationDiagnostic([]byte(lockErr.Error())))
+					time.Sleep(5 * time.Second)
+					continue
+				}
+				isolated, recoveryErr := runAgentRecoveryTicket(cfg)
+				if recoveryErr != nil {
+					// Keep agent.json and the recovery bearer on disk. Clearing it
+					// before the durable revoke ACK would destroy the only offline
+					// delivery path for this Agent.
+					fmt.Printf("独立撤销恢复通道暂不可用，保留本地恢复凭据并重试: %s\n", safeMihomoValidationDiagnostic([]byte(recoveryErr.Error())))
+					time.Sleep(5 * time.Second)
+					continue
+				}
+				if !isolated {
+					fmt.Println("等待独立恢复通道投递撤销事件；本地凭据保持不变")
+					time.Sleep(5 * time.Second)
+					continue
+				}
 				if clearErr := clearRevokedAgentBinding(); clearErr != nil {
 					fmt.Printf("撤销授权后清除本地凭证失败: %s\n", safeMihomoValidationDiagnostic([]byte(clearErr.Error())))
+					time.Sleep(5 * time.Second)
 				} else {
-					fmt.Println("主控端已撤销 Agent 授权，本地绑定凭证已清除")
+					fmt.Println("主控端撤销事件已确认且数据面已隔离，本地绑定凭证已清除")
 				}
 				backoff = 2 * time.Second
 				continue

@@ -7,7 +7,7 @@ concurrency:
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/proxy-agent-many-to-many-20261206]
     paths:
       - "s5m-agent/Dockerfile"
       - "s5m-agent/*.go"
@@ -191,6 +191,27 @@ jobs:
           ! sudo grep -Eq '127.0.0.1:6053|127.0.0.1:6054' "$legacy_data/config.yaml"
           docker rm -f "$legacy_name" >/dev/null
           sudo rm -rf "$legacy_data"
+
+          # Real no-SmartDNS s6 acceptance: the persistent Fence stops Mihomo
+          # while the Agent control-plane process remains available.
+          docker exec "$name" sh -ec 'cat > /data/authorization-revocation.fence <<EOF
+          {"version":1,"event_id":"123e4567-e89b-42d3-a456-426614174000","revoke_epoch":1,"revoked_proxy_ids":[]}
+          EOF
+          chmod 0600 /data/authorization-revocation.fence'
+          isolated=0
+          for attempt in $(seq 1 35); do
+            if ! docker exec "$name" pidof mihomo >/dev/null 2>&1; then
+              sleep 7
+              if ! docker exec "$name" pidof mihomo >/dev/null 2>&1; then isolated=1; break; fi
+            fi
+            sleep 1
+          done
+          if [[ "$isolated" != 1 ]]; then
+            echo "no-SmartDNS s6 wrapper restarted Mihomo despite the durable authorization Fence" >&2
+            docker logs "$name" >&2 || true
+            exit 1
+          fi
+          docker exec "$name" pidof s5m-agent >/dev/null
 
 
   publish:

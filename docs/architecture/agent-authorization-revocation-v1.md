@@ -585,3 +585,80 @@ recovery implementation must clear the fence only after validating the exact
 superseding authorization revision, Apply generation, Activated receipt, and
 runtime readiness. Unit and workflow validation are still required for this
 follow-up change.
+
+
+## Exact-head implementation audit (2026-12-08, Agent #443)
+
+The current Agent transport implementation uses the existing authenticated operational WebSocket and a serialized poll/response slot (heartbeat ACK -> revocation poll/response -> config request). It does not send unsolicited server frames. The Agent now validates the local machine code, persists the monotonic Fence before waiting for Mihomo/SmartDNS process exit, persists an isolation receipt with the active lease token, and sends an exact ACK.
+
+A lost ACK confirmation is now recoverable on the Agent side: after reconnect, the Agent reads the durable receipt and replays the exact ACK before polling. It binds the confirmation to the replay request ID, event ID and epoch, and removes the receipt only after a positive confirmation plus directory fsync. If the old lease expired, it retains the receipt and polls for a fresh lease for the same pending event. The new receipt round-trip/cleanup test covers the durable local state. This is not yet a cross-repository disconnect/reconnect E2E result.
+
+### Authorization boundary — superseded by the Recovery Ticket implementation below
+
+The earlier audit checkpoint correctly identified that the operational WebSocket alone could not complete revocation after credential deletion. That limitation is now addressed by the Recovery Ticket implementation documented below: the independent ticket is issued during registration, stored separately by Agent, and grants only recovery poll/ACK operations.
+
+The earlier statements in this checkpoint that ticket issuance, private storage, recovery-only endpoints, and PostgreSQL authorization tests are not implemented are historical and superseded. They must not be read as the current implementation state.
+
+## Recovery-only ticket implementation checkpoint (2026-12-08)
+
+The coordinated follow-up now implements the first operational slice of the
+separate recovery identity:
+
+- Master enrollment issues a fresh 256-bit opaque recovery bearer and stores
+  only its SHA-256 digest, stable Agent ID, and generation in migration 00007.
+  A subsequent authorized enrollment revokes the prior active generation.
+- Master exposes only two recovery-only HTTP operations: poll the caller's own
+  pending revoke and ACK an isolation receipt for that same Agent. These routes
+  do not invoke operational Agent JWT validation and do not expose config,
+  telemetry, command, Apply, or re-registration capabilities. Poll and ACK are
+  rate-limited; recovery responses and enrollment credentials are non-cacheable.
+- Agent stores the raw recovery bearer in a separate
+  `authorization-recovery.ticket` file, distinct from `agent.json`, with
+  no-follow reads, effective-service-user ownership validation, mode 0600,
+  atomic write, and directory synchronization.
+- When the operational WebSocket reports revoked credentials, Agent no longer
+  immediately deletes `agent.json`. It uses the independent ticket to poll,
+  persists the existing monotonic Fence, waits for data-plane process isolation,
+  submits the exact receipt, and only then lets the caller clear operational
+  binding and ticket files.
+- A receipt acknowledged on the ordinary WebSocket is retained until the
+  recovery-only endpoint replays the exact ACK. This avoids losing the offline
+  ticket before the independent recovery channel confirms durable receipt.
+- PostgreSQL regression coverage verifies ticket survival after operational
+  credential deletion, ticket generation rotation, and the HTTP poll/ACK path.
+  Agent tests cover separate private ticket storage, recovery polling, Fence
+  persistence, ACK confirmation, and retention of the binding when no event is
+  yet due.
+
+This checkpoint is implementation progress, not final acceptance. The current
+recovery transport uses bounded HTTP request/response polling rather than a
+dedicated recovery WebSocket; this is intentional to keep the recovery surface
+narrow and avoid a second concurrent socket writer. Still required are current
+head CI on both repositories, actual s6 service-wrapper stop acceptance across
+all image variants, mixed-version Master/Agent PostgreSQL 17 E2E, Apply/Revoke
+race pressure tests, and main-branch reconciliation. Do not mark the protocol
+complete or merge the stacked feature PRs until those gates pass.
+
+
+### Credential-loss fail-closed and grant-only continuity follow-up
+
+A further audit distinguishes two cases that must not be conflated:
+
+- A grant-reduction event delivered and ACKed over the still-authenticated
+  operational WebSocket fences the data plane but does **not** remove
+  `agent.json` or the recovery ticket. The operational identity remains
+  connected/reconnectable so a later explicitly authorized Apply/Activated
+  recovery can be delivered. The durable receipt remains available for an
+  independent recovery-ticket replay if the operational credential is deleted
+  before a later reconnect.
+- When the Master explicitly rejects the operational credential (credential
+  deletion), Agent first persists `EverRevocationFenced=true` and switches
+  lifecycle mode to Locked. This blocks data-plane startup even if the
+  recovery-ticket file is absent or the recovery endpoint is temporarily
+  unavailable. It then uses the separate ticket to retrieve/ACK the durable
+  event. The local operational binding and ticket are cleared only after the
+  recovery channel confirms the ACK.
+
+An empty recovery poll never clears the lifecycle latch. This closes the
+previous dangerous possibility where a revoked Agent without a recovery ticket
+could continue running its managed data plane while waiting for an event.

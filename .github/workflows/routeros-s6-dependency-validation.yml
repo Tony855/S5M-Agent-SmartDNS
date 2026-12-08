@@ -8,7 +8,7 @@ concurrency:
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/proxy-agent-many-to-many-20261206]
     paths:
       - "s5m-agent/Dockerfile.routeros"
       - "s5m-agent/default-config-routeros.yaml"
@@ -232,3 +232,24 @@ jobs:
           wait_healthy
           [[ "$(docker exec "$container" sha256sum /data/config.yaml | awk '{print $1}')" == "$config_sha" ]]
           docker exec "$container" test -x /data/bin/mihomo
+ 
+          # Actual RouterOS s6 run-script acceptance: Fence stops Mihomo
+          # persistently while the Agent control plane stays alive.
+          docker exec "$container" sh -ec 'cat > /data/authorization-revocation.fence <<EOF
+          {"version":1,"event_id":"123e4567-e89b-42d3-a456-426614174000","revoke_epoch":1,"revoked_proxy_ids":[]}
+          EOF
+          chmod 0600 /data/authorization-revocation.fence'
+          isolated=0
+          for attempt in $(seq 1 35); do
+            if ! docker exec "$container" pidof mihomo >/dev/null 2>&1; then
+              sleep 7
+              if ! docker exec "$container" pidof mihomo >/dev/null 2>&1; then isolated=1; break; fi
+            fi
+            sleep 1
+          done
+          if [[ "$isolated" != 1 ]]; then
+            echo "RouterOS s6 wrapper restarted Mihomo despite the durable authorization Fence" >&2
+            docker logs "$container" >&2 || true
+            exit 1
+          fi
+          docker exec "$container" pidof s5m-agent >/dev/null
