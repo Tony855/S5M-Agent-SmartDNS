@@ -36,6 +36,27 @@ func TestAuthorizationDataPlaneProcessesAtDetectsOnlyRelevantProcesses(t *testin
 	}
 }
 
+func TestAuthorizationDataPlaneProcessesAtDetectsDaemonByArgv0(t *testing.T) {
+	root := t.TempDir()
+	pidDir := filepath.Join(root, "505")
+	if err := os.MkdirAll(pidDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pidDir, "comm"), []byte("renamed\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pidDir, "cmdline"), []byte("/opt/s5m/bin/mihomo\x00-d\x00/data\x00"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := authorizationDataPlaneProcessesAt(root)
+	if err != nil {
+		t.Fatalf("scan renamed daemon fixture: %v", err)
+	}
+	if !reflect.DeepEqual(got, []string{"mihomo"}) {
+		t.Fatalf("renamed daemon process = %#v, want [mihomo]", got)
+	}
+}
+
 func TestAuthorizationDataPlaneProcessesAtFailsClosedOnUnreadableProcessIdentity(t *testing.T) {
 	root := t.TempDir()
 	pidDir := filepath.Join(root, "404")
