@@ -1,114 +1,24 @@
-# S5M 安装与部署运行手册（Tony855/S5M-Agent-SmartDNS）
+# S5M Agent 节点安装与部署运行手册（Tony855/S5M-Agent-SmartDNS）
 
-> 本手册以本仓库 `main` 分支安装器、部署脚本和 CI 工作流为准。请勿混用另一个 S5M 仓库的镜像标签、环境文件或数据目录。生产环境必须使用已验证的正式版本标签；`:dev` / `:latest` 仅用于测试或临时验证。
+> 本仓库只负责 Agent 节点、Agent 镜像和 SmartDNS/Mihomo 运行时。S5M-Server 主控的安装、升级、数据库、备份与恢复唯一以 [Tony855/S5M-Master](https://github.com/Tony855/S5M-Master) 为准；不得从本仓库安装主控。
 
 ## 1. 部署边界与拓扑
 
-本仓库同时包含主控源码和 Agent 镜像构建定义，但二者是**独立部署单元**：
-
-- **S5M-Server 主控**：Debian/Ubuntu 原生 systemd 服务，提供 Web/API、节点注册、授权、配置下发；由 `scripts/install.sh` 安装。
-- **Agent 节点**：独立 Docker 容器，包含 Agent 与 Mihomo；SmartDNS 版本还包含 SmartDNS。每个节点单独持有持久化目录 `/data`。
-- **数据库**：主控使用 PostgreSQL 17，SQLite 已废弃，不提供 SQLite 兼容或旧 SQLite 数据迁移。数据库、应用账号、维护账号和密钥必须独立于其他 S5M 项目。 本仓库安装器创建的数据库为 `s5m_agent_smartdns`，应用角色为 `s5m_agent_smartdns_app`，维护角色为 `s5m_agent_smartdns_maintenance`。
+- **S5M-Server 主控**：唯一主控安装源为 `Tony855/S5M-Master`。主控系统服务、PostgreSQL 17、Nginx/HTTPS、主控备份和恢复均由 Master 仓库维护。
+- **Agent 节点**：本仓库维护独立 Docker 容器，包含 Agent 与 Mihomo；SmartDNS 版本还包含 SmartDNS。每个节点持有独立的持久化数据目录。
+- **数据隔离**：Agent 的 `DATA_DIR` 仅保存节点运行状态、绑定和运行配置；不得用它存放主控数据库，也不得将 Master 的数据库/环境文件复制到 Agent 节点。
 - **连接方向**：Agent 主动连接主控 HTTPS 地址。Agent 容器不连接 PostgreSQL；主控不需要直接访问 Agent 的 Mihomo API。
 
-| 端口 | 绑定原则 |
-|---|---|
-| 主控 Web/API | 默认本机服务端口；公网访问应由 HTTPS 反向代理提供 |
-| Agent Web 注册页面 | 新部署默认绑定 `0.0.0.0:80`，可直接访问；必须用防火墙限制可信管理来源 |
-| Mihomo API `8088` | 容器内部回环，不得映射到宿主机或公网 |
-| Mihomo 代理端口 `7890` | 默认不发布；如确需发布，只绑定可信接口并限制来源 |
-| SmartDNS `6053` | 当前容器回环监听，不得将 Docker 端口映射误认为 LAN DNS 已开放 |
+## 2. 主控安装来源（不在本仓库执行）
 
-## 2. 主控安装（Debian / Ubuntu）
-
-### 系统准备
-
-- 新建或已备份的 Debian/Ubuntu 服务器，root/sudo 权限。
-- 可访问 GitHub、Go 模块源及 PostgreSQL 17 软件源。
-- 配置正确的 DNS、系统时间和防火墙。
-- 准备专用主控域名；公网 Agent 绑定必须使用有效 HTTPS。
-
-### PostgreSQL PGDG 软件源权限故障
-
-安装器通过 PostgreSQL 官方 PGDG 仓库安装 PostgreSQL 17，并使用独立的 `Signed-By` 公钥文件。APT 会以低权限的 `_apt` 用户读取公钥，因此 keyring 文件必须可读、父目录必须可遍历。安装器会在首次 APT 更新前修复其管理的 root-owned keyring 权限，并以 `0644` 安装公钥、以 `0755` 设置目录；不会关闭签名验证，也不会使用 `trusted=yes`。
-
-若看到 `sqv ... apt.postgresql.org.asc ... Permission denied`，先检查：
+请在主控服务器上按 [Master 主控安装与运维手册](https://github.com/Tony855/S5M-Master/blob/main/docs/INSTALL_DEPLOY_RUNBOOK_CN.md) 操作。标准入口如下，生产环境必须替换为 Master 仓库中已验证存在的正式 tag 或完整 commit SHA：
 
 ```bash
-sudo namei -l /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-sudo stat -c '%A %a %U:%G %n' /usr/share/postgresql-common/pgdg /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+sudo git clone https://github.com/Tony855/S5M-Master.git /root/S5M-Master
+sudo env S5M_INSTALL_REF=vX.Y.Z bash /root/S5M-Master/scripts/install.sh
 ```
 
-只有确认目录和文件是 root 拥有的真实目录/普通文件（不是符号链接）时，才可修复：
-
-```bash
-sudo test -d /usr/share/postgresql-common/pgdg
-sudo test ! -L /usr/share/postgresql-common/pgdg
-sudo test -f /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-sudo test ! -L /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-sudo chmod 0755 /usr/share/postgresql-common/pgdg
-sudo chmod 0644 /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-sudo apt-get update
-```
-
-若所有权不正确、路径组件是符号链接，或更新仍失败，应停止并审计 APT 源/keyring；不要递归修改所有权、删除密钥、使用 `trusted=yes` 或关闭签名验证。
-
-### 安装
-
-安装入口固定使用 `/root/S5M-Agent-SmartDNS`。生产首次安装必须固定到已验证的正式版本 tag（以下 `vX.Y.Z` 仅为占位，请替换为仓库实际存在的 tag）：
-
-```bash
-sudo git clone https://github.com/Tony855/S5M-Agent-SmartDNS.git /root/S5M-Agent-SmartDNS
-sudo env S5M_INSTALL_REF=vX.Y.Z bash /root/S5M-Agent-SmartDNS/scripts/install.sh
-```
-
-如需按不可变版本安装，将 `S5M_INSTALL_REF` 设置为完整 commit SHA；仅开发/临时验证可显式使用 `S5M_INSTALL_REF=main`。安装器会输出最终解析的 commit SHA。已有目录必须是本仓库 Git checkout、origin 匹配且工作区干净；安装器不会自动快进 main，不会覆盖本地修改。首次安装不启用 HTTPS 与启用 HTTPS 是两种互斥方式，不要连续执行两遍安装器。
-
-### 安装时配置 HTTPS（推荐）
-
-先将域名 A/AAAA 记录指向主控服务器，确保公网 TCP 80/443 可达，并在首次安装时一次性设置版本、域名和邮箱：
-
-```bash
-sudo env S5M_INSTALL_REF=vX.Y.Z S5M_DOMAIN=panel.example.com S5M_EMAIL=admin@example.com bash /root/S5M-Agent-SmartDNS/scripts/install.sh
-```
-
-替换为实际正式 tag、域名和邮箱。安装器会配置 Nginx、申请 Let's Encrypt 证书、设置 HTTPS 反向代理和续期检查。签发或 HTTPS 健康检查失败时安装器会执行回滚。若已有 HTTPS 配置，先检查现有 Nginx/证书，避免其他站点配置冲突。
-
-### 安装后核验
-
-```bash
-sudo systemctl status s5m-server --no-pager -l
-sudo systemctl status mihomo --no-pager -l
-sudo journalctl -u s5m-server -n 100 --no-pager
-sudo journalctl -u mihomo -n 100 --no-pager
-ADDR="$(sudo sed -n 's/^S5M_ADDR=//p' /etc/s5m-agent-smartdns-server.env | tail -n1)"
-PORT="${ADDR##*:}"
-curl -fsS "http://127.0.0.1:${PORT}/api/v1/health"
-sudo nginx -t
-sudo systemctl is-enabled s5m-server mihomo
-```
-
-健康接口应返回 `"status":"ok"`。启用域名 HTTPS 后再验证：
-
-```bash
-curl -fsS https://panel.example.com/api/v1/health
-sudo certbot certificates
-sudo systemctl status certbot.timer --no-pager
-```
-
-首次创建环境时，管理员初始化凭据位于 root 专用文件 `/root/S5M-Server-credentials.txt`。立即登录并修改初始密码；不要复制到公开工单或聊天中。
-
-### 主控关键路径
-
-| 内容 | 路径 |
-|---|---|
-| 安装源码 | `/root/S5M-Agent-SmartDNS` |
-| 主控二进制 | `/opt/S5M-Server/S5M-Server` |
-| 环境配置 | `/etc/s5m-agent-smartdns-server.env`（应为 root-only，权限 0600） |
-| 主控数据与 Mihomo 配置 | `/var/lib/s5m-agent-smartdns-server` |
-| systemd 服务 | `s5m-server`、`mihomo` |
-
-不要在日志、截图或 issue 中暴露数据库 URL 密码、应用/维护账号凭据、JWT、管理员密码、Agent 授权 Token 或 Mihomo secret。
+不要运行本仓库旧版 `scripts/install.sh` 或 `scripts/install-server.sh`；这两个兼容入口现已明确拒绝执行，并提示转到 Master 仓库。不要混用两个仓库的数据库名、系统用户、环境文件、数据目录或镜像命名空间。
 
 ## 3. Agent 节点部署（Docker）
 
@@ -156,7 +66,7 @@ sudo /usr/local/sbin/s5m-agent-deploy
 | `ENABLE_TUN` | `1`；启用时需要 NET_ADMIN 与 `/dev/net/tun` |
 | `PULL_IMAGE` | `1`，部署前拉取所选镜像 |
 
-部署脚本会校验镜像 OCI 来源/版本元数据，并在替换容器前解析不可变 Image ID。每次执行都会先暂存旧 `DATA_DIR`，再创建干净运行目录；候选容器完成启动及 ingress 验收后才清理旧数据备份，失败时恢复旧数据和旧容器。该流程会清除原有 Agent 绑定配置，重新安装后需要再次绑定主控。执行前请先备份需要保留的数据。不要绕过镜像身份校验，也不要手工先删除旧容器。
+部署脚本会校验镜像 OCI 来源/版本元数据，并在替换容器前解析不可变 Image ID。默认升级保留现有 `DATA_DIR`、Agent 绑定和运行配置，不会每次创建空目录。只有显式设置 `WIPE_DATA=1`，并将 `CONFIRM_DATA_WIPE` 精确设置为 `DELETE:<DATA_DIR>` 时才允许全量重置；候选容器通过启动、健康与 ingress 验收后才清理备份，失败时恢复旧数据和旧容器。执行前仍应备份需要保留的数据。不要绕过镜像身份校验，也不要手工先删除旧容器。
 
 如需使用无 SmartDNS 版本，请只选择该仓库对应的官方无 SmartDNS 镜像，并保持 SmartDNS 专属功能关闭。以下为部署脚本的可变默认标签，生产环境应替换为已验证的正式版本标签或 digest：
 `ghcr.io/tony855/s5m-agent-no-smartdns:latest`。
@@ -192,22 +102,23 @@ curl -fsS http://127.0.0.1:80/api/hostname
 
 ### 升级前备份
 
-- 主控：使用 PostgreSQL 原生 custom-format 备份，另行备份环境配置、主控 Mihomo 配置及证书配置。
+- 主控：数据库、主控环境文件、主控 Mihomo 配置及证书的备份/恢复请严格按 [Master 运维手册](https://github.com/Tony855/S5M-Master/blob/main/docs/INSTALL_DEPLOY_RUNBOOK_CN.md) 执行；不要在 Agent 仓库复制或维护主控备份命令。
 - Agent：备份 `/opt/s5m-agent/data`（即部署配置中的 DATA_DIR），并记录当前镜像引用。
 
 示例（先确认环境文件中的数据库 URL 变量名及本机 PostgreSQL 权限）：
 
 ```bash
 sudo install -d -m 0700 /var/backups/s5m
-sudo cp -a /etc/s5m-agent-smartdns-server.env /var/backups/s5m/
 sudo tar -czf /var/backups/s5m/agent-data-$(date +%F-%H%M).tar.gz -C "$(dirname "/opt/s5m-agent/data")" "$(basename "/opt/s5m-agent/data")"
 ```
 
-数据库备份应使用项目维护流程中的 PostgreSQL 备份/恢复工具；不要将应用账号密码写入命令行参数或 shell history。恢复前必须核对产品身份和目标数据库，先在隔离环境验证，再切换生产数据库。
+Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份、恢复和数据库切换必须在 Master 仓库维护的主控流程中完成；恢复前核对产品身份与目标数据库，并先在隔离环境验证。
 
 ### 升级与回滚原则
 
 - 通过 `/usr/local/sbin/s5m-agent-deploy` 更新，不要先删除现有容器。
+- 默认升级保留现有 `DATA_DIR`、节点绑定与运行配置；不要在普通升级时清空 `/opt/s5m-agent/data`。
+- 只有明确执行完整重置时才设置 `WIPE_DATA=1`，并同时提供 `CONFIRM_DATA_WIPE=DELETE:<DATA_DIR>`（例如 `CONFIRM_DATA_WIPE=DELETE:/opt/s5m-agent/data`）；缺少精确确认时脚本必须拒绝清理。
 - 每次升级前记录镜像 tag、Image ID 和数据备份。
 - 启动/健康检查失败时保留旧容器和日志，确认回滚完成后再清理。
 - 容器回滚不等于回滚共享 `/data` 中被新版本修改的数据；不兼容数据格式必须先在测试节点验证。
@@ -224,7 +135,7 @@ sudo tar -czf /var/backups/s5m/agent-data-$(date +%F-%H%M).tar.gz -C "$(dirname 
 
 | 现象 | 排查 |
 |---|---|
-| 主控安装失败 | 检查安装器终端输出、`journalctl -u s5m-server`、PostgreSQL 服务与数据库连接 |
+| 主控安装失败 | 按 Master 仓库安装手册检查安装器输出、`journalctl -u s5m-server`、PostgreSQL 服务与数据库连接 |
 | HTTPS 健康检查失败 | 检查 DNS、80/443、安全组、Nginx 配置、证书和 certbot timer |
 | Agent 容器无法启动 | `docker logs s5m-agent`；核对架构、镜像身份、目录权限、TUN 设备和配置 |
 | Agent 注册页面无法访问 | 检查 Agent 容器端口映射、`WEB_PORT` 和防火墙来源规则 |
@@ -233,7 +144,7 @@ sudo tar -czf /var/backups/s5m/agent-data-$(date +%F-%H%M).tar.gz -C "$(dirname 
 
 ## 8. 上线检查清单
 
-- [ ] 主控与 Agent 使用同一仓库的兼容版本。
+- [ ] 主控来自 Master 仓库，Agent 来自本仓库，二者版本符合 API 契约的兼容要求。
 - [ ] 主控健康接口返回成功，HTTPS 证书有效且自动续期已启用。
 - [ ] PostgreSQL 17 正常；本项目数据库、应用账号、维护账号和密钥均独立。
 - [ ] 主控环境文件权限为 0600，备份不可被普通用户读取。
