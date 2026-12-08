@@ -88,22 +88,9 @@ func (s *Store) ReplaceProxyAgentBindings(proxyID int64, machineCodes []string) 
 		if err == sql.ErrNoRows { return sql.ErrNoRows }
 		return err
 	}
-	agentIDs := make([]string, 0, len(codes))
-	for _, code := range codes {
-		var credential string
-		if err := tx.QueryRow("SELECT value FROM settings WHERE key=? FOR SHARE", "agent_machine_"+code).Scan(&credential); err != nil {
-			if err == sql.ErrNoRows { return fmt.Errorf("Agent 未注册或已删除，拒绝授权: %s", code) }
-			return fmt.Errorf("锁定 Agent 专属凭据失败: %w", err)
-		}
-		if strings.TrimSpace(credential) == "" { return fmt.Errorf("Agent 专属凭据为空，拒绝授权: %s", code) }
-		var id string
-		if err := tx.QueryRow("SELECT agent_id::text FROM agent_identities WHERE machine_code=? AND registered_at IS NOT NULL FOR SHARE", code).Scan(&id); err != nil {
-			if err == sql.ErrNoRows { return fmt.Errorf("Agent 未注册，拒绝授权: %s", code) }
-			return err
-		}
-		agentIDs = append(agentIDs, id)
+	if err := replaceProxyAgentBindingsTx(tx, proxyID, codes); err != nil {
+		return fmt.Errorf("替换代理授权并写入撤权事件失败: %w", err)
 	}
-	if err := replaceProxyAgentGrantsTx(tx, []int64{proxyID}, agentIDs); err != nil { return fmt.Errorf("替换代理授权并写入撤权事件失败: %w", err) }
 	if err := tx.Commit(); err != nil { return fmt.Errorf("提交代理授权事务失败: %w", err) }
 	return nil
 }
@@ -128,22 +115,9 @@ func (s *Store) ReplaceProxyAgentBindingsBatch(proxyIDs []int64, machineCodes []
 			return err
 		}
 	}
-	agentIDs := make([]string, 0, len(codes))
-	for _, code := range codes {
-		var credential string
-		if err := tx.QueryRow("SELECT value FROM settings WHERE key=? FOR SHARE", "agent_machine_"+code).Scan(&credential); err != nil {
-			if err == sql.ErrNoRows { return fmt.Errorf("Agent 未注册或已删除，拒绝授权: %s", code) }
-			return fmt.Errorf("锁定 Agent 专属凭据失败: %w", err)
-		}
-		if strings.TrimSpace(credential) == "" { return fmt.Errorf("Agent 专属凭据为空，拒绝授权: %s", code) }
-		var agentID string
-		if err := tx.QueryRow("SELECT agent_id::text FROM agent_identities WHERE machine_code=? AND registered_at IS NOT NULL FOR SHARE", code).Scan(&agentID); err != nil {
-			if err == sql.ErrNoRows { return fmt.Errorf("Agent 未注册，拒绝授权: %s", code) }
-			return err
-		}
-		agentIDs = append(agentIDs, agentID)
+	if err := replaceProxyAgentGrantsTx(tx, ids, codes); err != nil {
+		return fmt.Errorf("批量替换代理授权并写入撤权事件失败: %w", err)
 	}
-	if err := replaceProxyAgentGrantsTx(tx, ids, agentIDs); err != nil { return fmt.Errorf("批量替换代理授权并写入撤权事件失败: %w", err) }
 	if err := tx.Commit(); err != nil { return fmt.Errorf("提交批量代理授权事务失败: %w", err) }
 	return nil
 }
