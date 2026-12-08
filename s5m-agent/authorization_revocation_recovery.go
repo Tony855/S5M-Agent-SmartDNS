@@ -44,6 +44,27 @@ func agentAuthorizationRecoveryTicketPath() string {
 	return filepath.Join(mihomoHome(), agentAuthorizationRecoveryTicketFilename)
 }
 
+func secureAgentAuthorizationRecoveryDirectory() error {
+	path := mihomoHome()
+	info, err := os.Lstat(path)
+	if err != nil { return err }
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("Agent recovery storage path is not a real directory")
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("Agent recovery storage directory owner is invalid")
+	}
+	// Tighten an existing service-owned data directory rather than silently
+	// accepting a group/world-searchable location for the bearer credential.
+	if info.Mode().Perm() != 0700 {
+		if err := os.Chmod(path, 0700); err != nil {
+			return fmt.Errorf("restrict Agent recovery storage directory permissions: %w", err)
+		}
+	}
+	return validateAgentAuthorizationRecoveryDirectory()
+}
+
 func validateAgentAuthorizationRecoveryDirectory() error {
 	fd, err := syscall.Open(mihomoHome(), syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	if err != nil { return fmt.Errorf("open Agent recovery storage directory without following links: %w", err) }
@@ -72,7 +93,7 @@ func persistAgentAuthorizationRecoveryTicket(ticket string) error {
 	if err := os.MkdirAll(mihomoHome(), 0700); err != nil {
 		return fmt.Errorf("create Agent recovery ticket directory: %w", err)
 	}
-	if err := validateAgentAuthorizationRecoveryDirectory(); err != nil {
+	if err := secureAgentAuthorizationRecoveryDirectory(); err != nil {
 		return fmt.Errorf("Agent recovery storage directory is not private: %w", err)
 	}
 	if err := atomicWriteFile(agentAuthorizationRecoveryTicketPath(), []byte(ticket), 0600); err != nil {
@@ -84,7 +105,7 @@ func persistAgentAuthorizationRecoveryTicket(ticket string) error {
 // readAgentAuthorizationRecoveryTicket refuses symlinks, non-regular files,
 // permissive modes, and files not owned by the effective Agent service user.
 func readAgentAuthorizationRecoveryTicket() (string, error) {
-	if err := validateAgentAuthorizationRecoveryDirectory(); err != nil {
+	if err := secureAgentAuthorizationRecoveryDirectory(); err != nil {
 		return "", fmt.Errorf("Agent recovery storage directory is not private: %w", err)
 	}
 	path := agentAuthorizationRecoveryTicketPath()
