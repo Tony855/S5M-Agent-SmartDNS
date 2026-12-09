@@ -350,6 +350,7 @@ jobs:
           check "TUN overlay mounts tun device" grep -q 'target: /dev/net/tun' <<<"$tun_compose"
           check "default Mihomo config enables TUN" grep -q 'enable: true' s5m-agent/default-config.yaml
           check "RouterOS image copies complete Agent Go package" grep -Fq 'COPY s5m-agent/*.go ./' s5m-agent/Dockerfile.routeros
+          check "RouterOS Agent build disables absent SmartDNS capability" grep -Fq '-X main.agentSupportsSmartDNS=false' s5m-agent/Dockerfile.routeros
           check "RouterOS image does not advertise public proxy port" bash -c '! grep -q "EXPOSE.*7890" s5m-agent/Dockerfile.routeros'
           check "RouterOS init rejects symlinked persistent files" grep -Fq '[ ! -L "$path" ]' s5m-agent/routeros/cont-init.d/10-mihomo-config
           check "RouterOS init always protects config credentials" grep -Fq 'chmod 0600 "${CONFIG_PATH}"' s5m-agent/routeros/cont-init.d/10-mihomo-config
