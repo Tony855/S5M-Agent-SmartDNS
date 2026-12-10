@@ -1921,7 +1921,6 @@ func updateMihomoKernel(cmd agentCommand) (result string, retErr error) {
 	cmd.SHA256 = strings.TrimSpace(cmd.SHA256)
 
 	binaryPath := mihomoBinaryPath()
-	backupPath := binaryPath + ".previous"
 	configPath := mihomoConfigPath()
 
 	// A replaced binary does not prove the running Mihomo process has restarted.
@@ -1950,24 +1949,9 @@ func updateMihomoKernel(cmd agentCommand) (result string, retErr error) {
 				func() error { return waitForMihomoVersion(secret, expectedVersion, 0) },
 				func() error { return restartMihomo(secret) },
 				func() error { return waitForMihomoVersion(secret, expectedVersion, 30*time.Second) },
-				func() error {
-					if _, statErr := os.Stat(backupPath); statErr != nil {
-						if os.IsNotExist(statErr) {
-							return fmt.Errorf("没有可用的旧内核备份，无法自动回滚")
-						}
-					return statErr
-					}
-					return restoreMihomoKernel(binaryPath, backupPath, secret)
-				},
 			)
 			if recoveryErr != nil {
 				return "", fmt.Errorf("磁盘内核已是目标版本，但运行态恢复/验证失败: %w", recoveryErr)
-			}
-			if err := os.Remove(backupPath); err != nil && !os.IsNotExist(err) {
-				return "", fmt.Errorf("运行态已确认目标版本，但清理旧内核备份失败")
-			}
-			if err := syncDirectoryForFile(binaryPath); err != nil {
-				return "", fmt.Errorf("运行态已确认目标版本，但同步备份清理失败: %w", err)
 			}
 			fmt.Printf("mihomo_update: recovered command_id=%q reason=runtime-version-verified duration_ms=%d\n", cmd.ID, time.Since(started).Milliseconds())
 			return "Mihomo 磁盘和运行态均已确认目标版本 " + cmd.Version + "，升级重试已恢复", nil
@@ -2059,65 +2043,50 @@ func updateMihomoKernel(cmd agentCommand) (result string, retErr error) {
 		return "", fmt.Errorf("当前配置没有 Mihomo API secret")
 	}
 	stage = "install-binary"
-	if err := installMihomoKernelFiles(newPath, binaryPath, backupPath); err != nil {
+	if err := installMihomoKernelFiles(newPath, binaryPath); err != nil {
 		return "", fmt.Errorf("安装新 Mihomo 内核失败: %w", err)
 	}
-	stage = "restart-health-check-rollback"
+	stage = "restart-health-check"
 	fmt.Printf("mihomo_update: binary installed command_id=%q stage=restart-and-health-check target_version=%q\n", cmd.ID, cmd.Version)
 	expectedVersion := strings.TrimPrefix(cmd.Version, "v")
 	upgradeErr := verifyKernelUpgrade(
 		func() error { return restartMihomo(secret) },
 		func() error { return waitForMihomoVersion(secret, expectedVersion, 30*time.Second) },
-		func() error { return restoreMihomoKernel(binaryPath, backupPath, secret) },
 	)
 	if upgradeErr != nil {
-		fmt.Printf("mihomo_update: failed command_id=%q stage=restart-health-rollback duration_ms=%d error=%q\n", cmd.ID, time.Since(started).Milliseconds(), safeMihomoValidationDiagnostic([]byte(upgradeErr.Error())))
+		fmt.Printf("mihomo_update: failed command_id=%q stage=restart-health-check duration_ms=%d error=%q\n", cmd.ID, time.Since(started).Milliseconds(), safeMihomoValidationDiagnostic([]byte(upgradeErr.Error())))
 		return "", upgradeErr
 	}
 	fmt.Printf("mihomo_update: health check passed command_id=%q version=%q\n", cmd.ID, cmd.Version)
-	stage = "remove-backup"
-	if err := os.Remove(backupPath); err != nil && !os.IsNotExist(err) {
-		return "", fmt.Errorf("新内核已通过健康检查，但删除旧内核备份失败")
-	}
-	if err := syncDirectoryForFile(binaryPath); err != nil {
-		return "", fmt.Errorf("新内核已通过健康检查，但同步备份清理操作失败: %w", err)
-	}
 	fmt.Printf("mihomo_update: completed command_id=%q version=%q duration_ms=%d\n", cmd.ID, cmd.Version, time.Since(started).Milliseconds())
 	return "Mihomo 内核已更新到 " + cmd.Version, nil
 }
 
 // verifyKernelUpgrade treats the running version as authoritative when a
 // restart request fails because the controller connection may close on exec.
-func verifyKernelUpgrade(restart, healthCheck, rollback func() error) error {
+// A failed health check is terminal for this update attempt; the candidate
+// binary remains installed for diagnosis and the Agent must report not-ready.
+func verifyKernelUpgrade(restart, healthCheck func() error) error {
 	restartErr := restart()
 	if healthErr := healthCheck(); healthErr != nil {
-		rollbackErr := rollback()
-		if rollbackErr != nil {
-			if restartErr != nil {
-				return fmt.Errorf("重启请求返回错误: %v；新内核健康检查失败: %v；恢复旧内核失败: %w", restartErr, healthErr, rollbackErr)
-			}
-			return fmt.Errorf("新内核健康检查失败: %v；恢复旧内核失败: %w", healthErr, rollbackErr)
-		}
 		if restartErr != nil {
-			return fmt.Errorf("重启请求返回错误且新内核未通过健康检查，已恢复旧内核: %v（健康检查：%v）", restartErr, healthErr)
+			return fmt.Errorf("重启请求返回错误: %v；新内核健康检查失败，保留候选内核并停止更新: %w", restartErr, healthErr)
 		}
-		return fmt.Errorf("新内核健康检查失败，已恢复旧内核: %w", healthErr)
+		return fmt.Errorf("新内核健康检查失败，保留候选内核并停止更新: %w", healthErr)
 	}
 	return nil
 }
 
- 
-// ensureMihomoRuntimeVersion does not equate an installed binary with a running
-// upgrade. A restart is required whenever the live API does not report the
-// expected version; failed health checks must invoke the supplied rollback.
-func ensureMihomoRuntimeVersion(check, restart, healthCheck, rollback func() error) error {
-	if check == nil || restart == nil || healthCheck == nil || rollback == nil {
-		return fmt.Errorf("Mihomo 运行态恢复回调不完整")
+// ensureMihomoRuntimeVersion reconciles a disk-installed candidate with the
+// running process. It never restores a previous binary after a failed check.
+func ensureMihomoRuntimeVersion(check, restart, healthCheck func() error) error {
+	if check == nil || restart == nil || healthCheck == nil {
+		return fmt.Errorf("Mihomo 运行态检查回调不完整")
 	}
 	if err := check(); err == nil {
 		return nil
 	}
-	return verifyKernelUpgrade(restart, healthCheck, rollback)
+	return verifyKernelUpgrade(restart, healthCheck)
 }
 
 // newMihomoRestartRequest builds the documented Mihomo restart request.
@@ -2199,61 +2168,15 @@ func syncDirectoryForFile(path string) error {
 	return dir.Sync()
 }
 
-// copyFileAtomically copies source to destination through a same-directory
-// temporary file, syncing file contents before rename and the directory after.
-func copyFileAtomically(sourcePath, destinationPath string) error {
-	source, err := os.Open(sourcePath)
-	if err != nil {
-		return err
-	}
-	defer source.Close()
-	info, err := source.Stat()
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(destinationPath)
-	tmp, err := os.CreateTemp(dir, ".mihomo-copy-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	if err := tmp.Chmod(info.Mode().Perm()); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := io.Copy(tmp, source); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, destinationPath); err != nil {
-		return err
-	}
-	return syncDirectoryForFile(destinationPath)
-}
-
-// installMihomoKernelFiles keeps a durable rollback copy before atomically
-// replacing the running binary. The old binary is never renamed out of place.
-func installMihomoKernelFiles(newPath, binaryPath, backupPath string) error {
-	if err := copyFileAtomically(binaryPath, backupPath); err != nil {
-		return fmt.Errorf("备份旧内核失败: %w", err)
-	}
+// installMihomoKernelFiles atomically replaces the candidate binary. If the
+// directory sync fails after rename, leave the candidate in place and report
+// failure; do not copy an older binary back over it.
+func installMihomoKernelFiles(newPath, binaryPath string) error {
 	if err := os.Rename(newPath, binaryPath); err != nil {
 		return fmt.Errorf("原子替换新内核失败: %w", err)
 	}
 	if err := syncDirectoryForFile(binaryPath); err != nil {
-		restoreErr := copyFileAtomically(backupPath, binaryPath)
-		if restoreErr != nil {
-			return fmt.Errorf("同步新内核目录项失败: %v；自动恢复旧内核失败: %w", err, restoreErr)
-		}
-		return fmt.Errorf("同步新内核目录项失败，已恢复旧内核: %w", err)
+		return fmt.Errorf("新内核已替换但目录持久化确认失败，保留候选内核: %w", err)
 	}
 	return nil
 }
@@ -2263,27 +2186,6 @@ func replaceFileAtomically(sourcePath, destinationPath string) error {
 	// replace the destination atomically. All Mihomo update files are created
 	// beside the installed binary, so this holds for supported Linux targets.
 	return os.Rename(sourcePath, destinationPath)
-}
-
-// restoreMihomoKernel reinstalls the backup and requests a restart.
-func restoreMihomoKernel(binaryPath, backupPath, secret string) error {
-	return restoreMihomoKernelWithRestart(binaryPath, backupPath, func() error {
-		return restartMihomo(secret)
-	})
-}
-
-// restoreMihomoKernelWithRestart separates file recovery from the controller
-// request so both failure modes can be tested without a live Mihomo API.
-func restoreMihomoKernelWithRestart(binaryPath, backupPath string, restart func() error) error {
-	// Copy the backup atomically over the new binary and retain the backup until
-	// the caller has completed recovery and health checks.
-	if err := copyFileAtomically(backupPath, binaryPath); err != nil {
-		return fmt.Errorf("恢复旧内核文件失败: %w", err)
-	}
-	if err := restart(); err != nil {
-		return fmt.Errorf("旧内核文件已恢复，但请求重启失败: %w", err)
-	}
-	return nil
 }
 
 func normalizeMachineID(data []byte) string {
