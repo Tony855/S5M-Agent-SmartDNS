@@ -2955,8 +2955,8 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				if lifecycleErr != nil {
 					return "", "", fmt.Errorf("无法验证 Agent 生命周期状态，拒绝执行命令: %w", lifecycleErr)
 				}
-				if lifecycleState.Mode == agentRuntimeLocked && cmd.Type != "read_smartdns_config" {
-					return "", "", fmt.Errorf("Agent runtime is Locked; refusing state-changing command %q", cmd.Type)
+				if err := validateAgentCommandAllowedInLifecycle(lifecycleState, cmd.Type); err != nil {
+					return "", "", err
 				}
 				var commandErr error
 				message := ""
