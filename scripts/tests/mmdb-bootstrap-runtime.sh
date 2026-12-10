@@ -168,8 +168,17 @@ MOCK_MIHOMO_LOCK="$mock_lock" MOCK_MIHOMO_OVERLAP="$mock_overlap" run_bootstrap 
 pid2=$!
 wait "$pid1"
 wait "$pid2"
-test ! -e "$mock_overlap"
-test ! -d "$concurrent/.mmdb-bootstrap.lock"
+if [[ -e "$mock_overlap" ]]; then
+  echo "concurrent MMDB bootstrap entered Mihomo validation simultaneously" >&2
+  cat "$concurrent/mmdb-bootstrap.status" >&2 || true
+  cat "$concurrent/.mmdb-bootstrap.lock/pid" >&2 2>/dev/null || true
+  exit 1
+fi
+if [[ -d "$concurrent/.mmdb-bootstrap.lock" ]]; then
+  echo "concurrent MMDB bootstrap left its lock directory behind" >&2
+  cat "$concurrent/.mmdb-bootstrap.lock/pid" >&2 2>/dev/null || true
+  exit 1
+fi
 assert_state "$concurrent" ready
 [[ "$(cat "$concurrent/Country.mmdb")" == new-db ]]
 [[ "$(cat "$concurrent/Country.mmdb.sha256")" == "$EXPECTED" ]]
