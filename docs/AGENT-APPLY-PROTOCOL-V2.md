@@ -120,3 +120,18 @@ The Agent clears its durable activation-receipt retry latch only after validatin
 12. Locked runtime can retry a historical activation receipt without becoming Managed or being unlocked.
 
 No implementation is considered complete until both repositories implement this contract and these tests run against the final paired commits.
+
+
+## Terminal failed Apply receipt and reconnect behavior
+
+The Agent must durably record a terminal failed Apply receipt before sending `config.ack`. The receipt binds the exact generation, request ID, policy digest, SmartDNS digest, applied digests, failure disposition and bounded diagnostic message.
+
+- Persist the receipt in the lifecycle state and transition the runtime to `Locked` before attempting the failed ACK.
+- Retain the original request ID across WebSocket reconnects. Do not generate a new request ID for a recorded failed generation.
+- If Master redelivers the exact `config.sync` snapshot, resend the stored failed ACK without executing the candidate again.
+- If Master returns `config.failed`, verify the returned generation, request ID, digests and disposition against the durable receipt. Clear only the receipt retry latch; keep the runtime `Locked`.
+- A mismatched generation, request ID, digest or disposition is rejected. A different generation cannot be applied while the runtime is `Locked`.
+- Duplicate terminal confirmations are idempotent. The durable failure identity remains available for subsequent reconnects.
+
+The Master protocol accepts `rollback_state=not_attempted` for a failed Apply when no automatic restoration was attempted. Existing terminal records using legacy `succeeded` or `failed` dispositions are replayed exactly as persisted; the Agent must never reinterpret an old receipt or reapply its candidate.
+
