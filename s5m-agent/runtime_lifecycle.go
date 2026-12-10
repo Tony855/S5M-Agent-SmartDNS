@@ -250,6 +250,14 @@ func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest, s
 	return nil
 }
 
+// beginAgentManagedPolicyApplySerialized shares the route-reconciliation lock,
+// preventing a route failure from racing and clearing a pending Master ACK identity.
+func beginAgentManagedPolicyApplySerialized(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
+	mihomoConfigApplyMu.Lock()
+	defer mihomoConfigApplyMu.Unlock()
+	return beginAgentManagedPolicyApply(generation, requestID, policyDigest, smartDNSDigest)
+}
+
 // beginAgentManagedPolicyApply durably reserves a strictly newer generation
 // and binds it to one request and both canonical payload digests before mutation.
 func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, smartDNSDigest string) error {

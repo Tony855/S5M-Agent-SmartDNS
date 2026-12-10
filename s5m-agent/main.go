@@ -725,7 +725,7 @@ func addCentralRouteExclusions(cfg map[string]interface{}, centralURL string) (b
 
 // commitRouteConfig reports whether the candidate became visible even when
 // the atomic writer returns an error after rename (for example, directory
-// fsync failure). Callers must roll back any visible candidate before returning.
+// fsync failure). Callers must preserve the candidate and fail closed on error.
 func commitRouteConfig(path string, candidate []byte, write func(string, []byte, os.FileMode) error) (bool, error) {
 	if write == nil {
 		write = atomicWriteFile
@@ -802,10 +802,7 @@ func refreshCentralRouteExclusions(centralURL string) (bool, error) {
 	if err := tmp.Close(); err != nil {
 		return false, err
 	}
-	// Keep a rollback copy until Mihomo confirms the reload succeeded.
-	if err := atomicWriteFile(path+".previous", data, 0600); err != nil {
-		return false, fmt.Errorf("备份旧 Mihomo 配置失败: %w", err)
-	}
+	// Do not snapshot or restore old config; callers lock the runtime on failure.
 	committed, writeErr := commitRouteConfig(path, normalized, atomicWriteFile)
 	if writeErr != nil {
 		return committed, writeErr
@@ -825,29 +822,21 @@ var mihomoConfigApplyMu sync.Mutex
 func refreshAndApplyCentralRouteExclusions(centralURL string) error {
 	mihomoConfigApplyMu.Lock()
 	defer mihomoConfigApplyMu.Unlock()
-	oldManaged := readManagedRouteCIDRs()
-	oldManagedValues := make([]string, 0, len(oldManaged))
-	for cidr := range oldManaged {
-		oldManagedValues = append(oldManagedValues, cidr)
+
+	// Route reconciliation must not invalidate a durable Apply request while
+	// its Master ACK is pending. Apply reservation uses the same mutex.
+	lifecycle, lifecycleErr := readAgentRuntimeLifecycleState()
+	if lifecycleErr != nil {
+		return fmt.Errorf("读取 Agent 生命周期状态以协调动态路由失败: %w", lifecycleErr)
 	}
-	restoreManagedRoutes := func() error {
-		return writeManagedRouteCIDRs(oldManagedValues)
+	if lifecycle.Mode == agentRuntimeManagedPending || lifecycle.Mode == agentRuntimeLocked {
+		return nil
 	}
 
 	changed, err := refreshCentralRouteExclusions(centralURL)
 	if err != nil {
-		// refreshCentralRouteExclusions may have committed the candidate config
-		// before failing to persist its managed-CIDR bookkeeping.
 		if changed {
-			if rollbackErr := rollbackConfigAfterReloadFailure(); rollbackErr != nil {
-				return fmt.Errorf("刷新路由后记录状态失败且回滚失败: %w", rollbackErr)
-			}
-			if stateErr := restoreManagedRoutes(); stateErr != nil {
-				return fmt.Errorf("刷新路由失败，旧配置已恢复但管理地址记录恢复失败: %w", stateErr)
-			}
-			if retryErr := reloadMihomo(); retryErr != nil {
-				return fmt.Errorf("刷新路由失败，旧配置和管理地址记录已恢复但重载失败: %w", retryErr)
-			}
+			return failStopRouteRefresh(fmt.Errorf("动态主控路由候选配置已写入，但状态记录提交失败: %w", err), lockAgentRuntimeLifecycle)
 		}
 		return err
 	}
@@ -855,19 +844,8 @@ func refreshAndApplyCentralRouteExclusions(centralURL string) error {
 		return nil
 	}
 	if err := reloadMihomo(); err != nil {
-		fmt.Printf("Mihomo 重载动态主控路由失败，正在回滚配置: %s\n", safeMihomoValidationDiagnostic([]byte(err.Error())))
-		if rollbackErr := rollbackConfigAfterReloadFailure(); rollbackErr != nil {
-			return fmt.Errorf("动态路由重载失败且回滚失败: %w", rollbackErr)
-		}
-		if stateErr := restoreManagedRoutes(); stateErr != nil {
-			return fmt.Errorf("动态路由已恢复旧配置，但恢复管理地址记录失败: %w", stateErr)
-		}
-		if retryErr := reloadMihomo(); retryErr != nil {
-			return fmt.Errorf("动态路由已回滚配置和管理地址记录，但旧配置重载失败: %w", retryErr)
-		}
-		return fmt.Errorf("动态路由重载失败，已恢复旧配置及管理地址记录: %w", err)
+		return failStopRouteRefresh(fmt.Errorf("动态主控路由重载失败，候选配置保留: %w", err), lockAgentRuntimeLifecycle)
 	}
-	_ = os.Remove(mihomoConfigPath() + ".previous")
 	return nil
 }
 
@@ -2825,7 +2803,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				smartDNSTargetHash = controllerConfigHash(smartDNSConfig)
 			}
 			if configResponse.ConfigGeneration > 0 {
-				if err := beginAgentManagedPolicyApply(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
+				if err := beginAgentManagedPolicyApplySerialized(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
 					return recordAgentConfigSyncFailure(err)
 				}
 			}
