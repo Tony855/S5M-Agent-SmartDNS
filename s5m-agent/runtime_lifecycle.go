@@ -438,6 +438,9 @@ func acknowledgeAgentManagedPolicyFailure(generation uint64, requestID, policyDi
 	if !agentManagedPolicyFailureReceiptMatches(state, generation, requestID, policyDigest, smartDNSDigest) {
 		return fmt.Errorf("Master failed Apply acknowledgement does not match the durable Agent receipt")
 	}
+	if !state.FailedApplyReceiptPending {
+		return nil // Duplicate terminal confirmation is idempotent.
+	}
 	state.FailedApplyReceiptPending = false
 	return writeAgentRuntimeLifecycleState(state)
 }
