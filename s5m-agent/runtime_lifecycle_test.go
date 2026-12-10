@@ -319,3 +319,20 @@ func TestAgentFailedApplyReceiptSurvivesReconnectAndNeverReapplies(t *testing.T)
 	}
 }
 
+
+func TestAgentRuntimeConfigRequestIDReusesPendingAndFailedIdentity(t *testing.T) {
+	fresh := "new-request"
+	if got := agentRuntimeConfigRequestID(agentRuntimeLifecycleState{Mode: agentRuntimeBootstrapDirect}, fresh); got != fresh {
+		t.Fatalf("bootstrap should use fresh request ID, got %q", got)
+	}
+	if got := agentRuntimeConfigRequestID(agentRuntimeLifecycleState{Mode: agentRuntimeManagedPending, PendingRequestID: "pending-request"}, fresh); got != "pending-request" {
+		t.Fatalf("pending transaction must reuse its request ID, got %q", got)
+	}
+	if got := agentRuntimeConfigRequestID(agentRuntimeLifecycleState{Mode: agentRuntimeLocked, FailedApplyGeneration: 5, FailedApplyRequestID: "failed-request"}, fresh); got != "failed-request" {
+		t.Fatalf("terminal failed receipt must reuse its request ID, got %q", got)
+	}
+	if got := agentRuntimeConfigRequestID(agentRuntimeLifecycleState{Mode: agentRuntimeLocked}, fresh); got != fresh {
+		t.Fatalf("Locked state without a failed receipt must not invent an old request ID, got %q", got)
+	}
+}
+
