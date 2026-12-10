@@ -22,16 +22,16 @@ assert "不在本仓库执行" in runbook and "Tony855/S5M-Master" in runbook
 section = runbook.split("## 5. 升级、备份与失败处理", 1)[1].split("## 6. 发布与镜像来源", 1)[0]
 required_docs = [
     "/usr/local/sbin/s5m-agent-deploy",
-    "不要先删除现有容器",
     "候选容器启动、健康检查或 ingress provisioning 失败时",
     "/opt/s5m-agent/data",
-    "默认升级保留现有 `DATA_DIR`",
+    "默认升级保留现有",
     "WIPE_DATA=1",
     "完整重置会把旧数据目录移动到唯一备份路径并永久保留",
     "失败部署必须视为 not-ready",
+    "不自动删除候选容器、不恢复旧容器或旧数据",
 ]
 for value in required_docs:
-    assert value in section, f"missing safe-upgrade documentation: {value}"
+    assert value in section, f"missing fail-stop deployment documentation: {value}"
 
 required_impl = [
     "resolve_image_id()",
@@ -47,7 +47,7 @@ required_impl = [
     "healthy",
 ]
 for value in required_impl:
-    assert value in installer, f"deployment script is missing documented rollback safeguard: {value}"
+    assert value in installer, f"deployment script is missing documented fail-stop safeguard: {value}"
 
 print("Canonical Agent upgrade fail-stop documentation matches deployment script safeguards.")
 PY
