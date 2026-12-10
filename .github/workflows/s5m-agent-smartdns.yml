@@ -310,11 +310,11 @@ jobs:
           check "standalone deploy defaults TUN on" grep -q 'ENABLE_TUN="1"' scripts/deploy-agent.sh
           check "container startup wait exists" grep -q '等待 Agent 容器启动检查' scripts/s5m-deploy.sh
 
-      - name: Test Agent registration-pending deployment and rollback handling
+      - name: Test Agent registration-pending deployment fail-stop handling
         run: |
           bash -n scripts/deploy-s5m-agent.sh
-          bash -n scripts/tests/deploy-s5m-agent-rollback.sh
-          bash scripts/tests/deploy-s5m-agent-rollback.sh
+          bash -n scripts/tests/deploy-s5m-agent-fail-stop.sh
+          bash scripts/tests/deploy-s5m-agent-fail-stop.sh
 
       - name: Test Agent DNS ingress fail-closed preflight
         run: bash scripts/tests/deploy-agent-dns-ingress-guard.sh
