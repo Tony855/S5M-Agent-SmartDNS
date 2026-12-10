@@ -22,7 +22,7 @@ func TestAuthorizationRevocationFenceV2PersistsIdentityAndFailsClosed(t *testing
 	t.Setenv("MIHOMO_HOME", t.TempDir())
 	f := testAuthorizationRevocationV2Fence(2, 7, "123e4567-e89b-42d3-a456-426614174001")
 	if err := persistAuthorizationRevocationFenceV2(testAuthorizationRevocationV2Identity, f); err != nil { t.Fatal(err) }
-	if err := checkAuthorizationRevocationFenceV2(testAuthorizationRevocationV2Identity); !errors.Is(err, errAuthorizationRevocationFenceActive) { t.Fatalf("guard = %v, want active Fence", err) }
+	if err := checkAuthorizationRevocationFenceV2(testAuthorizationRevocationV2Identity); !errors.Is(err, errAuthorizationRevocationFenceV2Active) { t.Fatalf("guard = %v, want active Fence", err) }
 	wrong := testAuthorizationRevocationV2Identity
 	wrong.AgentID = "123e4567-e89b-42d3-a456-426614174099"
 	if err := checkAuthorizationRevocationFenceV2(wrong); err == nil { t.Fatal("wrong local Agent identity was accepted") }
@@ -95,7 +95,7 @@ func TestAuthorizationRevocationFenceV2ClearRejectsWrongTupleAndExpiredTicket(t 
 		a:=validAuthorizationRevocationV2Clear();tc.mutate(&a)
 		now:=time.Date(2026,12,10,0,1,0,0,time.UTC)
 		if err:=applyAuthorizationRevocationFenceV2Clear(a,now);err==nil{t.Fatal("invalid clear authorization accepted")}
-		if err:=checkAuthorizationRevocationFenceV2(testAuthorizationRevocationV2Identity);!errors.Is(err,errAuthorizationRevocationFenceActive){t.Fatalf("failed clear changed active Fence: %v",err)}
+		if err:=checkAuthorizationRevocationFenceV2(testAuthorizationRevocationV2Identity);!errors.Is(err,errAuthorizationRevocationFenceV2Active){t.Fatalf("failed clear changed active Fence: %v",err)}
 	})}
 	t.Run("expired",func(t *testing.T){
 		t.Setenv("MIHOMO_HOME",t.TempDir())
