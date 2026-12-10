@@ -192,7 +192,6 @@ func persistAuthorizationRevocationFenceV2(identity authorizationRevocationV2Ide
 	if err := validateAuthorizationRevocationV2Fence(next); err != nil {
 		return err
 	}
-	path := authorizationRevocationFenceV2Path()
 	current, err := readAuthorizationRevocationFenceV2State()
 	if errors.Is(err, os.ErrNotExist) {
 		state := authorizationRevocationFenceV2State{Version: 2, Identity: identity, ActiveFence: &next}
