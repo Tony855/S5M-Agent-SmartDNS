@@ -336,3 +336,19 @@ func TestAgentRuntimeConfigRequestIDReusesPendingAndFailedIdentity(t *testing.T)
 	}
 }
 
+
+func TestAgentLockedLifecycleRejectsStateChangingCommands(t *testing.T) {
+	locked := agentRuntimeLifecycleState{Mode: agentRuntimeLocked}
+	for _, command := range []string{"update_mihomo", "configure_smartdns", "set_smartdns_enabled"} {
+		if err := validateAgentCommandAllowedInLifecycle(locked, command); err == nil {
+			t.Fatalf("Locked runtime must reject state-changing command %q", command)
+		}
+	}
+	if err := validateAgentCommandAllowedInLifecycle(locked, "read_smartdns_config"); err != nil {
+		t.Fatalf("read-only diagnostics should remain available while Locked: %v", err)
+	}
+	if err := validateAgentCommandAllowedInLifecycle(agentRuntimeLifecycleState{Mode: agentRuntimeManaged}, "configure_smartdns"); err != nil {
+		t.Fatalf("Managed runtime should retain normal command behavior: %v", err)
+	}
+}
+
