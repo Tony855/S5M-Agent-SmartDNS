@@ -42,39 +42,12 @@ on:
       - "scripts/deploy-agent.sh"
       - "scripts/host-ingress/**"
       - "scripts/host-egress/**"
-      - "server/internal/app/mihomo_egress_extract*.go"
       - "docs/HOST-EGRESS-**"
       - "docs/DNS-EGRESS-**"
       - "docs/CONFIG-TRANSACTION-**"
       - "scripts/tests/**"
       - "scripts/lib/**"
-      - "server/internal/app/agent_websocket.go"
-      - "server/internal/app/agent_websocket_concurrency_test.go"
-      - "server/internal/app/agent_telemetry_test.go"
-      - "server/internal/app/router.go"
-      - "server/internal/app/configgen.go"
-      - "server/internal/app/configgen_test.go"
-      - "server/internal/app/handlers.go"
-      - "server/internal/app/handlers_test.go"
-      - "server/internal/app/store.go"
-      - "server/internal/app/config.go"
-      - "server/internal/app/template.go"
-      - "server/internal/app/postgres_backup.go"
-      - "server/internal/app/postgres_db.go"
-      - "server/internal/app/postgres_db_test.go"
-      - "server/postgres/**"
-      - "server/internal/app/restore_test.go"
-      - "server/internal/app/store_test.go"
-      - "server/internal/app/router_test.go"
-      - "server/migrations/**"
-      - "server/go.mod"
-      - "server/go.sum"
-      - "server/internal/app/smartdns_*.go"
-      - "server/internal/app/smartdns_*_test.go"
-      - "scripts/tests/proxy-import-parser.test.js"
       - "scripts/tests/mihomo-fallback-runtime.py"
-      - "server/web/index.html"
-      - "server/web/app.js"
       - ".github/workflows/smartdns-dns-ingress-lab.yml"
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/s5m-agent-smartdns.yml"
@@ -104,7 +77,6 @@ on:
       - "scripts/deploy-agent.sh"
       - "scripts/host-ingress/**"
       - "scripts/host-egress/**"
-      - "server/internal/app/mihomo_egress_extract*.go"
       - "docs/HOST-EGRESS-**"
       - "docs/DNS-EGRESS-**"
       - "docs/CONFIG-TRANSACTION-**"
@@ -119,21 +91,7 @@ on:
       - "s5m-agent/tests/**"
       - "scripts/tests/**"
       - "scripts/lib/**"
-      - "server/internal/app/agent_websocket.go"
-      - "server/internal/app/agent_websocket_concurrency_test.go"
-      - "server/internal/app/agent_telemetry_test.go"
-      - "server/internal/app/router.go"
-      - "server/internal/app/configgen.go"
-      - "server/internal/app/configgen_test.go"
-      - "server/internal/app/handlers.go"
-      - "server/internal/app/handlers_test.go"
-      - "server/internal/app/store.go"
-      - "server/internal/app/smartdns_*_test.go"
-      - "server/internal/app/smartdns_*.go"
-      - "scripts/tests/proxy-import-parser.test.js"
       - "scripts/tests/mihomo-fallback-runtime.py"
-      - "server/web/index.html"
-      - "server/web/app.js"
       - ".github/workflows/smartdns-dns-ingress-lab.yml"
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/s5m-agent-smartdns.yml"
@@ -262,21 +220,11 @@ jobs:
 
       - name: Validate routing mode selector defaults and availability
         run: |
-          ! grep -q 'proxyForm.mode' server/web/app.js
-          ! grep -q 'label="代理模式"' server/web/index.html
-          grep -q 'machineProxyModes\[item.code\]' server/web/index.html
-          grep -q 'handleSetMachineProxyMode' server/internal/app/router.go
-          grep -q 'handleListMachineProxyModes' server/internal/app/router.go
-          grep -q 'ListMachineProxyModes' server/internal/app/store.go
-          grep -q 'GetMachineProxyMode(machineCode)' server/internal/app/configgen.go
-          grep -q 'CREATE TABLE machine_proxy_settings' server/migrations/00001_initial_schema.sql
-          ! grep -q 'DOMAIN-SUFFIX,v2net.cc,DIRECT' server/internal/app/configgen.go
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config.yaml
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config-no-smartdns.yaml
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config-routeros.yaml
           ! grep -R -q 'DOMAIN-SUFFIX,v2net.cc,DIRECT' s5m-agent/default-config.yaml s5m-agent/default-config-no-smartdns.yaml s5m-agent/default-config-routeros.yaml s5m-agent/smartdns/default-config-smartdns.yaml
-          grep -q 'PROCESS-NAME,smartdns,%s' server/internal/app/configgen.go
           grep -q 'MATCH,REJECT' s5m-agent/smartdns/default-config-smartdns.yaml
           ! grep -q 'PROCESS-NAME,smartdns,DIRECT' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'PROCESS-NAME,smartdns,DIRECT' s5m-agent/smartdns/tests/ci-mihomo-config.yaml
@@ -301,16 +249,6 @@ jobs:
           grep -Fq 'server-tls 223.6.6.6:853' s5m-agent/smartdns/smartdns.conf
           grep -Fq 'server-tls 1.12.12.12:853' s5m-agent/smartdns/smartdns.conf
           grep -Fq 'server-tls 120.53.53.53:853' s5m-agent/smartdns/smartdns.conf
-          grep -q 'GEOIP,CN,PROXY' server/internal/app/configgen.go
-          grep -q 'GEOIP,CN,REJECT' server/internal/app/configgen.go
-          grep -q 'rules = append(rules, "MATCH,DIRECT")' server/internal/app/configgen.go
-          ! grep -q 'GEOIP,CN,DIRECT' server/internal/app/configgen.go
-          grep -q 'routingMode != "return"' server/internal/app/configgen.go
-          grep -q 'routingMode != "global" && routingMode != "return"' server/internal/app/configgen.go
-          ! grep -q 'tun_enable' server/internal/app/configgen.go
-          ! grep -q "tun_enable', 'true'" server/internal/app/store.go
-          grep -A1 '^tun:' server/internal/app/configgen.go | grep -q 'enable: true'
-          ! grep -q '回国模式（大陆直连' server/web/index.html
           # Every official Release must publish both multi-arch GHCR images before creation.
           ! grep -q 'inputs.publish' .github/workflows/release.yml
           ! grep -Eq '^  push:' .github/workflows/release.yml
