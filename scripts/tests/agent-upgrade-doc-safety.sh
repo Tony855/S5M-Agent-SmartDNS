@@ -21,7 +21,7 @@ for legacy in (legacy_entry, legacy_server_entry):
 assert "不在本仓库执行" in runbook and "Tony855/S5M-Master" in runbook
 section = runbook.split("## 5. 升级、备份与失败处理", 1)[1].split("## 6. 发布与镜像来源", 1)[0]
 required_docs = [
-    "/usr/local/sbin/s5m-agent-deploy",
+    "scripts/deploy-agent.sh",
     "候选容器启动、健康检查或 ingress provisioning 失败时",
     "/opt/s5m-agent/data",
     "默认升级保留现有",
