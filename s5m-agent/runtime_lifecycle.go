@@ -387,6 +387,18 @@ func acknowledgeAgentManagedActivationReceipt(generation uint64, requestID, poli
 	return writeAgentRuntimeLifecycleState(state)
 }
 
+// agentRuntimeConfigRequestID reuses the durable identity for pending or
+// terminal failed transactions. A failed generation is never assigned a new ID.
+func agentRuntimeConfigRequestID(state agentRuntimeLifecycleState, freshID string) string {
+	if state.Mode == agentRuntimeManagedPending && state.PendingRequestID != "" {
+		return state.PendingRequestID
+	}
+	if state.Mode == agentRuntimeLocked && state.FailedApplyGeneration > 0 && state.FailedApplyRequestID != "" {
+		return state.FailedApplyRequestID
+	}
+	return freshID
+}
+
 // agentManagedPolicyFailureReceiptMatches identifies the exact failed Apply
 // whose terminal receipt must be retried; it never authorizes another apply.
 func agentManagedPolicyFailureReceiptMatches(state agentRuntimeLifecycleState, generation uint64, requestID, policyDigest, smartDNSDigest string) bool {
