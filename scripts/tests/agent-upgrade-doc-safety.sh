@@ -7,6 +7,7 @@ from pathlib import Path
 entry = Path("docs/DEPLOYMENT_GUIDE_CN.md").read_text(encoding="utf-8")
 runbook = Path("docs/INSTALL_DEPLOY_RUNBOOK_CN.md").read_text(encoding="utf-8")
 installer = Path("scripts/deploy-agent.sh").read_text(encoding="utf-8")
+menu_installer = Path("scripts/deploy-s5m-agent.sh").read_text(encoding="utf-8")
 legacy_entry = Path("scripts/install.sh").read_text(encoding="utf-8")
 legacy_server_entry = Path("scripts/install-server.sh").read_text(encoding="utf-8")
 readme = Path("README.md").read_text(encoding="utf-8")
@@ -22,6 +23,7 @@ assert "不在本仓库执行" in runbook and "Tony855/S5M-Master" in runbook
 section = runbook.split("## 5. 升级、备份与失败处理", 1)[1].split("## 6. 发布与镜像来源", 1)[0]
 required_docs = [
     "scripts/deploy-agent.sh",
+    "scripts/deploy-s5m-agent.sh",
     "候选容器启动、健康检查或 ingress provisioning 失败时",
     "/opt/s5m-agent/data",
     "默认升级保留现有",
@@ -47,7 +49,21 @@ required_impl = [
     "healthy",
 ]
 for value in required_impl:
-    assert value in installer, f"deployment script is missing documented fail-stop safeguard: {value}"
+    assert value in installer, f"online deployment script is missing fail-stop safeguard: {value}"
+
+required_menu_impl = [
+    "do_recreate()",
+    "stop_container_checked",
+    'docker rm "${CONTAINER_NAME}"',
+    "候选容器启动命令失败；保留现场，不恢复旧容器",
+    "候选容器健康检查未通过；保留容器和日志，不恢复旧容器",
+    "per-client ingress provisioning 未完成；保留候选容器和诊断现场，不恢复旧容器",
+    "数据备份已验证并永久保留",
+]
+for value in required_menu_impl:
+    assert value in menu_installer, f"interactive deployment script is missing fail-stop safeguard: {value}"
+for forbidden in ("restore_previous_container()", "restore_wiped_data()", "rollback_recreate()", "docker rename"):
+    assert forbidden not in menu_installer, f"interactive deployment script retains automatic rollback: {forbidden}"
 
 print("Canonical Agent upgrade fail-stop documentation matches deployment script safeguards.")
 PY
