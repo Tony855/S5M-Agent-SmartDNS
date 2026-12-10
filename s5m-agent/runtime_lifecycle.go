@@ -387,6 +387,15 @@ func acknowledgeAgentManagedActivationReceipt(generation uint64, requestID, poli
 	return writeAgentRuntimeLifecycleState(state)
 }
 
+// validateAgentCommandAllowedInLifecycle prevents commands from changing
+// business-plane state while a terminal failed Apply keeps the runtime Locked.
+func validateAgentCommandAllowedInLifecycle(state agentRuntimeLifecycleState, commandType string) error {
+	if state.Mode == agentRuntimeLocked && commandType != "read_smartdns_config" {
+		return fmt.Errorf("Agent runtime is Locked; refusing state-changing command %q", commandType)
+	}
+	return nil
+}
+
 // agentRuntimeConfigRequestID reuses the durable identity for pending or
 // terminal failed transactions. A failed generation is never assigned a new ID.
 func agentRuntimeConfigRequestID(state agentRuntimeLifecycleState, freshID string) string {
