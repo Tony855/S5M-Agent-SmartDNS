@@ -98,14 +98,14 @@ curl -fsS http://127.0.0.1:80/api/hostname
 
 默认拒绝使用明文 HTTP 发送注册 Token。不要为了省事在公网启用不安全 HTTP；只有可信隔离内网的临时场景才可显式启用项目提供的 insecure HTTP 开关。
 
-## 5. 升级、备份与回滚
+## 5. 升级、备份与失败处理
 
 ### 升级前备份
 
 - 主控：数据库、主控环境文件、主控 Mihomo 配置及证书的备份/恢复请严格按 [Master 运维手册](https://github.com/Tony855/S5M-Master/blob/main/docs/INSTALL_DEPLOY_RUNBOOK_CN.md) 执行；不要在 Agent 仓库复制或维护主控备份命令。
-- Agent：备份 `/opt/s5m-agent/data`（即部署配置中的 DATA_DIR），并记录当前镜像引用。
+- Agent：升级前由运维人员单独备份 `/opt/s5m-agent/data`（即部署配置中的 DATA_DIR），并记录当前镜像引用、Image ID 与配置版本。
 
-示例（先确认环境文件中的数据库 URL 变量名及本机 PostgreSQL 权限）：
+示例（先确认目录和权限）：
 
 ```bash
 sudo install -d -m 0700 /var/backups/s5m
@@ -114,14 +114,14 @@ sudo tar -czf /var/backups/s5m/agent-data-$(date +%F-%H%M).tar.gz -C "$(dirname 
 
 Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份、恢复和数据库切换必须在 Master 仓库维护的主控流程中完成；恢复前核对产品身份与目标数据库，并先在隔离环境验证。
 
-### 升级与回滚原则
+### 升级与失败即停止原则
 
-- 通过 `/usr/local/sbin/s5m-agent-deploy` 更新，不要先删除现有容器。
-- 默认升级保留现有 `DATA_DIR`、节点绑定与运行配置；不要在普通升级时清空 `/opt/s5m-agent/data`。
-- 只有明确执行完整重置时才设置 `WIPE_DATA=1`，并同时提供 `CONFIRM_DATA_WIPE=DELETE:<DATA_DIR>`（例如 `CONFIRM_DATA_WIPE=DELETE:/opt/s5m-agent/data`）；缺少精确确认时脚本必须拒绝清理。
-- 每次升级前记录镜像 tag、Image ID 和数据备份。
-- 启动/健康检查失败时保留旧容器和日志，确认回滚完成后再清理。
-- 容器回滚不等于回滚共享 `/data` 中被新版本修改的数据；不兼容数据格式必须先在测试节点验证。
+- 通过 `scripts/deploy-agent.sh` 更新。脚本先拉取并校验候选镜像，再停止并删除旧容器；不保留可自动启动的旧容器副本。
+- 默认升级保留现有 `DATA_DIR`、节点绑定与运行配置；不要在普通升级时清空数据目录。
+- 只有明确执行完整重置时才设置 `WIPE_DATA=1`，并同时提供 `CONFIRM_DATA_WIPE=DELETE:<DATA_DIR>`；缺少精确确认时脚本必须拒绝清理。
+- 完整重置会把旧数据目录移动到唯一备份路径并永久保留；部署程序不会自动把它移回，也不会自动删除备份。
+- 候选容器启动、健康检查或 ingress provisioning 失败时，立即停止后续部署步骤，保留候选容器（若已创建）、日志和数据备份；不自动删除候选容器、不恢复旧容器或旧数据。
+- 失败部署必须视为 not-ready。运维人员先检查候选容器日志、镜像身份、数据备份和 ingress 现场，再决定是否人工处理；不得把人工恢复描述为部署程序自动回滚。
 - 主控升级后检查 systemd 状态、健康接口、数据库迁移日志，再确认 Agent 心跳与配置下发。
 
 ## 6. 发布与镜像来源
