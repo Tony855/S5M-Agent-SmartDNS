@@ -181,9 +181,7 @@ jobs:
           assert not Path("scripts/server-installer").exists(), "Agent must not retain controller installer phases"
           print("Agent controller installer shims fail closed and direct operators to Master.")
           PY
-      - name: Test interrupted Mihomo update recovery
 
-      - name: Verify live Mihomo updater journal and lock contract
 
       - name: Verify Agent deployment immutable image pinning
         run: bash scripts/tests/deploy-agent-image-pin.sh
