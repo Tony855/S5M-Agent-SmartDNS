@@ -19,16 +19,16 @@ for legacy in (legacy_entry, legacy_server_entry):
     assert "exit 2" in legacy, "legacy controller installer entry must refuse execution"
     assert "S5M-Agent-SmartDNS.git" not in legacy, "Agent repository must not clone itself as controller source"
 assert "不在本仓库执行" in runbook and "Tony855/S5M-Master" in runbook
-section = runbook.split("## 5. 升级、备份与回滚", 1)[1].split("## 6. 发布与镜像来源", 1)[0]
+section = runbook.split("## 5. 升级、备份与失败处理", 1)[1].split("## 6. 发布与镜像来源", 1)[0]
 required_docs = [
     "/usr/local/sbin/s5m-agent-deploy",
     "不要先删除现有容器",
-    "启动/健康检查失败",
+    "候选容器启动、健康检查或 ingress provisioning 失败时",
     "/opt/s5m-agent/data",
     "默认升级保留现有 `DATA_DIR`",
     "WIPE_DATA=1",
-    "容器回滚不等于回滚共享",
-    "记录镜像 tag、Image ID 和数据备份",
+    "完整重置会把旧数据目录移动到唯一备份路径并永久保留",
+    "失败部署必须视为 not-ready",
 ]
 for value in required_docs:
     assert value in section, f"missing safe-upgrade documentation: {value}"
@@ -36,17 +36,18 @@ for value in required_docs:
 required_impl = [
     "resolve_image_id()",
     "s5m_validate_image_identity",
-    "BACKUP_NAME=",
-    "restore_previous()",
-    "rollback_on_exit()",
-    'docker rename "$CONTAINER_NAME" "$BACKUP_NAME"',
-    'docker rename "$BACKUP_NAME" "$CONTAINER_NAME"',
-    'docker start "$CONTAINER_NAME"',
+    "stop_existing_container_checked()",
+    "prepare_agent_data_dir()",
+    "deployment_failed()",
+    "部署失败即停止",
+    "不自动删除候选容器、不恢复旧容器或旧数据",
+    'docker rm "$CONTAINER_NAME"',
+    'docker logs --tail 100 "$CONTAINER_NAME"',
+    "完整重装：旧 Agent 数据永久保留于 $BACKUP_DATA_DIR",
     "healthy",
-    "docker rm",
 ]
 for value in required_impl:
     assert value in installer, f"deployment script is missing documented rollback safeguard: {value}"
 
-print("Canonical Agent upgrade/rollback documentation matches deployment script safeguards.")
+print("Canonical Agent upgrade fail-stop documentation matches deployment script safeguards.")
 PY
