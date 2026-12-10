@@ -1100,131 +1100,44 @@ func TestReplaceFileAtomically(t *testing.T) {
 }
 
 func TestInstallMihomoKernelFiles(t *testing.T) {
-	t.Run("keeps durable backup while atomically installing new binary", func(t *testing.T) {
+	t.Run("atomically installs candidate without creating a previous binary", func(t *testing.T) {
 		dir := t.TempDir()
 		binaryPath := filepath.Join(dir, "mihomo")
 		newPath := filepath.Join(dir, "mihomo.new")
-		backupPath := binaryPath + ".previous"
 		if err := os.WriteFile(binaryPath, []byte("old-good-binary"), 0755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(newPath, []byte("new-binary"), 0755); err != nil {
 			t.Fatal(err)
 		}
-		if err := installMihomoKernelFiles(newPath, binaryPath, backupPath); err != nil {
+		if err := installMihomoKernelFiles(newPath, binaryPath); err != nil {
 			t.Fatalf("installMihomoKernelFiles() error = %v", err)
 		}
 		got, err := os.ReadFile(binaryPath)
 		if err != nil || string(got) != "new-binary" {
 			t.Fatalf("installed binary = %q, error = %v", got, err)
 		}
-		got, err = os.ReadFile(backupPath)
-		if err != nil || string(got) != "old-good-binary" {
-			t.Fatalf("backup = %q, error = %v", got, err)
+		if _, err := os.Stat(binaryPath + ".previous"); !os.IsNotExist(err) {
+			t.Fatalf("update must not create a previous-binary recovery copy: %v", err)
 		}
 		if _, err := os.Stat(newPath); !os.IsNotExist(err) {
-			t.Fatalf("new source should be renamed into place, stat error = %v", err)
+			t.Fatalf("candidate source should be renamed into place, stat error = %v", err)
 		}
 	})
 
-	t.Run("does not remove current binary when new file is missing", func(t *testing.T) {
+	t.Run("missing candidate leaves current binary untouched", func(t *testing.T) {
 		dir := t.TempDir()
 		binaryPath := filepath.Join(dir, "mihomo")
-		backupPath := binaryPath + ".previous"
 		if err := os.WriteFile(binaryPath, []byte("current-good-binary"), 0755); err != nil {
 			t.Fatal(err)
 		}
-		err := installMihomoKernelFiles(filepath.Join(dir, "missing.new"), binaryPath, backupPath)
+		err := installMihomoKernelFiles(filepath.Join(dir, "missing.new"), binaryPath)
 		if err == nil {
-			t.Fatal("expected missing new binary error")
+			t.Fatal("expected missing candidate error")
 		}
 		got, readErr := os.ReadFile(binaryPath)
 		if readErr != nil || string(got) != "current-good-binary" {
 			t.Fatalf("current binary was not preserved: content=%q error=%v", got, readErr)
-		}
-		got, readErr = os.ReadFile(backupPath)
-		if readErr != nil || string(got) != "current-good-binary" {
-			t.Fatalf("rollback backup was not preserved: content=%q error=%v", got, readErr)
-		}
-	})
-}
-
-func TestRestoreMihomoKernelWithRestart(t *testing.T) {
-	restartFailure := errors.New("controller connection refused")
-
-	t.Run("restores old binary before restart", func(t *testing.T) {
-		dir := t.TempDir()
-		binaryPath := filepath.Join(dir, "mihomo")
-		backupPath := binaryPath + ".previous"
-		if err := os.WriteFile(binaryPath, []byte("bad-new-binary"), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(backupPath, []byte("good-old-binary"), 0755); err != nil {
-			t.Fatal(err)
-		}
-		restartCalled := false
-		err := restoreMihomoKernelWithRestart(binaryPath, backupPath, func() error {
-			restartCalled = true
-			got, readErr := os.ReadFile(binaryPath)
-			if readErr != nil {
-				return readErr
-			}
-			if string(got) != "good-old-binary" {
-				return errors.New("old binary was not restored before restart")
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("restoreMihomoKernelWithRestart() error = %v", err)
-		}
-		if !restartCalled {
-			t.Fatal("restart callback was not called")
-		}
-	})
-	t.Run("reports restart failure after restoring old binary", func(t *testing.T) {
-		dir := t.TempDir()
-		binaryPath := filepath.Join(dir, "mihomo")
-		backupPath := binaryPath + ".previous"
-		if err := os.WriteFile(binaryPath, []byte("bad-new-binary"), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(backupPath, []byte("good-old-binary"), 0755); err != nil {
-			t.Fatal(err)
-		}
-		err := restoreMihomoKernelWithRestart(binaryPath, backupPath, func() error {
-			return restartFailure
-		})
-		if !errors.Is(err, restartFailure) {
-			t.Fatalf("error = %v, want wrapped restart failure", err)
-		}
-		got, readErr := os.ReadFile(binaryPath)
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
-		if string(got) != "good-old-binary" {
-			t.Fatalf("binary = %q, want restored old binary", got)
-		}
-	})
-	t.Run("preserves current binary if backup is missing", func(t *testing.T) {
-		dir := t.TempDir()
-		binaryPath := filepath.Join(dir, "mihomo")
-		if err := os.WriteFile(binaryPath, []byte("current-binary"), 0755); err != nil {
-			t.Fatal(err)
-		}
-		restartCalled := false
-		err := restoreMihomoKernelWithRestart(binaryPath, binaryPath+".previous", func() error {
-			restartCalled = true
-			return nil
-		})
-		if err == nil {
-			t.Fatal("expected error for missing backup")
-		}
-		if restartCalled {
-			t.Fatal("restart must not be requested if file restoration fails")
-		}
-		got, readErr := os.ReadFile(binaryPath)
-		if readErr != nil || string(got) != "current-binary" {
-			t.Fatalf("current binary not preserved: content=%q error=%v", got, readErr)
 		}
 	})
 }
@@ -1232,81 +1145,31 @@ func TestRestoreMihomoKernelWithRestart(t *testing.T) {
 func TestVerifyKernelUpgrade(t *testing.T) {
 	restartFailure := errors.New("restart connection closed")
 	healthFailure := errors.New("version health check timed out")
-	rollbackFailure := errors.New("restore failed")
-
 	tests := []struct {
-		name         string
-		restartErr   error
-		healthErr    error
-		rollbackErr  error
-		wantErr      bool
-		wantRollback bool
-		wantErrParts []string
+		name       string
+		restartErr error
+		healthErr  error
+		wantErr    bool
 	}{
-		{
-			name:       "restart transport error but new version healthy",
-			restartErr: restartFailure,
-		},
-		{
-			name:         "health check fails and rollback succeeds",
-			healthErr:    healthFailure,
-			wantErr:      true,
-			wantRollback: true,
-			wantErrParts: []string{"健康检查失败", "已恢复旧内核"},
-		},
-		{
-			name:         "health and rollback both fail",
-			healthErr:    healthFailure,
-			rollbackErr:  rollbackFailure,
-			wantErr:      true,
-			wantRollback: true,
-			wantErrParts: []string{"健康检查失败", "恢复旧内核失败", "restore failed"},
-		},
-		{
-			name:         "restart and health fail but rollback succeeds",
-			restartErr:   restartFailure,
-			healthErr:    healthFailure,
-			wantErr:      true,
-			wantRollback: true,
-			wantErrParts: []string{"重启请求返回错误", "健康检查", "已恢复旧内核"},
-		},
-		{
-			name:         "restart fails and rollback fails",
-			restartErr:   restartFailure,
-			healthErr:    healthFailure,
-			rollbackErr:  rollbackFailure,
-			wantErr:      true,
-			wantRollback: true,
-			wantErrParts: []string{"重启请求返回错误", "健康检查失败", "恢复旧内核失败"},
-		},
+		{name: "restart transport error but candidate becomes healthy", restartErr: restartFailure},
+		{name: "health failure is terminal", healthErr: healthFailure, wantErr: true},
+		{name: "restart and health both fail", restartErr: restartFailure, healthErr: healthFailure, wantErr: true},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rollbackCalled := false
+			restarts, healthChecks := 0, 0
 			err := verifyKernelUpgrade(
-				func() error { return tt.restartErr },
-				func() error { return tt.healthErr },
-				func() error {
-					rollbackCalled = true
-					return tt.rollbackErr
-				},
+				func() error { restarts++; return tt.restartErr },
+				func() error { healthChecks++; return tt.healthErr },
 			)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("verifyKernelUpgrade() error = %v, wantErr %v", err, tt.wantErr)
 			}
-			if rollbackCalled != tt.wantRollback {
-				t.Fatalf("rollback called = %v, want %v", rollbackCalled, tt.wantRollback)
+			if restarts != 1 || healthChecks != 1 {
+				t.Fatalf("restarts=%d healthChecks=%d, want 1 each", restarts, healthChecks)
 			}
-			if !tt.wantErr && rollbackCalled {
-				t.Fatal("successful health check must not trigger rollback")
-			}
-			if err != nil {
-				for _, part := range tt.wantErrParts {
-					if !strings.Contains(err.Error(), part) {
-						t.Errorf("error %q does not contain %q", err, part)
-					}
-				}
+			if tt.wantErr && !strings.Contains(err.Error(), "保留候选内核并停止更新") {
+				t.Fatalf("failure must be explicit fail-stop diagnostic, got %v", err)
 			}
 		})
 	}
@@ -2905,41 +2768,42 @@ func TestCommitRouteConfigReportsPreRenameFailureAsNotCommitted(t *testing.T) {
 
 
 func TestEnsureMihomoRuntimeVersionSkipsRestartWhenAlreadyHealthy(t *testing.T) {
-	restarts, healthChecks, rollbacks := 0, 0, 0
+	restarts, healthChecks := 0, 0
 	err := ensureMihomoRuntimeVersion(
 		func() error { return nil },
 		func() error { restarts++; return nil },
 		func() error { healthChecks++; return nil },
-		func() error { rollbacks++; return nil },
 	)
-	if err != nil || restarts != 0 || healthChecks != 0 || rollbacks != 0 {
-		t.Fatalf("already healthy runtime: err=%v restarts=%d health=%d rollbacks=%d", err, restarts, healthChecks, rollbacks)
+	if err != nil || restarts != 0 || healthChecks != 0 {
+		t.Fatalf("already healthy runtime: err=%v restarts=%d health=%d", err, restarts, healthChecks)
 	}
 }
 
 func TestEnsureMihomoRuntimeVersionRestartsAfterInterruptedInstall(t *testing.T) {
-	restarts, healthChecks, rollbacks := 0, 0, 0
+	restarts, healthChecks := 0, 0
 	err := ensureMihomoRuntimeVersion(
 		func() error { return fmt.Errorf("running API still reports old version") },
 		func() error { restarts++; return nil },
 		func() error { healthChecks++; return nil },
-		func() error { rollbacks++; return nil },
 	)
-	if err != nil || restarts != 1 || healthChecks != 1 || rollbacks != 0 {
-		t.Fatalf("interrupted install recovery: err=%v restarts=%d health=%d rollbacks=%d", err, restarts, healthChecks, rollbacks)
+	if err != nil || restarts != 1 || healthChecks != 1 {
+		t.Fatalf("interrupted install reconcile: err=%v restarts=%d health=%d", err, restarts, healthChecks)
 	}
 }
 
-func TestEnsureMihomoRuntimeVersionRollsBackWhenRecoveryHealthFails(t *testing.T) {
-	restarts, healthChecks, rollbacks := 0, 0, 0
+func TestEnsureMihomoRuntimeVersionDoesNotRestoreAfterHealthFailure(t *testing.T) {
+	restarts, healthChecks := 0, 0
+	healthFailure := errors.New("target version never became healthy")
 	err := ensureMihomoRuntimeVersion(
 		func() error { return fmt.Errorf("running API unavailable") },
 		func() error { restarts++; return nil },
-		func() error { healthChecks++; return fmt.Errorf("target version never became healthy") },
-		func() error { rollbacks++; return nil },
+		func() error { healthChecks++; return healthFailure },
 	)
-	if err == nil || restarts != 1 || healthChecks != 1 || rollbacks != 1 {
-		t.Fatalf("failed recovery: err=%v restarts=%d health=%d rollbacks=%d", err, restarts, healthChecks, rollbacks)
+	if !errors.Is(err, healthFailure) || restarts != 1 || healthChecks != 1 {
+		t.Fatalf("failed reconcile: err=%v restarts=%d health=%d", err, restarts, healthChecks)
+	}
+	if !strings.Contains(err.Error(), "保留候选内核并停止更新") {
+		t.Fatalf("failure must retain candidate and stop: %v", err)
 	}
 }
 
