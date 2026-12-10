@@ -823,6 +823,16 @@ func refreshAndApplyCentralRouteExclusions(centralURL string) error {
 	mihomoConfigApplyMu.Lock()
 	defer mihomoConfigApplyMu.Unlock()
 
+	// Route reconciliation must not invalidate a durable Apply request while
+	// its Master ACK is pending. Apply reservation uses the same mutex.
+	lifecycle, lifecycleErr := readAgentRuntimeLifecycleState()
+	if lifecycleErr != nil {
+		return fmt.Errorf("读取 Agent 生命周期状态以协调动态路由失败: %w", lifecycleErr)
+	}
+	if lifecycle.Mode == agentRuntimeManagedPending || lifecycle.Mode == agentRuntimeLocked {
+		return nil
+	}
+
 	changed, err := refreshCentralRouteExclusions(centralURL)
 	if err != nil {
 		if changed {
@@ -2793,7 +2803,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				smartDNSTargetHash = controllerConfigHash(smartDNSConfig)
 			}
 			if configResponse.ConfigGeneration > 0 {
-				if err := beginAgentManagedPolicyApply(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
+				if err := beginAgentManagedPolicyApplySerialized(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
 					return recordAgentConfigSyncFailure(err)
 				}
 			}
