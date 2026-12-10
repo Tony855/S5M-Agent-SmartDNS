@@ -130,3 +130,32 @@ func TestCanonicalizeAuthorizationRevocationV2ProxyIDs(t *testing.T) {
 }
 
 func jsonMarshalForTest(v any) ([]byte,error) { return json.Marshal(v) }
+
+func TestAuthorizationRevocationFenceV2MissingOrLegacyStateFailsClosed(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	if err := checkAuthorizationRevocationFenceV2(testAuthorizationRevocationV2Identity); err == nil {
+		t.Fatal("missing v2 state for a registered Agent must fail closed")
+	}
+	legacy := filepath.Join(home, "authorization-revocation.fence")
+	if err := os.WriteFile(legacy, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAuthorizationRevocationFenceV2(testAuthorizationRevocationV2Identity); err == nil {
+		t.Fatal("legacy v1 Fence without v2 state must fail closed")
+	}
+	if err := persistAuthorizationRevocationFenceV2(testAuthorizationRevocationV2Identity, testAuthorizationRevocationV2Fence(1, 1, "123e4567-e89b-42d3-a456-426614174001")); err == nil {
+		t.Fatal("v2 writer must not silently overwrite a legacy Fence")
+	}
+}
+
+func TestAuthorizationRevocationFenceV2RejectsDuplicateJSONMembers(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	path := authorizationRevocationFenceV2Path()
+	data := []byte(`{"version":2,"version":2,"identity":{"agent_id":"123e4567-e89b-42d3-a456-426614174000","machine_code":"machine-001"},"active_fence":null,"clear_watermark":{}}`)
+	if err := os.WriteFile(path, data, 0600); err != nil { t.Fatal(err) }
+	if err := checkAuthorizationRevocationFenceV2(testAuthorizationRevocationV2Identity); err == nil {
+		t.Fatal("duplicate JSON members must fail closed")
+	}
+}
