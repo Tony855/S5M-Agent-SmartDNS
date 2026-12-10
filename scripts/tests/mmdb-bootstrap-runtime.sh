@@ -128,7 +128,8 @@ assert_state "$write_failure" bootstrap_failed
 [[ "$(cat "$write_failure/Country.mmdb")" == old-db ]]
 [[ "$(cat "$write_failure/Country.mmdb.sha256")" == "$OLD_SHA" ]]
 
-# A Mihomo validation failure restores both the previous database and marker.
+# A Mihomo validation failure is fail-stop: retain the candidate bytes and
+# the prior marker as diagnostic evidence; never restore the previous database.
 validation_failure="$tmp/validation-failure"
 mkdir -p "$validation_failure"
 printf 'old-db\n' >"$validation_failure/Country.mmdb"
@@ -138,8 +139,10 @@ if run_bootstrap "$validation_failure" 1 0 "$EXPECTED"; then
   exit 1
 fi
 assert_state "$validation_failure" mihomo_validation_failed
-[[ "$(cat "$validation_failure/Country.mmdb")" == old-db ]]
+[[ "$(cat "$validation_failure/Country.mmdb")" == new-db ]]
 [[ "$(cat "$validation_failure/Country.mmdb.sha256")" == "$OLD_SHA" ]]
+! compgen -G "$validation_failure/.Country.mmdb.rollback.*" >/dev/null
+! compgen -G "$validation_failure/.Country.mmdb.marker-rollback.*" >/dev/null
 
 # A bad embedded asset digest is rejected before touching an existing database.
 bad_source="$tmp/bad-source"
@@ -185,4 +188,4 @@ fi
 assert_state "$format_failure" corrupt
 [[ "$(cat "$format_failure/Country.mmdb")" == old-db ]]
 [[ "$(cat "$format_failure/Country.mmdb.sha256")" == "$OLD_SHA" ]]
-echo "MMDB bootstrap status, rollback and concurrent cold-start tests passed"
+echo "MMDB bootstrap fail-stop status and concurrent cold-start tests passed"
