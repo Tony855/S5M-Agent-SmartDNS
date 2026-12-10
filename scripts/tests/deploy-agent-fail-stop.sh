@@ -38,7 +38,7 @@ fi
 
 # Ingress provisioning no longer depends on an old container being retained.
 grep -Fq 'provision_per_client_ingress "" "" ""' "$DEPLOY"
-if grep -Fq '--previous-container' "$DEPLOY"; then
+if grep -Fq -- '--previous-container' "$DEPLOY"; then
   echo "Agent deployer still passes a previous-container fallback" >&2
   exit 1
 fi
