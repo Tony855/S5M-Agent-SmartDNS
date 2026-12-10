@@ -270,3 +270,52 @@ func TestAgentPendingPolicyTransactionResumesOnlyExactIdentityAfterReconnect(t *
 		t.Fatal("pending transaction must reject a newer generation before resolution")
 	}
 }
+
+func TestAgentFailedApplyReceiptSurvivesReconnectAndNeverReapplies(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+	policy := testRuntimeDigest('a')
+	smart := testRuntimeDigest('b')
+	applied := testRuntimeDigest('c')
+	appliedSmart := testRuntimeDigest('d')
+	if err := beginAgentManagedPolicyApply(11, "stable-failed-request", policy, smart); err != nil { t.Fatal(err) }
+	message := "candidate apply failed; diagnostics retained"
+	if err := recordAgentManagedPolicyFailure(11, "stable-failed-request", policy, smart,
+		applied, appliedSmart, "not_attempted", message); err != nil { t.Fatal(err) }
+
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if state.Mode != agentRuntimeLocked || !state.FailedApplyReceiptPending ||
+		state.FailedApplyGeneration != 11 || state.FailedApplyRequestID != "stable-failed-request" ||
+		state.FailedApplyPolicySHA256 != policy || state.FailedApplySmartDNSSHA256 != smart ||
+		state.FailedApplyAppliedSHA256 != applied || state.FailedApplyAppliedSmartDNSSHA256 != appliedSmart ||
+		state.FailedApplyRollbackState != "not_attempted" || state.FailedApplyMessage != message {
+		t.Fatalf("terminal failed receipt must be durable and keep runtime Locked: %+v", state)
+	}
+	if !agentManagedPolicyFailureReceiptMatches(state, 11, "stable-failed-request", policy, smart) {
+		t.Fatal("exact failed receipt must match after re-reading durable state")
+	}
+	if err := validateAgentConfigGenerationForLifecycle(11); err != nil {
+		t.Fatalf("exact failed generation must be allowed only for receipt replay: %v", err)
+	}
+	if err := validateAgentConfigGenerationForLifecycle(12); err == nil {
+		t.Fatal("a different generation must remain blocked while Locked")
+	}
+	if err := beginAgentManagedPolicyApply(11, "stable-failed-request", policy, smart); err == nil {
+		t.Fatal("a terminal failed receipt must never re-enter the apply path")
+	}
+	if err := acknowledgeAgentManagedPolicyFailure(11, "wrong-request", policy, smart); err == nil {
+		t.Fatal("wrong request identity must not clear the failed receipt latch")
+	}
+	if err := acknowledgeAgentManagedPolicyFailure(11, "stable-failed-request", policy, smart); err != nil { t.Fatal(err) }
+	state, err = readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if state.Mode != agentRuntimeLocked || state.FailedApplyReceiptPending ||
+		!agentManagedPolicyFailureReceiptMatches(state, 11, "stable-failed-request", policy, smart) {
+		t.Fatalf("receipt acknowledgement must clear only retry latch and retain Locked identity: %+v", state)
+	}
+	if err := acknowledgeAgentManagedPolicyFailure(11, "stable-failed-request", policy, smart); err == nil {
+		t.Fatal("duplicate local receipt acknowledgement after latch clear must be rejected")
+	}
+}
+
