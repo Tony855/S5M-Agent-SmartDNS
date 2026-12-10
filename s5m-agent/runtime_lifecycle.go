@@ -44,6 +44,15 @@ type agentRuntimeLifecycleState struct {
 	PendingFrom agentRuntimeMode `json:"pending_from,omitempty"`
 	LastActivatedRequestID string `json:"last_activated_request_id,omitempty"`
 	ActivationReceiptPending bool `json:"activation_receipt_pending,omitempty"`
+	FailedApplyReceiptPending bool `json:"failed_apply_receipt_pending,omitempty"`
+	FailedApplyGeneration uint64 `json:"failed_apply_generation,omitempty"`
+	FailedApplyRequestID string `json:"failed_apply_request_id,omitempty"`
+	FailedApplyPolicySHA256 string `json:"failed_apply_policy_sha256,omitempty"`
+	FailedApplySmartDNSSHA256 string `json:"failed_apply_smartdns_sha256,omitempty"`
+	FailedApplyAppliedSHA256 string `json:"failed_apply_applied_sha256,omitempty"`
+	FailedApplyAppliedSmartDNSSHA256 string `json:"failed_apply_applied_smartdns_sha256,omitempty"`
+	FailedApplyRollbackState string `json:"failed_apply_rollback_state,omitempty"`
+	FailedApplyMessage string `json:"failed_apply_message,omitempty"`
 	Capability string `json:"capability"`
 }
 
@@ -93,6 +102,18 @@ func validateAgentRuntimeLifecycleState(s agentRuntimeLifecycleState) error {
 	}
 	if s.ActivationReceiptPending && ((s.Mode != agentRuntimeManaged && s.Mode != agentRuntimeLocked) || s.ActivatedGeneration == 0 || s.LastActivatedRequestID == "" || s.PolicySHA256 == "") {
 		return fmt.Errorf("%w: activation receipt retry state is incomplete", errAgentRuntimeStateCorrupt)
+	}
+	if s.FailedApplyReceiptPending || s.FailedApplyGeneration > 0 || s.FailedApplyRequestID != "" {
+		if s.Mode != agentRuntimeLocked || s.FailedApplyGeneration == 0 ||
+			s.FailedApplyGeneration != s.Generation || s.FailedApplyRequestID == "" || len(s.FailedApplyRequestID) > 128 ||
+			!validAgentRuntimeSHA256(s.FailedApplyPolicySHA256, false) ||
+			!validAgentRuntimeSHA256(s.FailedApplySmartDNSSHA256, true) ||
+			!validAgentRuntimeSHA256(s.FailedApplyAppliedSHA256, true) ||
+			!validAgentRuntimeSHA256(s.FailedApplyAppliedSmartDNSSHA256, true) ||
+			(s.FailedApplyRollbackState != "succeeded" && s.FailedApplyRollbackState != "failed" && s.FailedApplyRollbackState != "not_attempted") ||
+			len(s.FailedApplyMessage) > 2048 {
+			return fmt.Errorf("%w: failed Apply receipt identity or disposition is invalid", errAgentRuntimeStateCorrupt)
+		}
 	}
 	if s.AcknowledgedGeneration > s.AppliedGeneration || s.AppliedGeneration > s.Generation ||
 		s.ActivatedGeneration > s.AcknowledgedGeneration || s.LastKnownGoodGeneration > s.ActivatedGeneration {
@@ -360,6 +381,61 @@ func acknowledgeAgentManagedActivationReceipt(generation uint64, requestID, poli
 		return fmt.Errorf("controller activation receipt acknowledgement does not match the locally activated generation")
 	}
 	state.ActivationReceiptPending = false
+	return writeAgentRuntimeLifecycleState(state)
+}
+
+// agentManagedPolicyFailureReceiptMatches identifies the exact failed Apply
+// whose terminal receipt must be retried; it never authorizes another apply.
+func agentManagedPolicyFailureReceiptMatches(state agentRuntimeLifecycleState, generation uint64, requestID, policyDigest, smartDNSDigest string) bool {
+	return state.Mode == agentRuntimeLocked && state.FailedApplyGeneration == generation &&
+		state.FailedApplyRequestID == requestID && state.FailedApplyPolicySHA256 == policyDigest &&
+		state.FailedApplySmartDNSSHA256 == smartDNSDigest
+}
+
+// recordAgentManagedPolicyFailure persists the terminal failure identity before
+// the WebSocket ACK is sent. A disconnect therefore cannot cause the candidate
+// to be applied again under the same generation.
+func recordAgentManagedPolicyFailure(generation uint64, requestID, policyDigest, smartDNSDigest,
+	appliedDigest, appliedSmartDNSSHA256, disposition, message string) error {
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { return err }
+	if state.Mode != agentRuntimeManagedPending || state.Generation != generation ||
+		state.PendingRequestID != requestID || state.PendingPolicySHA256 != policyDigest ||
+		state.PendingSmartDNSSHA256 != smartDNSDigest {
+		return fmt.Errorf("failed Apply receipt does not match the pending Agent transaction")
+	}
+	if (disposition != "succeeded" && disposition != "failed" && disposition != "not_attempted") ||
+		!validAgentRuntimeSHA256(appliedDigest, true) || !validAgentRuntimeSHA256(appliedSmartDNSSHA256, true) {
+		return fmt.Errorf("failed Apply receipt digest or disposition is invalid")
+	}
+	message = strings.TrimSpace(message)
+	if len(message) > 2048 { message = message[:2048] }
+	state.Mode = agentRuntimeLocked
+	state.FailedApplyReceiptPending = true
+	state.FailedApplyGeneration = generation
+	state.FailedApplyRequestID = requestID
+	state.FailedApplyPolicySHA256 = policyDigest
+	state.FailedApplySmartDNSSHA256 = smartDNSDigest
+	state.FailedApplyAppliedSHA256 = appliedDigest
+	state.FailedApplyAppliedSmartDNSSHA256 = appliedSmartDNSSHA256
+	state.FailedApplyRollbackState = disposition
+	state.FailedApplyMessage = message
+	state.PendingFrom = ""
+	state.PendingRequestID = ""
+	state.PendingPolicySHA256 = ""
+	state.PendingSmartDNSSHA256 = ""
+	return writeAgentRuntimeLifecycleState(state)
+}
+
+// acknowledgeAgentManagedPolicyFailure clears only the retry latch. The Agent
+// remains Locked and retains the exact terminal receipt for idempotent reconnects.
+func acknowledgeAgentManagedPolicyFailure(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { return err }
+	if !agentManagedPolicyFailureReceiptMatches(state, generation, requestID, policyDigest, smartDNSDigest) {
+		return fmt.Errorf("Master failed Apply acknowledgement does not match the durable Agent receipt")
+	}
+	state.FailedApplyReceiptPending = false
 	return writeAgentRuntimeLifecycleState(state)
 }
 
