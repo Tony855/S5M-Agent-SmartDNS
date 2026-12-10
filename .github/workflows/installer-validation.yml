@@ -236,6 +236,9 @@ jobs:
       - name: Test offline deployment image identity
         run: bash scripts/tests/s5m-deploy-image-identity.sh
 
+      - name: Test offline deployment fail-stop contract
+        run: bash scripts/tests/s5m-deploy-fail-stop-contract.sh
+
       - name: Validate Agent DNS egress guard and signed evidence
         run: |
           python3 -m py_compile scripts/host-egress/controller.py scripts/host-egress/plan.py scripts/host-egress/evidence.py scripts/host-egress/generation.py scripts/host-egress/generate_plan.py
