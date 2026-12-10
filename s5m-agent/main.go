@@ -2625,12 +2625,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if err := sendActivationReceipt(lifecycleState); err != nil { return recordAgentConfigSyncFailure(err) }
 		lifecycleState, stateErr = readAgentRuntimeLifecycleState()
 		if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
-		configRequestID := fmt.Sprintf("cfg-%d", time.Now().UnixNano())
-		if lifecycleState.Mode == agentRuntimeManagedPending && lifecycleState.PendingRequestID != "" {
-			configRequestID = lifecycleState.PendingRequestID
-		} else if lifecycleState.Mode == agentRuntimeLocked && lifecycleState.FailedApplyGeneration > 0 && lifecycleState.FailedApplyRequestID != "" {
-			configRequestID = lifecycleState.FailedApplyRequestID
-		}
+		configRequestID := agentRuntimeConfigRequestID(lifecycleState, fmt.Sprintf("cfg-%d", time.Now().UnixNano()))
 		if err := writeAgentWSJSON(conn, map[string]string{
 			"type": "config.request", "id": configRequestID,
 			"config_sha256": localHash, "smartdns_config_sha256": localSmartDNSHash,
