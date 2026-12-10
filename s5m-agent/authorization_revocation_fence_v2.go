@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -67,6 +68,8 @@ type authorizationRevocationV2ClearAuthorization struct {
 	IssuedAt                          string `json:"issued_at"`
 	ExpiresAt                         string `json:"expires_at"`
 }
+
+var authorizationRevocationFenceV2WriteMu sync.Mutex
 
 func authorizationRevocationFenceV2Path() string {
 	return filepath.Join(mihomoHome(), authorizationRevocationFenceV2Filename)
@@ -129,6 +132,63 @@ func validateAuthorizationRevocationFenceV2State(state authorizationRevocationFe
 	return nil
 }
 
+
+func rejectDuplicateAuthorizationRevocationV2JSONMembers(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := consumeAuthorizationRevocationV2JSONValue(decoder); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("trailing JSON value")
+	}
+	return nil
+}
+
+func consumeAuthorizationRevocationV2JSONValue(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := token.(json.Delim)
+	if !ok {
+		return nil
+	}
+	switch delim {
+	case '{':
+		seen := make(map[string]struct{})
+		for decoder.More() {
+			keyToken, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			key, ok := keyToken.(string)
+			if !ok {
+				return errors.New("JSON object key is not a string")
+			}
+			if _, exists := seen[key]; exists {
+				return fmt.Errorf("duplicate JSON member %q", key)
+			}
+			seen[key] = struct{}{}
+			if err := consumeAuthorizationRevocationV2JSONValue(decoder); err != nil {
+				return err
+			}
+		}
+		_, err = decoder.Token()
+		return err
+	case '[':
+		for decoder.More() {
+			if err := consumeAuthorizationRevocationV2JSONValue(decoder); err != nil {
+				return err
+			}
+		}
+		_, err = decoder.Token()
+		return err
+	default:
+		return errors.New("unexpected JSON delimiter")
+	}
+}
+
 func readAuthorizationRevocationFenceV2State() (authorizationRevocationFenceV2State, error) {
 	var state authorizationRevocationFenceV2State
 	path := authorizationRevocationFenceV2Path()
@@ -151,6 +211,9 @@ func readAuthorizationRevocationFenceV2State() (authorizationRevocationFenceV2St
 	}
 	if len(data) == 0 || len(data) > 1<<20 {
 		return state, errors.New("authorization revocation v2 state file size is invalid")
+	}
+	if err := rejectDuplicateAuthorizationRevocationV2JSONMembers(data); err != nil {
+		return state, fmt.Errorf("authorization revocation v2 state has ambiguous JSON members: %w", err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -186,6 +249,8 @@ func writeAuthorizationRevocationFenceV2State(state authorizationRevocationFence
 // persistAuthorizationRevocationFenceV2 binds every new Fence to the
 // locally provisioned identity and monotonically advances the revoke tuple.
 func persistAuthorizationRevocationFenceV2(identity authorizationRevocationV2Identity, next authorizationRevocationV2Fence) error {
+	authorizationRevocationFenceV2WriteMu.Lock()
+	defer authorizationRevocationFenceV2WriteMu.Unlock()
 	if err := validateAuthorizationRevocationV2Identity(identity); err != nil {
 		return err
 	}
@@ -194,6 +259,11 @@ func persistAuthorizationRevocationFenceV2(identity authorizationRevocationV2Ide
 	}
 	current, err := readAuthorizationRevocationFenceV2State()
 	if errors.Is(err, os.ErrNotExist) {
+		if _, legacyErr := os.Lstat(filepath.Join(mihomoHome(), "authorization-revocation.fence")); legacyErr == nil {
+			return errors.New("legacy v1 authorization Fence exists; explicit migration is required before v2 writes")
+		} else if !errors.Is(legacyErr, os.ErrNotExist) {
+			return fmt.Errorf("inspect legacy authorization Fence: %w", legacyErr)
+		}
 		state := authorizationRevocationFenceV2State{Version: 2, Identity: identity, ActiveFence: &next}
 		return writeAuthorizationRevocationFenceV2State(state)
 	}
@@ -230,7 +300,12 @@ func checkAuthorizationRevocationFenceV2(identity authorizationRevocationV2Ident
 	}
 	state, err := readAuthorizationRevocationFenceV2State()
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		if _, legacyErr := os.Lstat(filepath.Join(mihomoHome(), "authorization-revocation.fence")); legacyErr == nil {
+			return errors.New("legacy v1 authorization Fence exists without v2 state; refusing data-plane startup")
+		} else if !errors.Is(legacyErr, os.ErrNotExist) {
+			return fmt.Errorf("inspect legacy authorization Fence: %w", legacyErr)
+		}
+		return errors.New("authorization revocation v2 state is missing for a registered Agent; refusing data-plane startup")
 	}
 	if err != nil {
 		return fmt.Errorf("authorization revocation v2 state is invalid; refusing data-plane startup: %w", err)
@@ -249,6 +324,8 @@ func checkAuthorizationRevocationFenceV2(identity authorizationRevocationV2Ident
 // state-file replacement makes Fence removal and watermark advancement one
 // crash-safe transition.
 func applyAuthorizationRevocationFenceV2Clear(auth authorizationRevocationV2ClearAuthorization, now time.Time) error {
+	authorizationRevocationFenceV2WriteMu.Lock()
+	defer authorizationRevocationFenceV2WriteMu.Unlock()
 	state, err := readAuthorizationRevocationFenceV2State()
 	if err != nil {
 		return fmt.Errorf("read active authorization revocation v2 state: %w", err)
