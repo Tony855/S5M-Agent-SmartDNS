@@ -13,23 +13,22 @@ source "$TMP/functions.sh"
 
 log() { :; }
 DATA_DIR="$TMP/data"
-BACKUP_DATA_DIR="$TMP/data.rollback.test"
+BACKUP_DATA_DIR=""
 mkdir -p "$DATA_DIR"
 chmod 0750 "$DATA_DIR"
 printf 'bound-master-config\n' > "$DATA_DIR/config.yaml"
 WIPE_DATA=0
 DATA_RESET=0
-HAD_DATA=0
 prepare_agent_data_dir
 grep -Fxq 'bound-master-config' "$DATA_DIR/config.yaml"
 [[ "$(stat -c %a "$DATA_DIR")" == "750" ]]
-[[ "$DATA_RESET" == "0" && "$HAD_DATA" == "0" && ! -e "$BACKUP_DATA_DIR" ]]
+[[ "$DATA_RESET" == "0" && -z "$BACKUP_DATA_DIR" ]]
 
 WIPE_DATA=1
 CONFIRM_DATA_WIPE="DELETE:$DATA_DIR"
 confirm_data_wipe
 prepare_agent_data_dir
-[[ "$DATA_RESET" == "1" && "$HAD_DATA" == "1" ]]
+[[ "$DATA_RESET" == "1" && "$BACKUP_DATA_DIR" == "$DATA_DIR.backup."* ]]
 grep -Fxq 'bound-master-config' "$BACKUP_DATA_DIR/config.yaml"
 [[ "$(stat -c %a "$BACKUP_DATA_DIR")" == "750" ]]
 [[ ! -e "$DATA_DIR/config.yaml" ]]
@@ -50,6 +49,11 @@ grep -Fq 'WIPE_DATA="${WIPE_DATA:-0}"' "$SCRIPT"
 grep -Fq 'if [[ "$FULL_RESET" == "true" ]]; then WIPE_DATA=1; fi' "$SCRIPT"
 grep -Fq 'confirm_data_wipe || die' "$SCRIPT"
 grep -Fq 'prepare_agent_data_dir || deployment_failed' "$SCRIPT"
+grep -Fq '旧 Agent 数据永久保留于 $BACKUP_DATA_DIR' "$SCRIPT"
+if grep -Eq 'mv -- "\$BACKUP_DATA_DIR" "\$DATA_DIR"|rm -rf -- "\$BACKUP_DATA_DIR"' "$SCRIPT"; then
+  echo "Agent data backup must never be automatically restored or deleted" >&2
+  exit 1
+fi
 grep -Fq '普通安装 / 更新：保留现有 Agent 数据、目录权限和主控绑定配置。' "$SCRIPT"
 grep -Fq 'if [[ ! -d "$DATA_DIR" ]]; then install -d -m 0700 "$DATA_DIR"' "$SCRIPT"
 echo "Agent normal-update data preservation and explicit full-reset tests passed"

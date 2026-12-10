@@ -34,11 +34,13 @@ sudo journalctl -u s5m-agent-ingress.service
 
 The service invalidates the previous readiness attestation before every reconciliation, then validates the full nftables transaction, serializes concurrent runs with `flock`, and atomically replaces only its dedicated nftables table. If config/interface/ownership validation, nft check/apply, or the final attestation write fails, readiness stays absent instead of leaving a stale success proof. A 30-second systemd timer refreshes the attestation so stale data expires quickly if reconciliation stops. If nft validation/application fails, the previous nftables table is preserved by nftables transaction semantics.
 
-## Agent deploy and full-reset rollback
+## Agent deploy and full-reset fail-stop
 
-Use the repository's `scripts/deploy-s5m-agent.sh` for the managed Docker lifecycle. During an explicit full reset, the deployer keeps the previous container under a rollback name and retains a root-owned mode-0600 verified archive of the previous `DATA_DIR` until the candidate container passes its health check **and** routed ingress provisioning succeeds. A failed candidate is removed, the previous data archive is restored, and only then may the previous container be renamed back and started.
+The online and interactive deployment entry points (`scripts/deploy-agent.sh` and `scripts/deploy-s5m-agent.sh`) verify the candidate image before downtime. They then stop and remove the old container; they never rename, restart, or automatically restore an old container.
 
-If archive validation or extraction fails, the old container must remain stopped and the archive must be preserved for manual recovery. Do not start the old container against an empty or partially restored data directory. See [Agent deployment lifecycle](../../s5m-agent/docs/DEPLOYMENT-LIFECYCLE.md) for the failure matrix. This rollback behavior does not grant ingress readiness: the host controller's physical evidence, firewall persistence, exact source-CIDR and Agent socket gates remain independent and fail-closed.
+For an explicit full reset, the deployer creates a root-owned mode-0600 archive of the previous `DATA_DIR`, verifies that the archive is readable, and retains it permanently for manual inspection. The archive is never automatically extracted or deleted. A failed candidate is retained with logs for diagnosis; the old container and old data are not automatically restored.
+
+A failed deployment must be treated as not ready. Inspect the retained candidate logs and preserved data archive before taking any manual recovery action. This does not grant ingress readiness: host-controller physical evidence, firewall persistence, exact source-CIDR and Agent socket gates remain independent and fail-closed. See [Agent deployment lifecycle](../../s5m-agent/docs/DEPLOYMENT-LIFECYCLE.md) for the full contract.
 
 ## Deliberate fail-closed boundary
 
