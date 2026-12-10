@@ -174,7 +174,7 @@ jobs:
       - name: Verify Compose image reference overrides
         run: bash scripts/tests/compose-image-overrides.sh
 
-      - name: Verify manual Agent upgrade and rollback documentation
+      - name: Verify manual Agent upgrade fail-stop documentation
         run: bash scripts/tests/agent-upgrade-doc-safety.sh
 
       - name: Test pinned HTTPS artifact downloader
