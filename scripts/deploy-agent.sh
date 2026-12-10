@@ -301,42 +301,34 @@ if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
   fi
 fi
 
-# A failed docker stop can still leave the container stopped (for example,
-# after a daemon/timeout error). Verify the actual state and restore service
-# availability before aborting if the old container is not safely stopped.
+# A failed docker stop is accepted only when Docker independently confirms
+# that the container is already stopped. Never issue an automatic restart.
 stop_existing_container_checked() {
   local name="$1" state
   if ! docker stop "$name" >/dev/null 2>&1; then
     state="$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null)" || state="unknown"
     if [[ "$state" != "exited" && "$state" != "created" && "$state" != "dead" ]]; then
-      docker start "$name" >/dev/null 2>&1 || log "警告：停止失败后无法重新启动旧容器：$name"
-      log "停止旧容器失败（状态：${state}），已取消替换。"
+      log "停止旧容器失败（状态：${state}），部署停止；不会自动重新启动旧容器。"
       return 1
     fi
   fi
   state="$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null)" || state="unknown"
   if [[ "$state" != "exited" && "$state" != "created" && "$state" != "dead" ]]; then
-    docker start "$name" >/dev/null 2>&1 || log "警告：旧容器仍运行且重新启动请求失败：$name"
-    log "无法确认旧容器已停止（状态：${state}），已取消替换。"
+    log "无法确认旧容器已停止（状态：${state}），部署停止；不会自动重新启动旧容器。"
     return 1
   fi
 }
 
 # Explicit per-client opt-in is a deployment gate, not a best-effort hint.
-# Keep the previous container until the routed endpoint is actually attached.
 provision_per_client_ingress() {
   [[ "${ENABLE_PER_CLIENT_INGRESS}" == "1" ]] || return 0
   local helper="${1:-/usr/local/libexec/s5m-agent-ingress/network-lifecycle.py}"
   local network_config="${2:-/etc/s5m-agent-ingress/network.json}"
   local firewall_config="${3:-/etc/s5m-agent-ingress/config.json}"
-  local previous_container="${4:-}"
   local -a provision_args=(provision --config "$network_config" --firewall-config "$firewall_config")
   if [[ ! -x "$helper" || ! -f "$network_config" || ! -f "$firewall_config" ]]; then
     log "错误：per-client ingress 已显式启用，但 host controller/network/firewall 配置不完整。"
     return 1
-  fi
-  if [[ -n "$previous_container" ]]; then
-    provision_args+=(--previous-container "$previous_container")
   fi
   if ! "$helper" "${provision_args[@]}"; then
     log "错误：routed Docker ingress provisioning 失败。"
@@ -347,15 +339,16 @@ provision_per_client_ingress() {
 
 prepare_agent_data_dir() {
   if [[ "$WIPE_DATA" == "1" ]]; then
-    if [[ -e "$DATA_DIR" ]]; then
+    if [[ -e "$DATA_DIR" || -L "$DATA_DIR" ]]; then
       [[ -d "$DATA_DIR" && ! -L "$DATA_DIR" ]] || { log "拒绝清理非普通 Agent 数据目录：$DATA_DIR"; return 1; }
-      [[ ! -e "$BACKUP_DATA_DIR" && ! -L "$BACKUP_DATA_DIR" ]] || { log "数据回滚路径已存在，拒绝覆盖：$BACKUP_DATA_DIR"; return 1; }
-      mv -- "$DATA_DIR" "$BACKUP_DATA_DIR" || { log "无法暂存旧 Agent 数据目录，未清空数据。"; return 1; }
-      HAD_DATA=1
+      BACKUP_DATA_DIR="${DATA_DIR}.backup.$(date -u +%Y%m%dT%H%M%SZ).${BASHPID}"
+      [[ ! -e "$BACKUP_DATA_DIR" && ! -L "$BACKUP_DATA_DIR" ]] || { log "数据备份路径已存在，拒绝覆盖：$BACKUP_DATA_DIR"; return 1; }
+      mv -- "$DATA_DIR" "$BACKUP_DATA_DIR" || { log "无法保留旧 Agent 数据目录，部署停止；未清空数据。"; return 1; }
+      log "完整重装：旧 Agent 数据永久保留于 $BACKUP_DATA_DIR"
     fi
     DATA_RESET=1
-    install -d -m 0700 "$DATA_DIR" || { log "无法创建全新的 Agent 数据目录。"; return 1; }
-    log "完整重装：已创建空 Agent 数据目录；旧数据暂存于 $BACKUP_DATA_DIR"
+    install -d -m 0700 "$DATA_DIR" || { log "无法创建全新的 Agent 数据目录；旧数据备份保留。"; return 1; }
+    log "完整重装：已创建空 Agent 数据目录。"
   else
     DATA_RESET=0
     if [[ ! -d "$DATA_DIR" ]]; then
@@ -365,78 +358,19 @@ prepare_agent_data_dir() {
   fi
 }
 
-# 保留旧容器直到新容器通过启动检查；失败时自动恢复旧容器。
-BACKUP_NAME="${CONTAINER_NAME}.rollback.$$"
+# A failed deployment preserves its candidate, logs and any full-reset data
+# archive. It never removes the candidate or restores the previous container.
 HAD_OLD=0
-NEW_STARTED=0
-DEPLOY_OK=0
-ROLLBACK_ARMED=0
-REGISTRATION_PENDING=0
-# Runtime data is preserved for normal deployments. An explicit full reset
-# moves DATA_DIR aside on the same filesystem and keeps it until readiness passes.
-BACKUP_DATA_DIR="${DATA_DIR}.rollback.${BASHPID}"
-HAD_DATA=0
 DATA_RESET=0
-restore_data_dir() {
-  (( DATA_RESET )) || return 0
-  if [[ -e "$DATA_DIR" || -L "$DATA_DIR" ]]; then
-    rm -rf -- "$DATA_DIR" || { log "错误：无法清理失败部署的数据目录；保留数据备份：$BACKUP_DATA_DIR"; return 1; }
-  fi
-  if (( HAD_DATA )); then
-    [[ -d "$BACKUP_DATA_DIR" && ! -L "$BACKUP_DATA_DIR" ]] || { log "错误：找不到安全的数据回滚目录：$BACKUP_DATA_DIR"; return 1; }
-    mv -- "$BACKUP_DATA_DIR" "$DATA_DIR" || { log "错误：无法恢复 Agent 数据；旧容器保持停止，数据备份保留：$BACKUP_DATA_DIR"; return 1; }
-    HAD_DATA=0
-    log "已恢复原 Agent 数据和运行配置。"
-  fi
-  DATA_RESET=0
-}
-restore_previous() {
-  if (( NEW_STARTED )); then
-    if docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
-      docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || { log "错误：无法移除失败的新容器；保留旧容器备份 $BACKUP_NAME"; return 1; }
-    fi
-    NEW_STARTED=0
-  fi
-  # Restore the original mounted data before the old container can be started.
-  restore_data_dir || return 1
-  if (( HAD_OLD )); then
-    docker container inspect "$BACKUP_NAME" >/dev/null 2>&1 || { log "错误：找不到旧容器备份 ${BACKUP_NAME}；不会启动其他容器"; return 1; }
-    docker rename "$BACKUP_NAME" "$CONTAINER_NAME" >/dev/null 2>&1 || { log "错误：无法恢复旧容器名称；备份仍保留：$BACKUP_NAME"; return 1; }
-    HAD_OLD=0
-    docker start "$CONTAINER_NAME" >/dev/null 2>&1 || { log "错误：旧容器已恢复名称但启动失败：$CONTAINER_NAME"; return 1; }
-    log "已恢复原容器：$CONTAINER_NAME"
-  fi
-}
-rollback_on_exit() { local status=$?; if (( DEPLOY_OK == 0 && ROLLBACK_ARMED == 1 )); then restore_previous || log "警告：自动回滚未能完整完成，请检查 $BACKUP_NAME"; fi; return "$status"; }
-trap rollback_on_exit EXIT
+REGISTRATION_PENDING=0
+BACKUP_DATA_DIR=""
 deployment_failed() {
-  local message="$1" had_previous="$HAD_OLD"
-  docker logs --tail 100 "$CONTAINER_NAME" 2>/dev/null || true
-  if restore_previous; then
-    # Recreate a fresh host attestation after the failed candidate was removed.
-    # This also clears stale proof after a first-install failure with no backup.
-    if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" &&
-          -x /usr/local/libexec/s5m-agent-ingress/controller.py &&
-          -f /etc/s5m-agent-ingress/config.json ]]; then
-      if /usr/local/libexec/s5m-agent-ingress/controller.py apply; then
-        # If the previous container was detached during handoff, attach it only
-        # after its original name/ID has been restored and the firewall proof refreshed.
-        if [[ "$had_previous" == "1" &&
-              -x /usr/local/libexec/s5m-agent-ingress/network-lifecycle.py &&
-              -f /etc/s5m-agent-ingress/network.json ]]; then
-          /usr/local/libexec/s5m-agent-ingress/network-lifecycle.py provision \
-            --config /etc/s5m-agent-ingress/network.json \
-            --firewall-config /etc/s5m-agent-ingress/config.json ||
-            log "错误：旧容器已恢复，但 routed ingress endpoint 重新挂载失败；per-client 保持 fail-closed。"
-        fi
-      else
-        log "错误：旧容器回滚后无法刷新 host ingress attestation；per-client 保持 fail-closed。"
-      fi
-    fi
-  else
-    log "错误：旧容器回滚未完成；保留回滚副本供人工恢复。"
+  local message="$1"
+  if docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
+    docker logs --tail 100 "$CONTAINER_NAME" 2>/dev/null || true
   fi
-  ROLLBACK_ARMED=0
+  log "部署失败即停止：${message}"
+  log "不自动删除候选容器、不恢复旧容器或旧数据；保留诊断现场供人工检查。"
   die "$message"
 }
 
@@ -524,10 +458,10 @@ handle_agent_business_readiness() {
     return 0
   fi
   if [[ "$readiness_status" == "2" ]]; then
-    deployment_failed "未执行数据重置但候选容器意外未绑定主控；为保护原有绑定服务，已回滚旧容器。"
+    deployment_failed "未执行数据重置但候选容器意外未绑定主控；为保护原有绑定服务，保留候选现场，不自动恢复旧容器。"
     return 1
   fi
-  deployment_failed "Agent 生产就绪验收失败（配置应用、代理路由或 DNS 健康检查未通过），已回滚旧容器（如存在）。"
+  deployment_failed "Agent 生产就绪验收失败（配置应用、代理路由或 DNS 健康检查未通过），保留候选现场，不自动恢复旧容器。"
   return 1
 }
 
@@ -556,81 +490,61 @@ wait_for_agent_container_startup() {
           return 0
         fi
         if [[ "$health" == "unhealthy" ]]; then
-          deployment_failed "新容器启动或业务健康检查失败，已回滚旧容器（如存在）。"
+          deployment_failed "新容器启动或业务健康检查失败，保留候选现场，不自动恢复旧容器。"
           return 1
         fi
       fi
     fi
 
     if [[ "$state" == "exited" || "$state" == "dead" ]]; then
-      deployment_failed "新容器启动失败，已回滚旧容器（如存在）。"
+      deployment_failed "新容器启动失败，保留候选现场，不自动恢复旧容器。"
       return 1
     fi
     sleep 2
   done
-  deployment_failed "等待新容器启动超时，已回滚旧容器（如存在）。"
+  deployment_failed "等待新容器启动超时，保留候选现场，不自动恢复旧容器。"
   return 1
 }
 
 if docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
   HAD_OLD=1
-  log "暂存旧容器：$CONTAINER_NAME"
+  log "停止旧容器：$CONTAINER_NAME"
   if ! stop_existing_container_checked "$CONTAINER_NAME"; then
-    die "无法安全停止旧容器，未替换现有服务。"
+    die "无法安全停止旧容器；部署停止，不自动恢复。"
   fi
-  if ! docker rename "$CONTAINER_NAME" "$BACKUP_NAME"; then
-    docker start "$CONTAINER_NAME" >/dev/null 2>&1 || true
-    HAD_OLD=0
-    die "暂存旧容器失败，已取消部署。"
+  if ! docker rm "$CONTAINER_NAME" >/dev/null; then
+    die "删除已停止的旧容器失败；部署停止，不自动重新启动旧容器。"
+  fi
+  if docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
+    die "旧容器删除后仍存在；部署停止，不自动恢复。"
   fi
 fi
-# Only arm rollback after the old container has been safely renamed. A failed
-# stop/rename must leave the original container untouched and running.
-ROLLBACK_ARMED=1
 
-# Keep runtime data and the Master binding during normal install/update.
-# Only the explicit WIPE_DATA/FULL_RESET path replaces DATA_DIR.
-prepare_agent_data_dir || deployment_failed "Agent 数据目录准备失败，已回滚旧容器（如存在）。"
+# Runtime data is preserved for normal deployments. An explicit full reset
+# retains the previous directory under a unique backup name; it is never moved back.
+prepare_agent_data_dir || deployment_failed "Agent 数据目录准备失败；旧数据备份（如有）保留。"
 
-# 不要添加 --init：镜像使用 s6-overlay 的 /init 作为 PID 1。
+# Do not add --init: the image uses s6-overlay /init as PID 1.
 args+=("$IMAGE_ID")
-log "启动新容器：$CONTAINER_NAME"
-# docker run 失败时也可能留下已创建的容器，因此提前启用清理回滚。
-NEW_STARTED=1
+log "启动候选容器：$CONTAINER_NAME"
 if ! docker "${args[@]}"; then
-  deployment_failed "新容器创建失败，已回滚旧容器（如存在）。"
+  deployment_failed "候选容器创建失败；保留候选现场，不恢复旧容器。"
 fi
-NEW_STARTED=1
 if ! validate_ingress_port_publication; then
-  deployment_failed "per-client DNS ingress 端口映射不安全，已回滚旧容器。"
+  deployment_failed "per-client DNS ingress 端口映射不安全；保留候选容器，不恢复旧容器。"
 fi
 
 wait_for_agent_container_startup
-
 handle_agent_business_readiness
 
-# If per-client ingress was explicitly requested, do not discard the rollback
-# container until the routed network lifecycle has completed successfully.
-previous_container=""
-if (( HAD_OLD )); then previous_container="$BACKUP_NAME"; fi
-if ! provision_per_client_ingress "" "" "" "$previous_container"; then
-  deployment_failed "per-client ingress 未能完成安全 provisioning；已回滚新容器。"
+if ! provision_per_client_ingress "" "" ""; then
+  deployment_failed "per-client ingress 未能完成安全 provisioning；保留候选容器，不恢复旧容器。"
 fi
 
-DEPLOY_OK=1
-ROLLBACK_ARMED=0
-DATA_RESET=0
-if (( HAD_DATA )); then
-  if rm -rf -- "$BACKUP_DATA_DIR"; then
-    HAD_DATA=0
-    log "已清理旧 Agent 数据和配置备份。"
-  else
-    log "警告：新 Agent 已部署成功，但旧数据备份未能删除：$BACKUP_DATA_DIR"
-  fi
+if [[ -n "$BACKUP_DATA_DIR" ]]; then
+  log "完整重装数据备份永久保留供人工检查：$BACKUP_DATA_DIR"
 fi
-if (( HAD_OLD )); then
-  if docker rm "$BACKUP_NAME" >/dev/null; then HAD_OLD=0; else log "警告：新容器已运行，但旧容器暂存项未能删除：$BACKUP_NAME"; fi
-fi
+
 
 printf '\n===== 容器状态 =====\n'
 docker ps --filter "name=^/${CONTAINER_NAME}$" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
