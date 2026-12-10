@@ -2951,6 +2951,13 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			}
 			cmd := *commandEnvelope.Command
 			commandStatus, message, commandConfig, journalErr := executeAgentCommandWithJournal(cmd, func() (string, string, error) {
+				lifecycleState, lifecycleErr := readAgentRuntimeLifecycleState()
+				if lifecycleErr != nil {
+					return "", "", fmt.Errorf("无法验证 Agent 生命周期状态，拒绝执行命令: %w", lifecycleErr)
+				}
+				if lifecycleState.Mode == agentRuntimeLocked && cmd.Type != "read_smartdns_config" {
+					return "", "", fmt.Errorf("Agent runtime is Locked; refusing state-changing command %q", cmd.Type)
+				}
 				var commandErr error
 				message := ""
 				commandConfig := ""
