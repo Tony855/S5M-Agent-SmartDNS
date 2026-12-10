@@ -748,7 +748,7 @@ do_pull_no_smartdns() {
 }
 
 # A failed docker stop must never be treated as success. Verify the
-# daemon's observed state before renaming a container or deleting its data.
+# daemon's observed state before removing a container or deleting its data.
 stop_container_checked() {
   local name="$1" state
   if ! docker stop "${name}" >/dev/null 2>&1; then
