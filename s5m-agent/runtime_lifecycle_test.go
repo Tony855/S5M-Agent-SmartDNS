@@ -314,8 +314,8 @@ func TestAgentFailedApplyReceiptSurvivesReconnectAndNeverReapplies(t *testing.T)
 		!agentManagedPolicyFailureReceiptMatches(state, 11, "stable-failed-request", policy, smart) {
 		t.Fatalf("receipt acknowledgement must clear only retry latch and retain Locked identity: %+v", state)
 	}
-	if err := acknowledgeAgentManagedPolicyFailure(11, "stable-failed-request", policy, smart); err == nil {
-		t.Fatal("duplicate local receipt acknowledgement after latch clear must be rejected")
+	if err := acknowledgeAgentManagedPolicyFailure(11, "stable-failed-request", policy, smart); err != nil {
+		t.Fatalf("duplicate terminal receipt acknowledgement must be idempotent: %v", err)
 	}
 }
 
