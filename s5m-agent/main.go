@@ -2626,7 +2626,11 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		lifecycleState, stateErr = readAgentRuntimeLifecycleState()
 		if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
 		configRequestID := fmt.Sprintf("cfg-%d", time.Now().UnixNano())
-		if lifecycleState.Mode == agentRuntimeManagedPending && lifecycleState.PendingRequestID != "" { configRequestID = lifecycleState.PendingRequestID }
+		if lifecycleState.Mode == agentRuntimeManagedPending && lifecycleState.PendingRequestID != "" {
+			configRequestID = lifecycleState.PendingRequestID
+		} else if lifecycleState.Mode == agentRuntimeLocked && lifecycleState.FailedApplyGeneration > 0 && lifecycleState.FailedApplyRequestID != "" {
+			configRequestID = lifecycleState.FailedApplyRequestID
+		}
 		if err := writeAgentWSJSON(conn, map[string]string{
 			"type": "config.request", "id": configRequestID,
 			"config_sha256": localHash, "smartdns_config_sha256": localSmartDNSHash,
@@ -2732,7 +2736,23 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if err := sendActivationReceipt(activatedState); err != nil { return recordAgentConfigSyncFailure(err) }
 		case "config.failed":
 			lifecycleState, stateErr := readAgentRuntimeLifecycleState()
-			if stateErr != nil || lifecycleState.Mode != agentRuntimeManagedPending ||
+			if stateErr != nil {
+				return recordAgentConfigSyncFailure(stateErr)
+			}
+			if lifecycleState.Mode == agentRuntimeLocked && lifecycleState.FailedApplyGeneration > 0 {
+				if !agentManagedPolicyFailureReceiptMatches(lifecycleState, configResponse.ConfigGeneration, configRequestID, configResponse.SHA256, configResponse.SmartDNSSHA256) ||
+					configResponse.ApplyState != "failed" ||
+					configResponse.RollbackState != lifecycleState.FailedApplyRollbackState ||
+					configResponse.AppliedSHA256 != lifecycleState.FailedApplyAppliedSHA256 ||
+					configResponse.SmartDNSAppliedSHA256 != lifecycleState.FailedApplyAppliedSmartDNSSHA256 {
+					return recordAgentConfigSyncFailure(fmt.Errorf("主控端失败终态与本地持久化失败收据不一致，Agent 保持 Locked"))
+				}
+				if err := acknowledgeAgentManagedPolicyFailure(configResponse.ConfigGeneration, configRequestID, configResponse.SHA256, configResponse.SmartDNSSHA256); err != nil {
+					return recordAgentConfigSyncFailure(fmt.Errorf("确认主控端失败收据失败，Agent 保持 Locked: %w", err))
+				}
+				break
+			}
+			if lifecycleState.Mode != agentRuntimeManagedPending ||
 				lifecycleState.Generation != configResponse.ConfigGeneration ||
 				lifecycleState.PendingRequestID != configRequestID ||
 				lifecycleState.PendingPolicySHA256 != configResponse.SHA256 ||
@@ -2761,8 +2781,8 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				}
 			}
 			if err := abortAgentManagedPolicyApply(rollbackVerified, restoredDigest); err != nil {
-				_ = lockAgentRuntimeLifecycle("cannot persist recovered failed Apply rollback state")
-				return recordAgentConfigSyncFailure(fmt.Errorf("恢复失败事务回滚状态失败，Agent 已锁定: %w", err))
+				_ = lockAgentRuntimeLifecycle("cannot persist recovered failed Apply state")
+				return recordAgentConfigSyncFailure(fmt.Errorf("恢复失败事务状态失败，Agent 已锁定: %w", err))
 			}
 		case "config.unchanged":
 			if err := validateAgentUnchangedConfigForLifecycle(configResponse.ConfigGeneration, configResponse.SHA256, configResponse.SmartDNSSHA256); err != nil {
@@ -2803,6 +2823,22 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				smartDNSTargetHash = controllerConfigHash(smartDNSConfig)
 			}
 			if configResponse.ConfigGeneration > 0 {
+				lifecycleState, stateErr := readAgentRuntimeLifecycleState()
+				if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
+				if lifecycleState.Mode == agentRuntimeLocked && lifecycleState.FailedApplyGeneration > 0 {
+					if !agentManagedPolicyFailureReceiptMatches(lifecycleState, configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash) {
+						return recordAgentConfigSyncFailure(fmt.Errorf("Agent 已 Locked；收到的配置不是原失败事务，拒绝重新应用"))
+					}
+					if err := sendConfigACK("failed", lifecycleState.FailedApplyAppliedSHA256,
+						lifecycleState.FailedApplyAppliedSmartDNSSHA256, lifecycleState.FailedApplyRollbackState,
+						lifecycleState.FailedApplyMessage); err != nil {
+						return recordAgentConfigSyncFailure(err)
+					}
+					if err := acknowledgeAgentManagedPolicyFailure(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
+						return recordAgentConfigSyncFailure(fmt.Errorf("重送失败 Apply 收据后无法清除重试锁存: %w", err))
+					}
+					break
+				}
 				if err := beginAgentManagedPolicyApplySerialized(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
 					return recordAgentConfigSyncFailure(err)
 				}
@@ -2832,30 +2868,30 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 					smartDNSAppliedHash = controllerConfigHash(currentSmartDNS)
 				}
 				rollbackState := configTransactionRollbackState(applyErr)
-				rollbackVerified := rollbackState == "succeeded"
-				restoredDigest := ""
-				if configResponse.ConfigGeneration > 0 && rollbackVerified {
+				if rollbackState == "not_reported" {
+					rollbackState = "not_attempted"
+				}
+				failureMessage := safeMihomoValidationDiagnostic([]byte(applyErr.Error()))
+				if configResponse.ConfigGeneration > 0 {
 					lifecycleState, stateErr := readAgentRuntimeLifecycleState()
 					if stateErr != nil {
-						rollbackVerified = false
-					} else if lifecycleState.PendingFrom == agentRuntimeManaged {
-						if appliedHash != lifecycleState.LastKnownGoodSHA256 || smartDNSAppliedHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
-							rollbackVerified = false
-						} else {
-							restoredDigest = appliedHash
-						}
+						return recordAgentConfigSyncFailure(fmt.Errorf("读取失败 Apply 收据上下文失败: %w", stateErr))
+					}
+					if rollbackState == "succeeded" && lifecycleState.PendingFrom == agentRuntimeManaged &&
+						(appliedHash != lifecycleState.LastKnownGoodSHA256 || smartDNSAppliedHash != lifecycleState.LastKnownGoodSmartDNSSHA256) {
+						rollbackState = "failed"
+					}
+					if err := recordAgentManagedPolicyFailure(configResponse.ConfigGeneration, configRequestID,
+						configHash, smartDNSTargetHash, appliedHash, smartDNSAppliedHash, rollbackState, failureMessage); err != nil {
+						return recordAgentConfigSyncFailure(fmt.Errorf("持久化终态失败 Apply 收据失败，保留 Pending 现场: %w", err))
 					}
 				}
-				// Persist the failed receipt at Master before clearing local Pending.
-				// If the socket drops, the durable request ID remains available and
-				// the exact snapshot is redelivered; the same generation is never lost.
-				if err := sendConfigACK("failed", appliedHash, smartDNSAppliedHash, rollbackState, safeMihomoValidationDiagnostic([]byte(applyErr.Error()))); err != nil {
+				if err := sendConfigACK("failed", appliedHash, smartDNSAppliedHash, rollbackState, failureMessage); err != nil {
 					return recordAgentConfigSyncFailure(err)
 				}
 				if configResponse.ConfigGeneration > 0 {
-					if err := abortAgentManagedPolicyApply(rollbackVerified, restoredDigest); err != nil {
-						_ = lockAgentRuntimeLifecycle("failed config apply rollback state could not be persisted after durable Master receipt")
-						return recordAgentConfigSyncFailure(fmt.Errorf("主控端已持久化失败结果，但 Agent 无法持久化生命周期回滚状态，Agent 已锁定: %w", err))
+					if err := acknowledgeAgentManagedPolicyFailure(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
+						return recordAgentConfigSyncFailure(fmt.Errorf("主控端已确认失败 Apply，但本地无法清除收据重试锁存: %w", err))
 					}
 				}
 				break
