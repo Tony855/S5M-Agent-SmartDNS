@@ -218,7 +218,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Validate routing mode selector defaults and availability
+      - name: Validate Agent routing defaults and release artifact contracts
         run: |
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config.yaml
