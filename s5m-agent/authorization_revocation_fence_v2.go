@@ -69,6 +69,8 @@ type authorizationRevocationV2ClearAuthorization struct {
 	ExpiresAt                         string `json:"expires_at"`
 }
 
+var errAuthorizationRevocationFenceV2Active = errors.New("Agent authorization revocation v2 Fence is active")
+
 var authorizationRevocationFenceV2WriteMu sync.Mutex
 
 func authorizationRevocationFenceV2Path() string {
@@ -314,7 +316,7 @@ func checkAuthorizationRevocationFenceV2(identity authorizationRevocationV2Ident
 		return errors.New("authorization revocation v2 state identity mismatch; refusing data-plane startup")
 	}
 	if state.ActiveFence != nil {
-		return errAuthorizationRevocationFenceActive
+		return errAuthorizationRevocationFenceV2Active
 	}
 	return nil
 }
