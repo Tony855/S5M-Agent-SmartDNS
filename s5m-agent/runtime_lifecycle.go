@@ -567,7 +567,24 @@ func finalizeInterruptedAgentManagedPolicyApply(disposition, reason string) erro
 // validateAgentDataPlaneStart permits the supervised proxy process to start only
 // when the durable lifecycle state is in a traffic-authorized mode. Pending and
 // Locked states must never be restarted into an unverified candidate policy.
+func validateAuthorizationRevocationFenceV2BeforeDataPlaneStart() error {
+	state, err := readAuthorizationRevocationFenceV2State()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // Existing installations without a v2 revoke event remain compatible.
+	}
+	if err != nil {
+		return fmt.Errorf("authorization revocation v2 state is invalid; refusing data-plane startup: %w", err)
+	}
+	if state.ActiveFence != nil {
+		return errAuthorizationRevocationFenceV2Active
+	}
+	return nil
+}
+
 func validateAgentDataPlaneStart() error {
+	if err := validateAuthorizationRevocationFenceV2BeforeDataPlaneStart(); err != nil {
+		return fmt.Errorf("authorization revocation Fence blocks data-plane startup: %w", err)
+	}
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return fmt.Errorf("cannot verify Agent lifecycle before data-plane startup: %w", err) }
 	switch state.Mode {
