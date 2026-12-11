@@ -413,6 +413,10 @@ func TestDataPlaneStartupGuardAllowsOnlyBootstrapOrActivatedManaged(t *testing.T
 	if err := recordAgentManagedPolicyFailure(1, "guard-pending-1", policyDigest, "", "", "", "not_attempted", "test lock"); err != nil { t.Fatal(err) }
 	if err := validateAgentDataPlaneStart(); err == nil { t.Fatal("Locked must not start data-plane services") }
 
+	if err := beginAgentManagedPolicyApply(2, "guard-repair-2", testRuntimeDigest('f'), ""); err == nil {
+		t.Fatal("higher-generation repair must wait until Master acknowledges the terminal failure receipt")
+	}
+	if err := acknowledgeAgentManagedPolicyFailure(1, "guard-pending-1", policyDigest, ""); err != nil { t.Fatal(err) }
 	if err := beginAgentManagedPolicyApply(2, "guard-repair-2", testRuntimeDigest('f'), ""); err != nil { t.Fatal(err) }
 	if err := validateAgentDataPlaneStart(); err == nil { t.Fatal("repair remains non-ready while ManagedPending") }
 	if err := markAgentManagedPolicyApplied(2, "guard-repair-2", testRuntimeDigest('f'), ""); err != nil { t.Fatal(err) }
