@@ -441,10 +441,10 @@ jobs:
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/smartdns.conf" "$data_dir/smartdns.conf"
           sed -i "s/^log-level info$/log-level debug/" "$data_dir/smartdns.conf"
 
-          # This runtime smoke test models an Agent that has completed Master binding.
-          # The separate empty-volume acceptance test above intentionally does not seed this file.
-          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
-          chmod 0600 "$data_dir/agent.json"
+          # Start from a genuinely unbound volume so lifecycle initialization creates
+          # Bootstrap Direct. Inject the CI-only binding only after that durable
+          # state exists; a bound volume with missing lifecycle state must be Locked.
+          # The separate empty-volume acceptance test above intentionally stays unbound.
 
           # The combined image defaults to TUN enabled; provide the same
           # device and capability that the production Compose deployment grants.
@@ -468,6 +468,12 @@ jobs:
             -p 127.0.0.1::80/tcp \
             -v "$data_dir:/data" \
             s5m-agent-smartdns:test >/dev/null
+
+          # This runtime smoke test adds a bound-but-not-yet-managed Agent after
+          # first-install lifecycle initialization; CI config is intentionally
+          # permissive only for SmartDNS and keeps other traffic fail-closed.
+          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
+          chmod 0600 "$data_dir/agent.json"
 
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$container")"
