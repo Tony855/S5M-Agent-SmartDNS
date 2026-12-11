@@ -16,11 +16,13 @@ func TestAllMihomoVariantsUseLifecycleStartupGuard(t *testing.T) {
 	}
 }
 
-func TestSmartDNSSupervisorRechecksLifecycleWhileRunning(t *testing.T) {
+func TestSmartDNSSupervisorUsesLifecycleGuardBeforeStarting(t *testing.T) {
 	data, err := os.ReadFile("smartdns/services/smartdns/run")
 	if err != nil { t.Fatal(err) }
 	script := string(data)
-	if !strings.Contains(script, "! /app/s5m-agent --validate-data-plane-before-service") {
-		t.Fatal("SmartDNS supervisor does not stop the resolver after lifecycle enters Locked or ManagedPending")
+	guard := strings.Index(script, "/app/s5m-agent --validate-smartdns-upstream-before-service")
+	start := strings.Index(script, "start_smartdns")
+	if guard < 0 || start < 0 || guard > start {
+		t.Fatal("SmartDNS supervisor must validate lifecycle before starting the resolver")
 	}
 }
