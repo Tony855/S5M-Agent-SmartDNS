@@ -21,7 +21,7 @@ func TestSmartDNSSupervisorUsesLifecycleGuardBeforeStarting(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	script := string(data)
 	guard := strings.Index(script, "/app/s5m-agent --validate-smartdns-upstream-before-service")
-	start := strings.Index(script, "\\nstart_smartdns\\n")
+	start := strings.Index(script, "\nstart_smartdns\n")
 	if guard < 0 || start < 0 || guard > start {
 		t.Fatal("SmartDNS supervisor must validate lifecycle before starting the resolver")
 	}
