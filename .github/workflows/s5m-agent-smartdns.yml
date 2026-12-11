@@ -469,9 +469,29 @@ jobs:
             -v "$data_dir:/data" \
             s5m-agent-smartdns:test >/dev/null
 
-          # Keep this runtime smoke test in the genuine unbound Bootstrap Direct
-          # lifecycle. The CI-only SmartDNS route is explicit DIRECT and all other
-          # traffic remains fail-closed; separate tests cover bound/Locked state.
+          # Wait for the genuinely unbound first-install volume to persist
+          # Bootstrap Direct before adding a CI-only binding. A binding present
+          # before initialization must instead produce Locked.
+          lifecycle_ready=0
+          for attempt in $(seq 1 60); do
+            if docker exec "$container" test -s /data/.s5m-runtime-state.json &&
+               docker exec "$container" grep -q bootstrap_direct /data/.s5m-runtime-state.json; then
+              lifecycle_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$lifecycle_ready" != "1" ]]; then
+            echo "Agent did not persist the expected Bootstrap Direct lifecycle state" >&2
+            docker logs "$container" >&2 || true
+            exit 1
+          fi
+          # The binding is injected only after lifecycle initialization. This
+          # gives the service guard a valid Agent identity without bypassing
+          # the first-install-vs-bound-volume security decision.
+          printf '%s\\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
+          chmod 0600 "$data_dir/agent.json"
+
           smartdns_ready=0
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$container")"
