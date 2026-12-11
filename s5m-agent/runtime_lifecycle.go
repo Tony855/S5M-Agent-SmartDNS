@@ -568,12 +568,27 @@ func finalizeInterruptedAgentManagedPolicyApply(disposition, reason string) erro
 // when the durable lifecycle state is in a traffic-authorized mode. Pending and
 // Locked states must never be restarted into an unverified candidate policy.
 func validateAuthorizationRevocationFenceV2BeforeDataPlaneStart() error {
+	identity, identityConfigured, identityErr := currentAgentAuthorizationRevocationIdentity()
+	if identityErr != nil {
+		return fmt.Errorf("cannot verify local Agent revocation identity; refusing data-plane startup: %w", identityErr)
+	}
 	state, err := readAuthorizationRevocationFenceV2State()
 	if errors.Is(err, os.ErrNotExist) {
-		return nil // Existing installations without a v2 revoke event remain compatible.
+		if identityConfigured {
+			return errors.New("registered Agent has no durable revocation identity state; refusing data-plane startup")
+		}
+		if _, legacyErr := os.Lstat(filepath.Join(mihomoHome(), "authorization-revocation.fence")); legacyErr == nil {
+			return errors.New("legacy v1 authorization Fence exists; refusing data-plane startup")
+		} else if !errors.Is(legacyErr, os.ErrNotExist) {
+			return fmt.Errorf("inspect legacy authorization Fence: %w", legacyErr)
+		}
+		return nil // Pre-v2 installations remain compatible until the first authenticated identity poll.
 	}
 	if err != nil {
 		return fmt.Errorf("authorization revocation v2 state is invalid; refusing data-plane startup: %w", err)
+	}
+	if !identityConfigured || state.Identity != identity {
+		return errors.New("durable revocation identity is missing or mismatched; refusing data-plane startup")
 	}
 	if state.ActiveFence != nil {
 		return errAuthorizationRevocationFenceV2Active
