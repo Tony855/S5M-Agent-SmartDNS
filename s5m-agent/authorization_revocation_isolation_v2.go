@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -139,6 +141,34 @@ func persistAuthorizationRevocationV2Receipt(receipt authorizationRevocationV2Re
 	data, err := json.Marshal(receipt)
 	if err != nil { return err }
 	return atomicWriteFile(authorizationRevocationV2ReceiptPath(),data,0600)
+}
+
+func readAuthorizationRevocationV2Receipt() (authorizationRevocationV2Receipt,error) {
+	var receipt authorizationRevocationV2Receipt
+	path:=authorizationRevocationV2ReceiptPath()
+	fd,err:=syscall.Open(path,syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW,0)
+	if err!=nil{return receipt,err}
+	file:=os.NewFile(uintptr(fd),path)
+	defer file.Close()
+	info,err:=file.Stat()
+	if err!=nil{return receipt,err}
+	if !info.Mode().IsRegular()||info.Mode().Perm()!=0600{return receipt,errors.New("authorization revocation v2 receipt file type or permissions are unsafe")}
+	data,err:=io.ReadAll(io.LimitReader(file,(1<<20)+1))
+	if err!=nil{return receipt,err}
+	if len(data)==0||len(data)>1<<20{return receipt,errors.New("authorization revocation v2 receipt size is invalid")}
+	if err:=rejectDuplicateAuthorizationRevocationV2JSONMembers(data);err!=nil{return receipt,fmt.Errorf("authorization revocation v2 receipt has ambiguous JSON: %w",err)}
+	decoder:=json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err:=decoder.Decode(&receipt);err!=nil{return receipt,err}
+	if err:=decoder.Decode(new(any));err!=io.EOF{return receipt,errors.New("authorization revocation v2 receipt contains trailing JSON")}
+	if receipt.Version!=2||!receipt.Isolated||!authorizationRevocationV2UUID.MatchString(receipt.EventID)||
+		!authorizationRevocationV2UUID.MatchString(receipt.AgentID)||!authorizationRevocationV2UUID.MatchString(receipt.LeaseToken)||
+		receipt.MachineCode==""||receipt.RevokeEpoch==0||receipt.AuthorizationRevision==0||len(receipt.StoppedServices)==0{
+		return receipt,errors.New("authorization revocation v2 receipt identity or isolation state is invalid")
+	}
+	digest,err:=hex.DecodeString(receipt.IsolationSHA256)
+	if err!=nil||len(digest)!=sha256.Size{return receipt,errors.New("authorization revocation v2 receipt digest is invalid")}
+	return receipt,nil
 }
 
 func applyAuthorizationRevocationV2(event authorizationRevocationV2Event, identity authorizationRevocationV2Identity, now time.Time, stop func(string) error, list func() ([]string,error), timeout time.Duration) (authorizationRevocationV2Receipt,error) {
