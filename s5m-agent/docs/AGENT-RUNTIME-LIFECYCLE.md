@@ -55,7 +55,7 @@ data directory. The record must include at least:
 
 - schema version and lifecycle state
 - immutable `ever_managed` / `policy_activated` latch
-- monotonically increasing highest-seen policy generation (never decreases, including after failed apply or rollback)
+- monotonically increasing highest-seen policy generation (never decreases, including after failed apply)
 - pending request ID and canonical Mihomo / optional SmartDNS digests
 - separate applied, Master-acknowledged, and activated generations
 - active policy digest and last-known-good policy digest plus LKG generation
@@ -64,9 +64,10 @@ data directory. The record must include at least:
   duplicate JSON keys, and unsupported schema versions
 
 The state must be written atomically with file and directory fsync. A policy
-generation is not active until the policy files, recovery journal, and state
-record are committed as one recoverable transaction. The activation latch must
-not be clearable by an ordinary configuration update.
+generation is not active until the policy files and lifecycle state record are
+durably committed and the required readiness checks pass. A failure never
+restores an older snapshot; it records a terminal failure and enters Locked.
+The activation latch must not be clearable by an ordinary configuration update.
 
 ## Apply transaction and acknowledgement ordering
 
