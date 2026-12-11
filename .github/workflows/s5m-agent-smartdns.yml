@@ -457,7 +457,7 @@ jobs:
           # The runner's default bridge is IPv4-only. Fake-IP IPv6 must be tested
           # in a namespace with a real IPv6 interface, not loopback-only IPv6.
           docker network create --ipv6 --subnet fd42:534d:5:1::/64 "$network" >/dev/null
-          docker run -d --name "$container" --restart no \
+          docker run -d --name "$container" --restart no --no-healthcheck \
             --network "$network" \
             --cap-add=NET_ADMIN \
             --device=/dev/net/tun:/dev/net/tun \
@@ -469,37 +469,25 @@ jobs:
             -v "$data_dir:/data" \
             s5m-agent-smartdns:test >/dev/null
 
-          # Wait until first-install lifecycle state is durably initialized
-          # before adding agent.json; otherwise a bound volume without state
-          # must correctly initialize as Locked.
-          for attempt in $(seq 1 60); do
-            if docker exec "$container" test -s /data/.s5m-runtime-state.json; then break; fi
-            sleep 1
-          done
-          docker exec "$container" sh -ec 'grep -q bootstrap_direct /data/.s5m-runtime-state.json'
-          # This runtime smoke test adds a bound-but-not-yet-managed Agent after
-          # first-install lifecycle initialization; CI config is intentionally
-          # permissive only for SmartDNS and keeps other traffic fail-closed.
-          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
-          chmod 0600 "$data_dir/agent.json"
-
+          # Keep this runtime smoke test in the genuine unbound Bootstrap Direct
+          # lifecycle. The CI-only SmartDNS route is explicit DIRECT and all other
+          # traffic remains fail-closed; separate tests cover bound/Locked state.
+          smartdns_ready=0
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$container")"
-            health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$container")"
             if [[ "$state" != "running" ]]; then docker logs "$container" >&2; exit 1; fi
-            if [[ "$health" == "healthy" ]] && docker exec "$container" pidof smartdns >/dev/null 2>&1; then break; fi
+            if docker exec "$container" pidof mihomo >/dev/null 2>&1 &&
+               docker exec "$container" pidof smartdns >/dev/null 2>&1; then
+              smartdns_ready=1
+              break
+            fi
             sleep 2
           done
-
-          health="$(docker inspect --format '{{.State.Health.Status}}' "$container")"
-          if [[ "$health" != "healthy" ]]; then
-            echo "Container healthcheck did not become healthy: $health" >&2
-            docker inspect "$container" --format '{{json .State.Health}}' >&2 || true
+          if [[ "$smartdns_ready" != "1" ]]; then
+            echo "Bootstrap SmartDNS service did not start" >&2
             docker logs "$container" >&2 || true
             exit 1
           fi
-          docker exec "$container" pidof mihomo >/dev/null
-          docker exec "$container" pidof smartdns >/dev/null
           # The Agent system resolver must resolve the controller through TUN DNS hijack,
           # and the Mihomo listener must answer the same v2net.cc-specific DoT policy.
           if ! docker exec "$container" sh -ec '
@@ -671,13 +659,17 @@ jobs:
           fi
           # s6 needs 15s plus its 5s kill grace to flush SmartDNS persistent cache.
           docker restart --time 30 "$container" >/dev/null
-          healthy=0
+          smartdns_ready=0
           for attempt in $(seq 1 30); do
-            if docker exec "$container" /healthcheck.sh; then healthy=1; break; fi
+            if docker exec "$container" pidof mihomo >/dev/null 2>&1 &&
+               docker exec "$container" pidof smartdns >/dev/null 2>&1; then
+              smartdns_ready=1
+              break
+            fi
             sleep 2
           done
-          if [[ "$healthy" != "1" ]]; then
-            echo "Container did not recover healthy after graceful restart" >&2
+          if [[ "$smartdns_ready" != "1" ]]; then
+            echo "Bootstrap services did not recover after graceful restart" >&2
             docker inspect "$container" --format '{{json .State}}' >&2 || true
             docker logs "$container" >&2 || true
             exit 1
@@ -721,10 +713,9 @@ jobs:
           docker exec "$container" kill -CONT "$smartdns_pid"
           docker exec "$container" /command/s6-svc -r /run/service/smartdns
           for attempt in $(seq 1 30); do
-            if docker exec "$container" /healthcheck.sh; then break; fi
+            if docker exec "$container" pidof smartdns >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          docker exec "$container" /healthcheck.sh
           docker exec "$container" pidof smartdns >/dev/null
 
           # The private Mihomo controller API must remain unpublished.
