@@ -1,6 +1,6 @@
 # Historical audit: Controller source mirror in Agent
 
-<badge>Superseded</badge>
+**Status: superseded; retained as historical migration evidence.**
 
 This document records the earlier discovery that the Agent repository contained a copy of the Controller under `server/`. It is retained only as historical migration evidence; it is not an implementation plan.
 
