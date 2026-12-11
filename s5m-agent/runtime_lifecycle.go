@@ -548,6 +548,22 @@ func finalizeInterruptedAgentManagedPolicyApply(disposition, reason string) erro
 	)
 }
 
+// validateAgentDataPlaneStart permits the supervised proxy process to start only
+// when the durable lifecycle state is in a traffic-authorized mode. Pending and
+// Locked states must never be restarted into an unverified candidate policy.
+func validateAgentDataPlaneStart() error {
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { return fmt.Errorf("cannot verify Agent lifecycle before data-plane startup: %w", err) }
+	switch state.Mode {
+	case agentRuntimeBootstrapDirect, agentRuntimeManaged:
+		return nil
+	case agentRuntimeManagedPending, agentRuntimeLocked:
+		return fmt.Errorf("Agent runtime is %s; data-plane service startup is forbidden until a higher-generation policy is activated", state.Mode)
+	default:
+		return fmt.Errorf("Agent runtime mode %q is not permitted to start the data plane", state.Mode)
+	}
+}
+
 func lockAgentRuntimeLifecycle(reason string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
