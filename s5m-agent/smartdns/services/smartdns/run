@@ -50,7 +50,8 @@ while :; do
   sleep 5
   if [ -f "$SMARTDNS_DISABLED" ] ||
      ! /app/s5m-agent --validate-smartdns-ingress-before-service ||
-     ! /app/s5m-agent --validate-smartdns-upstream-before-service; then
+     ! /app/s5m-agent --validate-smartdns-upstream-before-service ||
+     ! /app/s5m-agent --validate-data-plane-before-service; then
     stop_smartdns
     wait_until_enabled
     wait_for_ingress_proof
