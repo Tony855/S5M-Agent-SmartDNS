@@ -163,8 +163,9 @@ For all three variants:
 - valid apply commits a generation and receives a matching ACK
 - forced-proxy node loss, DNS failure, unknown client identity, missing proxy
   group member, and malformed policy fail closed
-- restart/power-loss at every transaction boundary restores the previous
-  generation or locks safely
+- restart/power-loss at every transaction boundary preserves the candidate
+  and diagnostics, persists a terminal failure receipt, and remains Locked;
+  recovery requires an explicit new higher-generation Apply (no LKG restore)
 - corrupt/missing state after a prior Managed activation never reopens Bootstrap
 - Master payload cannot clear the activation latch or lower the generation
 
