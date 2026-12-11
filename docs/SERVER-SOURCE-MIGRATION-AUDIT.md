@@ -16,7 +16,7 @@ This document records the earlier discovery that the Agent repository contained 
 1. Remove Agent CI jobs and path triggers that compile or test the Controller mirror.
 2. Remove Agent-side Controller-only tests, docs and deployment examples.
 3. Confirm Agent workflows build/test only `s5m-agent/` and its runtime assets.
-4. Remove the legacy Agent `server/` tree after the remaining references are gone.
+4. Completed in this cleanup branch: remove the legacy Agent `server/` tree after eliminating workflow, test and documentation dependencies.
 5. Keep protocol compatibility coverage using fixtures or the published protocol contract, not a second Controller source tree.
 
 No operation in this cleanup targets the separate `Tony855/S5M-Server` repository. The Controller files discussed here are only the legacy `server/` directory inside this Agent repository.
