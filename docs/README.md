@@ -14,7 +14,6 @@
 | [Agent 一键部署参考](AGENT-DEPLOYMENT.md) | deploy-agent.sh 参数、Compose 镜像覆盖、端口和安全约束；不是第二套安装步骤 |
 | [RouterOS 原生容器部署](ROUTEROS_NATIVE_AGENT_CN.md) | MikroTik RouterOS 专用镜像、导入、网络和验收 |
 | [Agent 部署生命周期](../s5m-agent/docs/DEPLOYMENT-LIFECYCLE.md) | 普通替换、显式全量重置及失败即停止生命周期 |
-| [Docker Compose 部署](../server/DOCKER_DEPLOY.md) | 可选容器化管理服务部署；不是原生安装器的替代说明 |
 | [正式版本与资产说明](S5M_AGENT_RELEASES.md) | Release 工作流、附件和镜像发布边界 |
 
 ## 2. 架构、接口与数据库
@@ -26,8 +25,6 @@
 | [SmartDNS / Mihomo 集成](SmartDNS-Mihomo-Integration-CN.md) | SmartDNS 可选缓存、Mihomo DNS 路由与故障边界 |
 | [per-client DNS ingress ADR](SMARTDNS-PER-CLIENT-DNS-INGRESS-ADR-CN.md) | 架构决策与实验记录；物理 LAN 验收仍需单独确认 |
 | [宿主机 ingress attestation](SMARTDNS-INGRESS-HOST-ATTESTATION-CN.md) | ingress 证明合同、生命周期和现场验收要求 |
-| [PostgreSQL-only 架构](architecture/postgresql-only-refactor.md) | PostgreSQL 17 唯一数据库、产品隔离和迁移门槛 |
-| [服务端 PostgreSQL 说明](../server/POSTGRESQL.md) | 数据库角色、迁移、备份/恢复的实现细节 |
 
 ## 3. SmartDNS / DNS 出口专项
 
@@ -51,7 +48,6 @@
 | [Agent 构建矩阵](S5M_AGENT_BUILD_MATRIX_CN.md) | Linux 与 RouterOS 产物、架构及用途区分 |
 | [SmartDNS 组合镜像](../s5m-agent/smartdns/README.md) | Agent + Mihomo + SmartDNS 可选组合镜像 |
 | [Docker SmartDNS 说明](../docker/smartdns/README.md) | SmartDNS 镜像/Compose 说明 |
-| [Admin UI 重构基线](ADMIN_UI_REFACTOR_CN.md) | UI 维护原则和待办基线，不代表视觉验收已完成 |
 
 ## 5. 文档治理规则
 
