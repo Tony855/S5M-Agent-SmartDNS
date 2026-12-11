@@ -105,3 +105,17 @@ before enabling SmartDNS per-client mode.
 
 No item above is considered passed merely because the corresponding
 same-host GitHub Actions lab is green.
+
+
+## Extended deterministic ingress labs
+
+The Agent repository is the canonical home for the host-ingress implementation and its DNS ingress lab assets. The extended tools below were consolidated here from the former Master-side lab copy so the control-plane repository no longer needs to mirror Agent execution-plane experiments.
+
+- `run-china-dot-outage.sh`: deterministic dual-stack DoT upstream outage and fail-stop behavior.
+- `run-shared-mode-mihomo-smartdns.sh`: shared-mode SmartDNS/Mihomo integration using the Agent-owned fixture under `fixtures/`.
+- `run-smartdns-ipv6-routed.sh` and `mihomo-per-client-ipv6.yaml`: opt-in IPv6 routed ingress lab; not production acceptance.
+- `run-smartdns-tls-verify.sh`, `verify-dot-tls-negative.py`, and the DoT test servers/relay: trusted and negative TLS-path checks.
+- `dns-wire-query.py` / `test_dns_wire_query.py`: strict DNS wire-format UDP/TCP probe and unit tests.
+- `verify-production-config.py` and `verify-production-ipv6-config.py`: structural checks for generated SmartDNS configurations.
+
+These tools are opt-in labs. CI runs syntax and deterministic unit checks only; it does not run privileged host-network changes or claim physical LAN acceptance.
