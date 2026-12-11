@@ -489,7 +489,7 @@ jobs:
           # The binding is injected only after lifecycle initialization. This
           # gives the service guard a valid Agent identity without bypassing
           # the first-install-vs-bound-volume security decision.
-          printf '%s\\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
+          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
           chmod 0600 "$data_dir/agent.json"
 
           smartdns_ready=0
