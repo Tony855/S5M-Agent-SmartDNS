@@ -400,3 +400,23 @@ func TestLockingManagedPendingPreservesExactFailureReceipt(t *testing.T) {
 		t.Fatal("terminal failed generation must not be reusable")
 	}
 }
+
+
+func TestDataPlaneStartupGuardAllowsOnlyBootstrapOrActivatedManaged(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+	if err := validateAgentDataPlaneStart(); err != nil { t.Fatalf("clean Bootstrap Direct should start data plane: %v", err) }
+
+	policyDigest := testRuntimeDigest('e')
+	if err := beginAgentManagedPolicyApply(1, "guard-pending-1", policyDigest, ""); err != nil { t.Fatal(err) }
+	if err := validateAgentDataPlaneStart(); err == nil { t.Fatal("ManagedPending must not start data-plane services") }
+	if err := recordAgentManagedPolicyFailure(1, "guard-pending-1", policyDigest, "", "", "", "not_attempted", "test lock"); err != nil { t.Fatal(err) }
+	if err := validateAgentDataPlaneStart(); err == nil { t.Fatal("Locked must not start data-plane services") }
+
+	if err := beginAgentManagedPolicyApply(2, "guard-repair-2", testRuntimeDigest('f'), ""); err != nil { t.Fatal(err) }
+	if err := validateAgentDataPlaneStart(); err == nil { t.Fatal("repair remains non-ready while ManagedPending") }
+	if err := markAgentManagedPolicyApplied(2, "guard-repair-2", testRuntimeDigest('f'), ""); err != nil { t.Fatal(err) }
+	if err := acknowledgeAgentManagedPolicy(2, "guard-repair-2", testRuntimeDigest('f')); err != nil { t.Fatal(err) }
+	if err := activateAgentManagedPolicy(2, "guard-repair-2", testRuntimeDigest('f')); err != nil { t.Fatal(err) }
+	if err := validateAgentDataPlaneStart(); err != nil { t.Fatalf("activated higher generation should re-enable data-plane startup: %v", err) }
+}
