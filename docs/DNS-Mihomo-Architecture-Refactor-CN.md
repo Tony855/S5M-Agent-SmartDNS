@@ -157,8 +157,8 @@ SmartDNS 的 service run loop 必须区分：
 
 1. **镜像默认配置**：`s5m-agent/default-config-no-smartdns.yaml`、`s5m-agent/smartdns/default-config-smartdns.yaml`、`s5m-agent/default-config-routeros.yaml`。
 2. **Agent 初始化与迁移**：`cont-init.d/10-mihomo-config`、`15-no-smartdns-migrate`、SmartDNS 初始化脚本、已有 `/data/config.yaml` 保留/升级策略。
-3. **主控生成配置**：`server/internal/app/configgen.go` 的 `baseTemplate`、`normalizeAgentProxyConfig`、SmartDNS DNS 注入/回退、TUN route exclusion、节点和代理组生成。
-4. **管理员模板与合并**：`server/internal/app/template.go`、模板校验、模板发布/应用/回滚，以及 `mergeManagedProxySections` 等自定义配置合并逻辑。
+3. **主控生成配置**：`Tony855/S5M-Master/server/internal/app/configgen.go` 的 `baseTemplate`、`normalizeAgentProxyConfig`、SmartDNS DNS 注入/回退、TUN route exclusion、节点和代理组生成。
+4. **管理员模板与合并**：`Tony855/S5M-Master/server/internal/app/template.go`、模板校验、模板发布/应用/回滚，以及 `mergeManagedProxySections` 等自定义配置合并逻辑。
 
 四类配置必须通过同一套机器可执行的安全策略校验器。每个镜像 flavor、每个 SmartDNS 状态、每个 routing mode 都必须有 fixture，不能只对某一份 YAML 做字符串断言。
 
@@ -168,9 +168,9 @@ SmartDNS 的 service run loop 必须区分：
 
 | 文件/位置 | 观察结果 | 风险/后续动作 |
 |---|---|---|
-| `server/internal/app/template.go` 的 `defaultMihomoTemplate` | 默认模板包含 `MATCH,DIRECT`，且普通 DNS nameserver 固定为 `127.0.0.1:6053` | 默认模板本身不满足 fail-closed；SmartDNS 未启用或 listener 不存在时会形成失效依赖；必须重构模板默认值和发布校验 |
-| `server/internal/app/template.go` 的 `validateMihomoTemplate` | 当前主要检查 YAML、secret、tun/dns 类型 | 不足以阻止 `MATCH,DIRECT`、明文 DNS、未授权 DIRECT、SmartDNS loopback 失效引用、错误代理组和不安全 TUN |
-| `server/internal/app/configgen.go` 的 `baseTemplate` | 基准配置直接引用 6053 与 6054，并包含 DoH fallback 与 GeoIP fallback filter | 必须验证 SmartDNS disabled、未 ACK、per-client、shared 各分支是否都能覆盖/清理这些引用；GeoIP/MMDB 不能阻塞 DNS bootstrap |
+| `Tony855/S5M-Master/server/internal/app/template.go` 的 `defaultMihomoTemplate` | 默认模板包含 `MATCH,DIRECT`，且普通 DNS nameserver 固定为 `127.0.0.1:6053` | 默认模板本身不满足 fail-closed；SmartDNS 未启用或 listener 不存在时会形成失效依赖；必须重构模板默认值和发布校验 |
+| `Tony855/S5M-Master/server/internal/app/template.go` 的 `validateMihomoTemplate` | 当前主要检查 YAML、secret、tun/dns 类型 | 不足以阻止 `MATCH,DIRECT`、明文 DNS、未授权 DIRECT、SmartDNS loopback 失效引用、错误代理组和不安全 TUN |
+| `Tony855/S5M-Master/server/internal/app/configgen.go` 的 `baseTemplate` | 基准配置直接引用 6053 与 6054，并包含 DoH fallback 与 GeoIP fallback filter | 必须验证 SmartDNS disabled、未 ACK、per-client、shared 各分支是否都能覆盖/清理这些引用；GeoIP/MMDB 不能阻塞 DNS bootstrap |
 | `s5m-agent/default-config.yaml` 与 `s5m-agent/default-config-no-smartdns.yaml` | 两个文件在基线内容完全相同，均是 no-SmartDNS DoH 默认配置 | 重复源易产生版本漂移；应明确唯一 canonical template，其他镜像通过构建/测试生成或校验一致 |
 | `s5m-agent/smartdns/default-config-smartdns.yaml` | SmartDNS 默认配置使用 6053/6054，并对 v2net.cc 与 bootstrap DoT 配置 DIRECT 例外 | 必须将 bootstrap 例外明确列入受控威胁模型，并用防火墙/抓包验证；不能把例外误称为普通 DNS 零外泄 |
 | `s5m-agent/default-config-routeros.yaml` | RouterOS 默认配置关闭 TUN，但保留独立的 DNS bootstrap 与规则配置 | 必须单独验证 RouterOS Container 能力、宿主路由约束和 IPv6，不得套用 Linux TUN 验收结果 |
@@ -259,7 +259,7 @@ Validator 应返回稳定的错误码、JSON path、风险等级和修复提示�
 
 ### 9.9 第二阶段：代理图结构校验已接入（当前分支）
 
-新增 `server/internal/app/mihomo_graph.go`，在 YAML 语法校验之外，对生成和合并后的代理图执行结构化校验：
+新增 `Tony855/S5M-Master/server/internal/app/mihomo_graph.go`，在 YAML 语法校验之外，对生成和合并后的代理图执行结构化校验：
 
 - proxy 名称重复、与内置策略冲突；
 - proxy-group 名称重复、与 proxy/内置策略冲突；
