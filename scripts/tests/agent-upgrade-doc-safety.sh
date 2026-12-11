@@ -20,6 +20,8 @@ for legacy in (legacy_entry, legacy_server_entry):
     assert "exit 2" in legacy, "legacy controller installer entry must refuse execution"
     assert "S5M-Agent-SmartDNS.git" not in legacy, "Agent repository must not clone itself as controller source"
 assert "不在本仓库执行" in runbook and "Tony855/S5M-Master" in runbook
+deploy_section = runbook.split("## 3. Agent 节点部署（Docker）", 1)[1].split("## 4. Agent 与主控绑定", 1)[0]
+assert "/usr/local/sbin/s5m-agent-deploy" in deploy_section, "runbook must document the installed Agent deployment command"
 section = runbook.split("## 5. 升级、备份与失败处理", 1)[1].split("## 6. 发布与镜像来源", 1)[0]
 required_docs = [
     "scripts/deploy-agent.sh",
