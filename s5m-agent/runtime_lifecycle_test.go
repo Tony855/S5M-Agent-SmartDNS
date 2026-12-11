@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -352,3 +353,50 @@ func TestAgentLockedLifecycleRejectsStateChangingCommands(t *testing.T) {
 	}
 }
 
+
+
+func TestInterruptedManagedPendingStartupPersistsTerminalFailureReceipt(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+	digest := testRuntimeDigest('f')
+	smartDigest := testRuntimeDigest('e')
+	if err := beginAgentManagedPolicyApply(9, "interrupted-9", digest, smartDigest); err != nil { t.Fatal(err) }
+
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if state.Mode != agentRuntimeLocked || !state.FailedApplyReceiptPending ||
+		state.FailedApplyGeneration != 9 || state.FailedApplyRequestID != "interrupted-9" ||
+		state.FailedApplyPolicySHA256 != digest || state.FailedApplySmartDNSSHA256 != smartDigest ||
+		state.FailedApplyRollbackState != "not_attempted" ||
+		!strings.Contains(state.FailedApplyMessage, "restarted") {
+		t.Fatalf("interrupted Pending Apply was not durably converted to a terminal Locked receipt: %+v", state)
+	}
+	if err := acknowledgeAgentManagedPolicyFailure(9, "interrupted-9", digest, smartDigest); err != nil { t.Fatal(err) }
+	state, err = readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if state.Mode != agentRuntimeLocked || state.FailedApplyReceiptPending {
+		t.Fatalf("receipt ACK must clear only the retry latch and retain Locked: %+v", state)
+	}
+}
+
+func TestLockingManagedPendingPreservesExactFailureReceipt(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+	digest := testRuntimeDigest('d')
+	smartDigest := testRuntimeDigest('c')
+	if err := beginAgentManagedPolicyApply(5, "lock-pending-5", digest, smartDigest); err != nil { t.Fatal(err) }
+	if err := lockAgentRuntimeLifecycle("injected lifecycle integrity failure"); err != nil { t.Fatal(err) }
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if state.Mode != agentRuntimeLocked || !state.FailedApplyReceiptPending ||
+		state.FailedApplyGeneration != 5 || state.FailedApplyRequestID != "lock-pending-5" ||
+		state.FailedApplyPolicySHA256 != digest || state.FailedApplySmartDNSSHA256 != smartDigest ||
+		state.FailedApplyRollbackState != "not_attempted" ||
+		state.LockReason != "injected lifecycle integrity failure" {
+		t.Fatalf("locking discarded pending transaction identity or reason: %+v", state)
+	}
+	if err := beginAgentManagedPolicyApply(5, "replay-5", digest, smartDigest); err == nil {
+		t.Fatal("terminal failed generation must not be reusable")
+	}
+}
