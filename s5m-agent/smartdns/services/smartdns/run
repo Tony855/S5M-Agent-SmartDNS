@@ -17,6 +17,14 @@ trap terminate TERM INT
 wait_until_enabled() {
   while [ -f "$SMARTDNS_DISABLED" ]; do sleep 1; done
 }
+wait_for_lifecycle() {
+  if /app/s5m-agent --validate-data-plane-before-service; then return 0; fi
+  echo "Agent lifecycle or authorization Fence blocks SmartDNS; keeping resolver stopped" >&2
+  while ! /app/s5m-agent --validate-data-plane-before-service; do
+    sleep 2
+    wait_until_enabled
+  done
+}
 wait_for_ingress_proof() {
   if /app/s5m-agent --validate-smartdns-ingress-before-service; then return 0; fi
   echo "SmartDNS ingress proof is unavailable or stale; keeping the resolver stopped" >&2
@@ -36,23 +44,27 @@ start_smartdns() {
   SMARTDNS_PID=$!
 }
 
-# A fresh install starts with no proxy route and MATCH,REJECT. Do not start
-# SmartDNS until authenticated Master config provides a usable proxy egress.
+# Never expose the resolver before lifecycle, ingress and upstream checks pass.
 wait_until_enabled
+wait_for_lifecycle
 wait_for_ingress_proof
 wait_for_upstream_route
 start_smartdns
 
-# Stop if host ingress proof expires, SmartDNS is disabled, or the fail-closed
-# upstream route disappears.
+# Stop immediately on a live transition to Locked, a new revocation Fence,
+# stale ingress/upstream proofs, or an explicit SmartDNS disable request.
 while :; do
-  if ! kill -0 "$SMARTDNS_PID" 2>/dev/null; then wait "$SMARTDNS_PID"; exit $?; fi
-  sleep 5
+  if ! kill -0 "$SMARTDNS_PID" 2>/dev/null; then
+    if wait "$SMARTDNS_PID"; then exit 0; else status=$?; exit "$status"; fi
+  fi
+  sleep 2
   if [ -f "$SMARTDNS_DISABLED" ] ||
+     ! /app/s5m-agent --validate-data-plane-before-service ||
      ! /app/s5m-agent --validate-smartdns-ingress-before-service ||
      ! /app/s5m-agent --validate-smartdns-upstream-before-service; then
     stop_smartdns
     wait_until_enabled
+    wait_for_lifecycle
     wait_for_ingress_proof
     wait_for_upstream_route
     start_smartdns
