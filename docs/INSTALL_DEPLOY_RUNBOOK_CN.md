@@ -160,4 +160,4 @@ Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份、恢复和数
 - [Agent 一键部署与变量说明](AGENT-DEPLOYMENT.md)
 - [RouterOS 原生容器部署说明](ROUTEROS_NATIVE_AGENT_CN.md)
 - [Agent API 契约](AGENT_API_CONTRACT.md)
-- [PostgreSQL 维护与恢复实现](../server/internal/app/)
+- [PostgreSQL 维护与恢复实现](https://github.com/Tony855/S5M-Master/blob/main/server/POSTGRESQL.md)
