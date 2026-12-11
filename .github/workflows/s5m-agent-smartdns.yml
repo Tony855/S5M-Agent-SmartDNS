@@ -457,7 +457,7 @@ jobs:
           # The runner's default bridge is IPv4-only. Fake-IP IPv6 must be tested
           # in a namespace with a real IPv6 interface, not loopback-only IPv6.
           docker network create --ipv6 --subnet fd42:534d:5:1::/64 "$network" >/dev/null
-          docker run -d --name "$container" --restart no --no-healthcheck \
+          docker run -d --name "$container" --restart no \
             --network "$network" \
             --cap-add=NET_ADMIN \
             --device=/dev/net/tun:/dev/net/tun \
