@@ -469,6 +469,14 @@ jobs:
             -v "$data_dir:/data" \
             s5m-agent-smartdns:test >/dev/null
 
+          # Wait until first-install lifecycle state is durably initialized
+          # before adding agent.json; otherwise a bound volume without state
+          # must correctly initialize as Locked.
+          for attempt in $(seq 1 60); do
+            if docker exec "$container" test -s /data/.s5m-runtime-state.json; then break; fi
+            sleep 1
+          done
+          docker exec "$container" sh -ec 'grep -q ""mode":"bootstrap_direct"" /data/.s5m-runtime-state.json'
           # This runtime smoke test adds a bound-but-not-yet-managed Agent after
           # first-install lifecycle initialization; CI config is intentionally
           # permissive only for SmartDNS and keeps other traffic fail-closed.
