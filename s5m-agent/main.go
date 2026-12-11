@@ -3347,6 +3347,14 @@ func validateSmartDNSUpstreamRouteForDeploymentBeforeServiceStart() error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--validate-data-plane-before-service" {
+		if err := validateAgentDataPlaneStart(); err != nil {
+			fmt.Fprintf(os.Stderr, "Agent data-plane startup guard rejected service: %v\\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if len(os.Args) == 3 && os.Args[1] == "--check-controller-dns" {
 		if err := checkAgentControlPlaneDNS(os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
