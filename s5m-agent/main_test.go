@@ -2904,10 +2904,10 @@ func TestMergeConfigWithCentralURLKeepsCandidateWhenManagedRouteRecordCommitFail
 	binDir := filepath.Join(home, "bin")
 	if err := os.MkdirAll(binDir, 0700); err != nil { t.Fatal(err) }
 	fakeMihomo := filepath.Join(binDir, "mihomo")
-	if err := os.WriteFile(fakeMihomo, []byte("#!/bin/sh\\nexit 0\\n"), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(fakeMihomo, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil { t.Fatal(err) }
 
-	oldConfig := []byte("secret: old-secret\\ntun:\\n  enable: true\\n  route-exclude-address: []\\ndns:\\n  enable: true\\nrules:\\n  - MATCH,REJECT\\n")
-	newConfig := []byte("secret: incoming-secret\\ntun:\\n  enable: true\\n  route-exclude-address: []\\ndns:\\n  enable: true\\nrules:\\n  - DOMAIN,example.test,REJECT\\n  - MATCH,REJECT\\n")
+	oldConfig := []byte("secret: old-secret\ntun:\n  enable: true\n  route-exclude-address: []\ndns:\n  enable: true\nrules:\n  - MATCH,REJECT\n")
+	newConfig := []byte("secret: incoming-secret\ntun:\n  enable: true\n  route-exclude-address: []\ndns:\n  enable: true\nrules:\n  - DOMAIN,example.test,REJECT\n  - MATCH,REJECT\n")
 	mainPath := mihomoConfigPath()
 	if err := os.WriteFile(mainPath, oldConfig, 0600); err != nil { t.Fatal(err) }
 	if err := os.Mkdir(managedRouteCIDRsPath(), 0700); err != nil { t.Fatal(err) }
@@ -2915,6 +2915,9 @@ func TestMergeConfigWithCentralURLKeepsCandidateWhenManagedRouteRecordCommitFail
 	changed, err := mergeConfigWithCentralURL(newConfig, "https://203.0.113.8")
 	if err == nil || changed {
 		t.Fatalf("managed route record commit failure must be reported: changed=%v err=%v", changed, err)
+	}
+	if !strings.Contains(err.Error(), "保存动态主控地址记录失败") {
+		t.Fatalf("unexpected error before managed route record commit: %v", err)
 	}
 	got, readErr := os.ReadFile(mainPath)
 	if readErr != nil { t.Fatal(readErr) }
