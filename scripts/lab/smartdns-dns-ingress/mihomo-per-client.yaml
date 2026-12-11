@@ -1,4 +1,4 @@
-# Real Mihomo config matching server/internal/app/smartdns_mihomo.go.
+# Real Mihomo config matching Tony855/S5M-Master/server/internal/app/smartdns_mihomo.go.
 # SmartDNS connects to the loopback listeners; each is pinned to one outbound.
 mode: rule
 log-level: debug

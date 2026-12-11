@@ -55,7 +55,7 @@
 
 **重要限制：** 当前校验器只验证输入计划及其声明的 DNS 解析证据，不会自行执行 DNS 解析或验证该解析结果确实来自受信任 resolver；不会生成 nftables 规则，不会应用任何防火墙状态，也没有对计划签名。不能把“计划有效”当成“网络已隔离”。
 
-新增 Go 端点盘点器 `server/internal/app/mihomo_egress_extract.go`，从完整合并后的 Mihomo YAML 提取代理节点、远程 provider URL 和 DNS 上游候选。它只做配置盘点，不做 DNS 解析、HTTP 重定向追踪或防火墙应用。代理节点候选标记为可进入后续审批流程；provider 下载和普通 DNS 上游明确标记为不可直接加入 allowlist。普通 DNS 上游必须继续走 Mihomo 路由策略。provider 下载必须单独完成来源、重定向/CDN 与完整性约束后才能纳入独立的数据源策略。
+新增 Go 端点盘点器 `Tony855/S5M-Master/server/internal/app/mihomo_egress_extract.go`，从完整合并后的 Mihomo YAML 提取代理节点、远程 provider URL 和 DNS 上游候选。它只做配置盘点，不做 DNS 解析、HTTP 重定向追踪或防火墙应用。代理节点候选标记为可进入后续审批流程；provider 下载和普通 DNS 上游明确标记为不可直接加入 allowlist。普通 DNS 上游必须继续走 Mihomo 路由策略。provider 下载必须单独完成来源、重定向/CDN 与完整性约束后才能纳入独立的数据源策略。
 
 ## 5. 下一批实施顺序
 
