@@ -524,11 +524,11 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 
 
 
-// rollbackFailedSmartDNSEnable restores the durable disabled intent and asks
+// failClosedFailedSmartDNSEnable preserves the disabled intent and asks
 // s6 to stop a service whose first enable attempt did not complete. Cleanup
 // failures are joined with the initiating error: silently ignoring either one
 // can leave SmartDNS running or cause it to be started again after a restart.
-func rollbackFailedSmartDNSEnable(cause error, persistDisabled func(bool) error, stopService func() error) error {
+func failClosedFailedSmartDNSEnable(cause error, persistDisabled func(bool) error, stopService func() error) error {
 	if cause == nil {
 		cause = fmt.Errorf("SmartDNS 启用失败")
 	}
@@ -559,7 +559,7 @@ func ensureSmartDNSServiceStarted(wasEnabled bool) error {
 		// rerun the script and launch the actual SmartDNS daemon.
 		if err := smartDNSServiceRestart(); err != nil {
 			startErr := fmt.Errorf("重新启动 SmartDNS s6 服务失败: %w", err)
-			return rollbackFailedSmartDNSEnable(startErr, persistSmartDNSDisabled, smartDNSServiceStop)
+			return failClosedFailedSmartDNSEnable(startErr, persistSmartDNSDisabled, smartDNSServiceStop)
 		}
 		return nil
 	}
@@ -603,7 +603,7 @@ func applyAgentSmartDNSDisableTransition(
 var smartDNSRuntimeTransitionMu sync.Mutex
 
 // applyAgentSmartDNSEnabled changes Mihomo DNS and the SmartDNS daemon as one
-// recoverable operation. Enabling starts and verifies SmartDNS before Mihomo
+// guarded operation. Enabling starts and verifies SmartDNS before Mihomo
 // begins using it. Disabling commits the fallback Mihomo config before stopping
 // the daemon, and the marker survives container restarts.
 func applyAgentSmartDNSEnabled(enabled bool, mihomoYAML, smartDNSConfig []byte, centralURL string) error {
@@ -660,14 +660,14 @@ func applyAgentSmartDNSEnabledWithValidator(enabled bool, mihomoYAML, smartDNSCo
 		if !healthy {
 			healthErr := fmt.Errorf("SmartDNS 当前未达到目标运行模式的健康条件，未切换 Mihomo")
 			if !wasEnabled {
-				return rollbackFailedSmartDNSEnable(healthErr, persistSmartDNSDisabled, smartDNSServiceStop)
+				return failClosedFailedSmartDNSEnable(healthErr, persistSmartDNSDisabled, smartDNSServiceStop)
 			}
 			return healthErr
 		}
 		if err := applyTransaction(mihomoYAML, smartDNSConfig, centralURL); err != nil {
 			transactionErr := fmt.Errorf("启用 SmartDNS 的联合配置事务失败: %w", err)
 			if !wasEnabled {
-				return rollbackFailedSmartDNSEnable(transactionErr, persistSmartDNSDisabled, smartDNSServiceStop)
+				return failClosedFailedSmartDNSEnable(transactionErr, persistSmartDNSDisabled, smartDNSServiceStop)
 			}
 			return transactionErr
 		}
