@@ -865,7 +865,6 @@ func mergeConfigWithCentralURL(agentYml []byte, centralURL string) (bool, error)
 // configuration locks first and call this lock-held variant directly.
 func mergeConfigWithCentralURLLocked(agentYml []byte, centralURL string) (bool, error) {
 	mainPath := mihomoConfigPath()
-	previousPath := mainPath + ".previous"
 	nextCfg, err := validateMihomoConfigYAML(agentYml)
 	if err != nil {
 		return false, err
@@ -904,14 +903,9 @@ func mergeConfigWithCentralURLLocked(agentYml []byte, centralURL string) (bool, 
 	}
 	if string(oldNorm) == string(newNorm) {
 		// A matching runtime YAML may still need a reload after an interrupted
-		// apply. In that case create a fresh rollback point before returning
-		// changed=true; never let the caller restore a stale .previous file.
+		// apply. The caller owns the transaction lifecycle; this merge layer
+		// never creates a previous-config restore point.
 		needsApply := controllerConfigNeedsApply(agentYml)
-		if needsApply {
-			if err := atomicWriteFile(previousPath, oldData, 0600); err != nil {
-				return false, fmt.Errorf("备份待重载的 Mihomo 配置失败: %w", err)
-			}
-		}
 		if strings.TrimSpace(centralURL) != "" && len(managedCentralCIDRs) > 0 {
 			if err := writeManagedRouteCIDRs(managedCentralCIDRs); err != nil {
 				return false, fmt.Errorf("保存动态主控地址记录失败: %w", err)
@@ -919,9 +913,6 @@ func mergeConfigWithCentralURLLocked(agentYml []byte, centralURL string) (bool, 
 		}
 		// The controller hash is committed only after Mihomo reload succeeds.
 		return needsApply, nil
-	}
-	if err := atomicWriteFile(previousPath, oldData, 0600); err != nil {
-		return false, fmt.Errorf("备份旧 Mihomo 配置失败")
 	}
 	tmpPath := mainPath + ".tmp"
 	// Write the normalized configuration so the preserved local secret is
@@ -947,10 +938,7 @@ func mergeConfigWithCentralURLLocked(agentYml []byte, centralURL string) (bool, 
 	if strings.TrimSpace(centralURL) != "" {
 		if len(managedCentralCIDRs) > 0 {
 			if err := writeManagedRouteCIDRs(managedCentralCIDRs); err != nil {
-				if rollbackErr := rollbackConfigAfterReloadFailure(); rollbackErr != nil {
-					return false, fmt.Errorf("保存动态主控地址记录失败: %v；恢复旧运行配置失败: %w", err, rollbackErr)
-				}
-				return false, fmt.Errorf("保存动态主控地址记录失败，已恢复旧运行配置: %w", err)
+				return false, fmt.Errorf("保存动态主控地址记录失败，候选 Mihomo 配置已写入，交由上层事务处理: %w", err)
 			}
 		}
 		// The controller hash is committed only after Mihomo reload succeeds.
@@ -966,50 +954,6 @@ func persistControllerConfigAfterReload(config []byte, reload func() error, pers
 		return err
 	}
 	return persist(config)
-}
-
-func rollbackConfigFromPaths(mainPath string) error {
-	oldData, err := os.ReadFile(mainPath + ".previous")
-	if err != nil {
-		return fmt.Errorf("读取旧配置备份失败: %w", err)
-	}
-	if len(oldData) == 0 {
-		return fmt.Errorf("旧配置备份为空，拒绝覆盖当前配置")
-	}
-	return atomicWriteFile(mainPath, oldData, 0600)
-}
-
-func rollbackConfigAfterReloadFailure() error {
-	return rollbackConfigAtPath(mihomoConfigPath(), reloadMihomo)
-}
-
-// rollbackConfigAtPath keeps rollback behavior testable without a live Mihomo API.
-func rollbackConfigAtPath(configPath string, reload func() error) error {
-	return rollbackAndVerifyConfig(configPath, reload, func([]byte) error { return nil })
-}
-
-// rollbackAndVerifyConfig restores the previous file, reloads Mihomo and verifies it.
-func rollbackAndVerifyConfig(mainPath string, reload func() error, verify func([]byte) error) error {
-	if err := rollbackConfigFromPaths(mainPath); err != nil {
-		return fmt.Errorf("旧配置文件恢复失败: %w", err)
-	}
-	oldData, err := os.ReadFile(mainPath)
-	if err != nil {
-		return fmt.Errorf("旧配置文件已恢复但读取失败: %w", err)
-	}
-	if reload == nil {
-		return fmt.Errorf("旧配置文件已恢复但未提供 Mihomo 重载函数")
-	}
-	if err := reload(); err != nil {
-		return fmt.Errorf("旧配置文件已恢复但 Mihomo 重载失败: %w", err)
-	}
-	if verify == nil {
-		return fmt.Errorf("旧配置文件已恢复且已重载，但未提供运行规则验证函数")
-	}
-	if err := verify(oldData); err != nil {
-		return fmt.Errorf("旧配置文件已恢复且已重载，但运行规则验证失败: %w", err)
-	}
-	return nil
 }
 
 type mihomoRuntimeRule struct {

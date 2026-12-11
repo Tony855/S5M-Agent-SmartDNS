@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -662,94 +663,6 @@ func TestCompareMihomoRuntimeRulesStillRequiresSameOrderAndCount(t *testing.T) {
 	}
 }
 
-func TestRollbackAndVerifyConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("secret: new\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path+".previous", []byte("secret: old\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	reloaded, verified := false, false
-	err := rollbackAndVerifyConfig(path, func() error {
-		reloaded = true
-		return nil
-	}, func(data []byte) error {
-		verified = true
-		if !strings.Contains(string(data), "secret: old") {
-			t.Fatal("restored config not passed to verifier")
-		}
-		return nil
-	})
-	if err != nil || !reloaded || !verified {
-		t.Fatalf("err=%v reloaded=%v verified=%v", err, reloaded, verified)
-	}
-}
-
-func TestRollbackConfigFromPaths(t *testing.T) {
-	t.Run("restores previous config", func(t *testing.T) {
-		dir := t.TempDir()
-		path := filepath.Join(dir, "config.yaml")
-		current := []byte("rules:\\n  - MATCH,NewProxy\\n")
-		previous := []byte("rules:\\n  - MATCH,OldProxy\\n")
-		if err := os.WriteFile(path, current, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path+".previous", previous, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := rollbackConfigFromPaths(path); err != nil {
-			t.Fatalf("rollback: %v", err)
-		}
-		got, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != string(previous) {
-			t.Fatalf("restored config = %q, want %q", got, previous)
-		}
-	})
-	t.Run("missing backup preserves current config", func(t *testing.T) {
-		dir := t.TempDir()
-		path := filepath.Join(dir, "config.yaml")
-		current := []byte("rules:\\n  - MATCH,Current\\n")
-		if err := os.WriteFile(path, current, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := rollbackConfigFromPaths(path); err == nil {
-			t.Fatal("expected missing backup error")
-		}
-		got, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != string(current) {
-			t.Fatalf("current config changed: %q", got)
-		}
-	})
-	t.Run("empty backup preserves current config", func(t *testing.T) {
-		dir := t.TempDir()
-		path := filepath.Join(dir, "config.yaml")
-		current := []byte("rules:\\n  - MATCH,Current\\n")
-		if err := os.WriteFile(path, current, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path+".previous", nil, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := rollbackConfigFromPaths(path); err == nil {
-			t.Fatal("expected empty backup error")
-		}
-		got, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != string(current) {
-			t.Fatalf("current config changed: %q", got)
-		}
-	})
-}
-
 func TestPersistControllerConfigAfterReload(t *testing.T) {
 	config := []byte("candidate-config")
 	t.Run("reload failure does not persist hash", func(t *testing.T) {
@@ -1160,56 +1073,6 @@ func TestTrafficCounter(t *testing.T) {
 		t.Fatal("trafficCounter should reject string counters")
 	}
 }
-func TestRollbackConfigAfterReloadFailure(t *testing.T) {
-	t.Run("restores previous config atomically", func(t *testing.T) {
-		home := t.TempDir()
-		t.Setenv("MIHOMO_HOME", home)
-		mainPath := filepath.Join(home, "config.yaml")
-		previousPath := mainPath + ".previous"
-		current := []byte("secret: new-secret\ntun: {}\ndns: {}\n")
-		previous := []byte("secret: old-secret\ntun: {}\ndns: {}\n")
-		if err := os.WriteFile(mainPath, current, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(previousPath, previous, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := rollbackConfigAtPath(mainPath, func() error { return nil }); err != nil {
-			t.Fatalf("rollbackConfigAfterReloadFailure() error = %v", err)
-		}
-		got, err := os.ReadFile(mainPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != string(previous) {
-			t.Fatalf("restored config = %q, want %q", got, previous)
-		}
-		if _, err := os.Stat(mainPath + ".restore"); !os.IsNotExist(err) {
-			t.Fatalf("restore temporary file should be removed, stat error = %v", err)
-		}
-	})
-
-	t.Run("reports missing backup and preserves current config", func(t *testing.T) {
-		home := t.TempDir()
-		t.Setenv("MIHOMO_HOME", home)
-		mainPath := filepath.Join(home, "config.yaml")
-		current := []byte("secret: new-secret\ntun: {}\ndns: {}\n")
-		if err := os.WriteFile(mainPath, current, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := rollbackConfigAtPath(mainPath, func() error { t.Fatal("reload must not run without backup"); return nil }); err == nil {
-			t.Fatal("expected error when previous config backup is missing")
-		}
-		got, err := os.ReadFile(mainPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != string(current) {
-			t.Fatalf("current config changed after failed rollback: %q", got)
-		}
-	})
-}
-
 func TestPreserveMihomoSecret(t *testing.T) {
 	incoming := map[string]interface{}{"secret": "controller-supplied", "mode": "rule"}
 	current := map[string]interface{}{"secret": "local-secret"}
@@ -3031,6 +2894,41 @@ rules:
 	}
 	if _, statErr := os.Stat(mainPath + ".tmp"); !os.IsNotExist(statErr) {
 		t.Fatalf("route exclusion failure left a candidate file: stat err=%v", statErr)
+	}
+}
+
+func TestMergeConfigWithCentralURLKeepsCandidateWhenManagedRouteRecordCommitFails(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	t.Setenv("S5M_ROUTEROS", "1")
+	binDir := filepath.Join(home, "bin")
+	if err := os.MkdirAll(binDir, 0700); err != nil { t.Fatal(err) }
+	fakeMihomo := filepath.Join(binDir, "mihomo")
+	if err := os.WriteFile(fakeMihomo, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil { t.Fatal(err) }
+
+	oldConfig := []byte("secret: old-secret\ntun:\n  enable: true\n  route-exclude-address: []\ndns:\n  enable: true\nrules:\n  - MATCH,REJECT\n")
+	newConfig := []byte("secret: incoming-secret\ntun:\n  enable: true\n  route-exclude-address: []\ndns:\n  enable: true\nrules:\n  - DOMAIN,example.test,REJECT\n  - MATCH,REJECT\n")
+	mainPath := mihomoConfigPath()
+	if err := os.WriteFile(mainPath, oldConfig, 0600); err != nil { t.Fatal(err) }
+	if err := os.Mkdir(managedRouteCIDRsPath(), 0700); err != nil { t.Fatal(err) }
+
+	changed, err := mergeConfigWithCentralURL(newConfig, "https://203.0.113.8")
+	if err == nil || changed {
+		t.Fatalf("managed route record commit failure must be reported: changed=%v err=%v", changed, err)
+	}
+	if !strings.Contains(err.Error(), "保存动态主控地址记录失败") {
+		t.Fatalf("unexpected error before managed route record commit: %v", err)
+	}
+	got, readErr := os.ReadFile(mainPath)
+	if readErr != nil { t.Fatal(readErr) }
+	if bytes.Equal(got, oldConfig) {
+		t.Fatal("candidate config was automatically restored after managed route record failure")
+	}
+	if !bytes.Contains(got, []byte("DOMAIN,example.test,REJECT")) {
+		t.Fatalf("candidate config was not retained: %s", got)
+	}
+	if _, statErr := os.Lstat(mainPath + ".previous"); !os.IsNotExist(statErr) {
+		t.Fatalf("merge layer must not create previous-config restore files, stat err=%v", statErr)
 	}
 }
 

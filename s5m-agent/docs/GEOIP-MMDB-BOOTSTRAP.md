@@ -42,9 +42,10 @@ Mihomo home before inspecting or changing the database, then:
 3. Verifies the staged copy with SHA-256 and MaxMind format validation, flushes
    it, then atomically renames it to `Country.mmdb`.
 4. Leaves an existing database untouched if staging or verification fails.
-5. Keeps rollback copies of the previous database and version marker until the
-   candidate passes `mihomo -t`; validation, marker-write, or sync failure restores
-   the previous pair before the container exits.
+5. Never restores an older database or version marker. If the candidate has
+   already been installed and Mihomo validation, marker persistence, or readiness
+   status persistence fails, the candidate and failure diagnostics remain in place
+   and initialization exits nonzero.
 6. Runs `mihomo -t` against the exact persisted config and MMDB before any
    supervised Mihomo or SmartDNS service starts.
 
