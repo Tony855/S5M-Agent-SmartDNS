@@ -476,7 +476,7 @@ jobs:
             if docker exec "$container" test -s /data/.s5m-runtime-state.json; then break; fi
             sleep 1
           done
-          docker exec "$container" sh -ec 'grep -q ""mode":"bootstrap_direct"" /data/.s5m-runtime-state.json'
+          docker exec "$container" sh -ec 'grep -q bootstrap_direct /data/.s5m-runtime-state.json'
           # This runtime smoke test adds a bound-but-not-yet-managed Agent after
           # first-install lifecycle initialization; CI config is intentionally
           # permissive only for SmartDNS and keeps other traffic fail-closed.
