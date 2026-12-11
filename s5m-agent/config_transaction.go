@@ -524,10 +524,10 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 
 
 
-// failClosedFailedSmartDNSEnable preserves the disabled intent and asks
-// s6 to stop a service whose first enable attempt did not complete. Cleanup
-// failures are joined with the initiating error: silently ignoring either one
-// can leave SmartDNS running or cause it to be started again after a restart.
+// failClosedFailedSmartDNSEnable persists the disabled intent and asks s6 to
+// stop a service whose first enable attempt did not complete. This is safety
+// cleanup, not configuration rollback: no prior configuration bytes or service
+// state are restored. Cleanup failures are joined with the initiating error.
 func failClosedFailedSmartDNSEnable(cause error, persistDisabled func(bool) error, stopService func() error) error {
 	if cause == nil {
 		cause = fmt.Errorf("SmartDNS 启用失败")
