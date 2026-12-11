@@ -35,6 +35,7 @@ on:
       - "scripts/tests/deploy-s5m-agent-helper-bootstrap.sh"
       - "scripts/tests/deploy-s5m-agent-latest-menu.sh"
       - "scripts/host-ingress/**"
+      - "scripts/lab/smartdns-dns-ingress/**"
       - "scripts/host-egress/**"
       - "scripts/s5m-deploy.sh"
       - "scripts/tests/s5m-deploy-access-message.sh"
@@ -233,3 +234,9 @@ jobs:
           sudo install -o root -g root -m 0755 scripts/host-ingress/controller.py "$install_dir/controller.py"
           sudo install -o root -g root -m 0755 scripts/host-ingress/network-lifecycle.py "$install_dir/network-lifecycle.py"
           systemd-analyze verify scripts/host-ingress/s5m-agent-ingress.service scripts/host-ingress/s5m-agent-ingress.timer
+
+      - name: Validate extended DNS ingress lab utilities
+        run: |
+          python3 -m compileall -q scripts/lab/smartdns-dns-ingress
+          python3 -m unittest discover -s scripts/lab/smartdns-dns-ingress -p 'test_*.py'
+          bash -n scripts/lab/smartdns-dns-ingress/run-china-dot-outage.sh scripts/lab/smartdns-dns-ingress/run-shared-mode-mihomo-smartdns.sh scripts/lab/smartdns-dns-ingress/run-smartdns-ipv6-routed.sh scripts/lab/smartdns-dns-ingress/run-smartdns-tls-verify.sh
