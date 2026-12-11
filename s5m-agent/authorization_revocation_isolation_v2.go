@@ -176,6 +176,7 @@ func applyAuthorizationRevocationV2(event authorizationRevocationV2Event, identi
 	if err := validateAuthorizationRevocationV2Event(event,identity,now); err != nil { return receipt,err }
 	fence := authorizationRevocationV2Fence{EventID:event.EventID,AuthorizationRevision:event.AuthorizationRevision,RevokeEpoch:event.RevokeEpoch,RevokedProxyIDs:append([]int64(nil),event.RevokedProxyIDs...)}
 	if err := persistAuthorizationRevocationFenceV2(identity,fence); err != nil { return receipt,fmt.Errorf("persist durable revocation Fence before service stop: %w",err) }
+	lifecycleErr := lockAgentRuntimeLifecycle("Proxy authorization revoked; data plane remains Locked until a higher-generation repair is activated")
 	services := []string{"mihomo"}
 	if smartDNSFeatureSupported() { services = append(services,"smartdns") }
 	for _, service := range services {
@@ -183,6 +184,7 @@ func applyAuthorizationRevocationV2(event authorizationRevocationV2Event, identi
 	}
 	stopped, err := waitAuthorizationRevocationV2ProcessesStopped(timeout,list)
 	if err != nil { return receipt,err }
+	if lifecycleErr != nil { return receipt,fmt.Errorf("data plane was stopped but durable Agent lifecycle lock failed: %w",lifecycleErr) }
 	state, err := readAuthorizationRevocationFenceV2State()
 	if err != nil { return receipt,fmt.Errorf("re-read durable revocation Fence after isolation: %w",err) }
 	if state.Identity != identity || state.ActiveFence == nil ||
