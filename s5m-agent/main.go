@@ -2159,13 +2159,6 @@ func installMihomoKernelFiles(newPath, binaryPath string) error {
 	return nil
 }
 
-func replaceFileAtomically(sourcePath, destinationPath string) error {
-	// The source and destination must be on the same filesystem for rename to
-	// replace the destination atomically. All Mihomo update files are created
-	// beside the installed binary, so this holds for supported Linux targets.
-	return os.Rename(sourcePath, destinationPath)
-}
-
 func normalizeMachineID(data []byte) string {
 	id := strings.ToLower(strings.TrimSpace(string(data)))
 	if len(id) < 11 || len(id) > 32 {

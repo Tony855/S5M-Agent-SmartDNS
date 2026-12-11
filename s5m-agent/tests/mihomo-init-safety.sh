@@ -87,7 +87,7 @@ if run_init "$BAD_BACKUP"; then
 fi
 test "$(cat "$TMP/sentinel")" = sentinel
 
-# Symlinked kernel and rollback files must not be followed.
+# A symlinked installed kernel must not be followed.
 BAD_KERNEL="$TMP/bad-kernel"
 mkdir -p "$BAD_KERNEL"
 if MIHOMO_HOME="$BAD_KERNEL" MIHOMO_BIN="$TMP/kernel-link" DEFAULT_CONFIG_PATH="$TMP/default.yaml" LEGACY_CONFIG_PATH="$TMP/legacy/config.yaml" sh -c 'ln -s "$1" "$2"' _ "$TMP/sentinel" "$TMP/kernel-link"; then :; fi
@@ -96,11 +96,14 @@ if MIHOMO_HOME="$BAD_KERNEL" MIHOMO_BIN="$TMP/kernel-link" DEFAULT_CONFIG_PATH="
   exit 1
 fi
 rm -f "$TMP/kernel-link"
-ln -s "$TMP/sentinel" "$TMP/kernel-link.previous"
-if MIHOMO_HOME="$BAD_KERNEL" MIHOMO_BIN="$TMP/kernel-link" DEFAULT_CONFIG_PATH="$TMP/default.yaml" LEGACY_CONFIG_PATH="$TMP/legacy/config.yaml" sh "$INIT"; then
-  echo "symlinked rollback kernel unexpectedly accepted" >&2
-  exit 1
-fi
+CANDIDATE_KERNEL="$TMP/kernel-candidate"
+printf 'candidate-kernel\n' > "$CANDIDATE_KERNEL"
+chmod 0755 "$CANDIDATE_KERNEL"
+printf 'stale-previous-kernel\n' > "$CANDIDATE_KERNEL.previous"
+chmod 0755 "$CANDIDATE_KERNEL.previous"
+MIHOMO_HOME="$BAD_KERNEL" MIHOMO_BIN="$CANDIDATE_KERNEL" DEFAULT_CONFIG_PATH="$TMP/default.yaml" LEGACY_CONFIG_PATH="$TMP/legacy/config.yaml" sh "$INIT"
+test "$(cat "$CANDIDATE_KERNEL")" = candidate-kernel
+test "$(cat "$CANDIDATE_KERNEL.previous")" = stale-previous-kernel
 test "$(cat "$TMP/sentinel")" = sentinel
 
 echo "Mihomo persistent-volume initialization safety tests passed."

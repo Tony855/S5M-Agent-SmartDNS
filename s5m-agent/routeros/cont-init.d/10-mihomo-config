@@ -4,7 +4,6 @@ set -eu
 MIHOMO_HOME="${MIHOMO_HOME:-/data}"
 CONFIG_PATH="${MIHOMO_HOME}/config.yaml"
 MIHOMO_BIN="${MIHOMO_HOME}/bin/mihomo"
-MIHOMO_BACKUP="${MIHOMO_BIN}.previous"
 MIHOMO_INITIAL_BIN="${MIHOMO_INITIAL_BIN:-/usr/local/bin/mihomo.initial}"
 DEFAULT_CONFIG_PATH="${DEFAULT_CONFIG_PATH:-/app/default-config.yaml}"
 
@@ -55,9 +54,8 @@ mkdir -p "${MIHOMO_HOME}/bin" "${MIHOMO_HOME}/etc"
 [ -d "${MIHOMO_HOME}/etc" ] && [ ! -L "${MIHOMO_HOME}/etc" ] || { echo "Mihomo 配置目录无效" >&2; exit 1; }
 chmod 0700 "${MIHOMO_HOME}" "${MIHOMO_HOME}/bin" "${MIHOMO_HOME}/etc"
 
-# Persistent volumes are untrusted input: never follow symlinks for executable,
-# rollback, or configuration paths.
-for path in "${MIHOMO_BIN}" "${MIHOMO_BACKUP}" "${CONFIG_PATH}"; do
+# Persistent volumes are untrusted input: never follow symlinks for executable or configuration paths.
+for path in "${MIHOMO_BIN}" "${CONFIG_PATH}"; do
   [ ! -L "$path" ] || { echo "拒绝符号链接数据文件：$path" >&2; exit 1; }
 done
 if [ -e "${MIHOMO_BIN}" ] && [ ! -f "${MIHOMO_BIN}" ]; then
@@ -67,18 +65,6 @@ fi
 if [ -e "${CONFIG_PATH}" ] && [ ! -f "${CONFIG_PATH}" ]; then
   echo "Mihomo 配置不是普通文件，拒绝启动" >&2
   exit 1
-fi
-
-# Roll back an interrupted kernel update before starting either service.
-if [ -e "${MIHOMO_BACKUP}" ]; then
-  if [ -f "${MIHOMO_BACKUP}" ] && [ -x "${MIHOMO_BACKUP}" ]; then
-    mv -f "${MIHOMO_BACKUP}" "${MIHOMO_BIN}"
-    chmod 0700 "${MIHOMO_BIN}"
-    echo "已恢复上一次 Mihomo 内核"
-  else
-    echo "Mihomo 旧内核备份不可执行或不是普通文件，拒绝自动覆盖" >&2
-    exit 1
-  fi
 fi
 
 # Seed the persistent kernel only on first boot; use a unique temporary file.

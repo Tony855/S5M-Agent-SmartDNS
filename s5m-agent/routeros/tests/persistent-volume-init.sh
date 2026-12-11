@@ -54,11 +54,13 @@ if run_init "$BAD_BIN"; then
 fi
 BAD_BACKUP="$TMP/bad-backup"
 mkdir -p "$BAD_BACKUP/bin"
+printf 'candidate-routeros-kernel\n' > "$BAD_BACKUP/bin/mihomo"
+chmod 0700 "$BAD_BACKUP/bin/mihomo"
 ln -s "$TMP/sentinel" "$BAD_BACKUP/bin/mihomo.previous"
-if run_init "$BAD_BACKUP"; then
-  echo "symlinked rollback binary unexpectedly accepted" >&2
-  exit 1
-fi
+run_init "$BAD_BACKUP"
+test "$(cat "$BAD_BACKUP/bin/mihomo")" = candidate-routeros-kernel
+test -L "$BAD_BACKUP/bin/mihomo.previous"
+test "$(cat "$TMP/sentinel")" = "attacker-controlled sentinel"
 
 
 BAD_DIR="$TMP/bad-dir"
