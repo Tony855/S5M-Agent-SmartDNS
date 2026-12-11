@@ -794,7 +794,6 @@ jobs:
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/smartdns.conf" "$data_dir/smartdns.conf"
           sed -i "s/^log-level info$/log-level debug/" "$data_dir/smartdns.conf"
 
-          chmod 0600 "$data_dir/agent.json"
 
           # Match production TUN permissions for the default TUN-enabled image.
           sudo modprobe tun || true
@@ -833,7 +832,7 @@ jobs:
             exit 1
           fi
           # Model a completed binding only after first-install state is durable.
-          printf '%s\\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
+          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
           chmod 0600 "$data_dir/agent.json"
 
           for attempt in $(seq 1 60); do
