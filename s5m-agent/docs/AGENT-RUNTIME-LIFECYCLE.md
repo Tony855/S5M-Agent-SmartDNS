@@ -31,8 +31,8 @@ protections are not.
 - `managed_pending`: Agent is bound or has received a policy, but the policy
   is not yet committed and acknowledged. The prior safe mode remains active.
 - `managed`: a validated policy generation is active and acknowledged.
-- `managed_recovery`: a previously managed policy is being restored; managed
-  traffic remains fail-closed until recovery succeeds.
+- `managed_recovery`: reserved for explicit operator-directed recovery workflows;
+  it must never restore a previous configuration automatically.
 - `locked`: state or policy integrity cannot be established; no Bootstrap
   fallback is permitted.
 
@@ -41,10 +41,8 @@ Allowed transitions:
 ```text
 clean install -> bootstrap_direct
 bootstrap_direct -> managed_pending -> managed
-managed -> managed_recovery -> managed
-managed_recovery -> locked
 managed -> locked
-locked -> managed_pending (only after trusted repair with valid monotonic generation)
+locked -> managed_pending (only after trusted repair with a valid higher generation)
 ```
 
 There is deliberately no transition from managed, managed_recovery, or locked
@@ -89,11 +87,11 @@ The Master must persist Applied and Activated as separate states. A successful
 WebSocket write, database save, or Agent-local file commit is not a substitute
 for the corresponding remote acknowledgement.
 
-A failed or rolled-back generation remains consumed. The highest-seen
-generation must never be lowered or reused. Restoring LKG restores the prior
-active policy, not the generation counter. Returning to Managed after rollback
-requires verifying the restored bytes against the recorded LKG SHA-256 and
-generation; if proof is missing or mismatched, enter Locked.
+A failed generation remains consumed. The highest-seen generation must never
+be lowered or reused. LKG digests are diagnostic evidence only and are never
+used to restore old configuration automatically. A correction is a new, higher
+generation; until it is fully validated, acknowledged and activated, the Agent
+remains Locked and user traffic remains fail-closed.
 
 ## Image-specific behavior
 
@@ -165,8 +163,9 @@ For all three variants:
 - valid apply commits a generation and receives a matching ACK
 - forced-proxy node loss, DNS failure, unknown client identity, missing proxy
   group member, and malformed policy fail closed
-- restart/power-loss at every transaction boundary restores the previous
-  generation or locks safely
+- restart/power-loss at every transaction boundary preserves the candidate and
+  diagnostics, records a terminal failed receipt, and remains Locked without
+  restoring an older generation
 - corrupt/missing state after a prior Managed activation never reopens Bootstrap
 - Master payload cannot clear the activation latch or lower the generation
 
