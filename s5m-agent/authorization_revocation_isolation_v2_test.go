@@ -1,0 +1,106 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"reflect"
+	"testing"
+	"time"
+)
+
+func isolationV2TestIdentity() authorizationRevocationV2Identity {
+	return authorizationRevocationV2Identity{AgentID:"123e4567-e89b-42d3-a456-426614174100",MachineCode:"router-001"}
+}
+
+func isolationV2TestEvent(now time.Time) authorizationRevocationV2Event {
+	return authorizationRevocationV2Event{
+		EventID:"123e4567-e89b-42d3-a456-426614174101",
+		AgentID:"123e4567-e89b-42d3-a456-426614174100",
+		MachineCode:"router-001",
+		EventType:"authorization_revoked",
+		RevokeEpoch:3,
+		AuthorizationRevision:8,
+		RevokedProxyIDs:[]int64{11,22},
+		LeaseToken:"123e4567-e89b-42d3-a456-426614174102",
+		LeaseExpiresAt:now.Add(2*time.Minute).Format(time.RFC3339Nano),
+	}
+}
+
+func TestApplyAuthorizationRevocationV2StopsServicesAndPersistsProof(t *testing.T) {
+	t.Setenv("MIHOMO_HOME",t.TempDir())
+	now:=time.Date(2026,12,11,12,0,0,0,time.UTC)
+	event:=isolationV2TestEvent(now)
+	identity:=isolationV2TestIdentity()
+	var stopped []string
+	stop:=func(service string)error{stopped=append(stopped,service);return nil}
+	list:=func()([]string,error){return nil,nil}
+	receipt,err:=applyAuthorizationRevocationV2(event,identity,now,stop,list,2*time.Second)
+	if err!=nil{t.Fatal(err)}
+	want:=[]string{"mihomo"}
+	if smartDNSFeatureSupported(){want=append(want,"smartdns")}
+	if !reflect.DeepEqual(stopped,want){t.Fatalf("stopped services=%v, want %v",stopped,want)}
+	if !reflect.DeepEqual(receipt.StoppedServices,want){t.Fatalf("receipt services=%v, want %v",receipt.StoppedServices,want)}
+	if !receipt.Isolated||receipt.EventID!=event.EventID||receipt.AgentID!=identity.AgentID||receipt.RevokeEpoch!=event.RevokeEpoch||receipt.AuthorizationRevision!=event.AuthorizationRevision{
+		t.Fatalf("receipt identity mismatch: %+v",receipt)
+	}
+	if err:=checkAuthorizationRevocationFenceV2(identity);!errors.Is(err,errAuthorizationRevocationFenceV2Active){t.Fatalf("active Fence guard=%v",err)}
+	persisted,err:=readAuthorizationRevocationV2Receipt()
+	if err!=nil{t.Fatal(err)}
+	if persisted.IsolationSHA256!=receipt.IsolationSHA256||persisted.LeaseToken!=event.LeaseToken{t.Fatalf("persisted receipt mismatch: %+v",persisted)}
+	info,err:=os.Stat(authorizationRevocationV2ReceiptPath())
+	if err!=nil{t.Fatal(err)}
+	if info.Mode().Perm()!=0600{t.Fatalf("receipt permissions=%o, want 0600",info.Mode().Perm())}
+}
+
+func TestAuthorizationRevocationV2StopFailureLeavesFenceAndNoReceipt(t *testing.T) {
+	t.Setenv("MIHOMO_HOME",t.TempDir())
+	now:=time.Now().UTC()
+	event:=isolationV2TestEvent(now)
+	identity:=isolationV2TestIdentity()
+	_,err:=applyAuthorizationRevocationV2(event,identity,now,func(string)error{return errors.New("s6-svc failed")},func()([]string,error){return nil,nil},time.Second)
+	if err==nil{t.Fatal("service stop failure accepted")}
+	if err:=checkAuthorizationRevocationFenceV2(identity);!errors.Is(err,errAuthorizationRevocationFenceV2Active){t.Fatalf("failed stop must retain active Fence: %v",err)}
+	if _,err:=readAuthorizationRevocationV2Receipt();!errors.Is(err,os.ErrNotExist){t.Fatalf("failed stop must not persist an isolation receipt: %v",err)}
+}
+
+func TestAuthorizationRevocationV2DoesNotAcknowledgeRunningProcesses(t *testing.T) {
+	t.Setenv("MIHOMO_HOME",t.TempDir())
+	now:=time.Now().UTC()
+	event:=isolationV2TestEvent(now)
+	identity:=isolationV2TestIdentity()
+	_,err:=applyAuthorizationRevocationV2(event,identity,now,func(string)error{return nil},func()([]string,error){return []string{"mihomo"},nil},time.Second)
+	if err==nil{t.Fatal("running Mihomo process was incorrectly acknowledged as isolated")}
+	if _,err:=readAuthorizationRevocationV2Receipt();!errors.Is(err,os.ErrNotExist){t.Fatalf("running process must not produce receipt: %v",err)}
+}
+
+func TestAuthorizationRevocationV2RejectsExpiredOrMismatchedEventBeforeFence(t *testing.T) {
+	for _,name:=range []string{"expired","wrong-agent","unsorted-proxy-ids"}{
+		t.Run(name,func(t *testing.T){
+			t.Setenv("MIHOMO_HOME",t.TempDir())
+			now:=time.Now().UTC()
+			event:=isolationV2TestEvent(now)
+			identity:=isolationV2TestIdentity()
+			switch name{
+			case "expired": event.LeaseExpiresAt=now.Add(-time.Second).Format(time.RFC3339Nano)
+			case "wrong-agent": event.AgentID="123e4567-e89b-42d3-a456-426614174199"
+			case "unsorted-proxy-ids": event.RevokedProxyIDs=[]int64{22,11}
+			}
+			called:=false
+			if _,err:=applyAuthorizationRevocationV2(event,identity,now,func(string)error{called=true;return nil},func()([]string,error){return nil,nil},time.Second);err==nil{
+				t.Fatal("invalid revocation event accepted")
+			}
+			if called{t.Fatal("invalid event reached service stop")}
+			if _,err:=readAuthorizationRevocationFenceV2State();!errors.Is(err,os.ErrNotExist){t.Fatalf("invalid event wrote a Fence: %v",err)}
+		})
+	}
+}
+
+func TestReadAuthorizationRevocationV2ReceiptRejectsSymlink(t *testing.T) {
+	home:=t.TempDir()
+	t.Setenv("MIHOMO_HOME",home)
+	path:=authorizationRevocationV2ReceiptPath()
+	target:=home+"/receipt-target"
+	if err:=os.WriteFile(target,[]byte("{}"),0600);err!=nil{t.Fatal(err)}
+	if err:=os.Symlink(target,path);err!=nil{t.Fatal(err)}
+	if _,err:=readAuthorizationRevocationV2Receipt();err==nil{t.Fatal("symlink receipt accepted")}
+}
