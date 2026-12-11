@@ -49,4 +49,16 @@ func TestValidateSmartDNSUpstreamRoute(t *testing.T) {
 			if err != nil { t.Fatalf("unexpected route validation error: %v", err) }
 		})
 	}
+}\n
+func TestSmartDNSUpstreamGuardKeepsResolverStoppedWhenAgentLocked(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+	policyDigest := strings.Repeat("a", 64)
+	if err := beginAgentManagedPolicyApply(1, "locked-smartdns-test", policyDigest, ""); err != nil { t.Fatal(err) }
+	if err := recordAgentManagedPolicyFailure(1, "locked-smartdns-test", policyDigest, "", "", "", "not_attempted", "forced locked-state test"); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(mihomoConfigPath(), []byte("proxies:\\n  - name: node-a\\nrules:\\n  - PROCESS-NAME,smartdns,node-a\\n  - MATCH,REJECT\\n"), 0600); err != nil { t.Fatal(err) }
+	err := validateSmartDNSUpstreamRouteBeforeServiceStart()
+	if err == nil || !strings.Contains(err.Error(), "Locked") {
+		t.Fatalf("SmartDNS startup guard must reject a Locked Agent, got %v", err)
+	}
 }
