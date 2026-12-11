@@ -277,6 +277,9 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
  }
  
 func validateSmartDNSUpstreamRouteBeforeServiceStart() error {
+	if err := validateAuthorizationRevocationFenceV2BeforeDataPlaneStart(); err != nil {
+		return fmt.Errorf("authorization revocation Fence blocks SmartDNS startup: %w", err)
+	}
 	if err := validateAgentDataPlaneStart(); err != nil {
 		return fmt.Errorf("SmartDNS lifecycle guard rejected startup: %w", err)
 	}
