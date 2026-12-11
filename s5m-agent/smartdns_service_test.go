@@ -35,6 +35,7 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.05")
+	runScript = strings.ReplaceAll(runScript, "sleep 2", "sleep 0.05")
 	cmd := exec.Command("sh", "-c", runScript)
 	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started, "STOPPED_FILE="+stopped)
 	if err := cmd.Start(); err != nil {

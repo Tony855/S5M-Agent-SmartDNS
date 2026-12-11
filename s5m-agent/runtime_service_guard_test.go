@@ -6,23 +6,39 @@ import (
 	"testing"
 )
 
-func TestAllMihomoVariantsUseLifecycleStartupGuard(t *testing.T) {
+func TestMihomoSupervisorsStopOnLiveLifecycleOrFenceChange(t *testing.T) {
 	for _, path := range []string{"services/mihomo/run", "routeros/services/mihomo/run"} {
 		data, err := os.ReadFile(path)
 		if err != nil { t.Fatalf("read %s: %v", path, err) }
-		if !strings.Contains(string(data), "--validate-data-plane-before-service") {
-			t.Errorf("%s does not enforce the durable lifecycle startup guard", path)
+		script := string(data)
+		for _, required := range []string{
+			"--validate-data-plane-before-service",
+			"while :; do",
+			"kill -TERM \"$MIHOMO_PID\"",
+			"sleep 2",
+		} {
+			if !strings.Contains(script, required) {
+				t.Errorf("%s missing live-isolation contract %q", path, required)
+			}
+		}
+		if strings.Contains(script, "\nexec ") {
+			t.Errorf("%s still replaces the supervisor with Mihomo", path)
 		}
 	}
 }
 
-func TestSmartDNSSupervisorUsesLifecycleGuardBeforeStarting(t *testing.T) {
+func TestSmartDNSSupervisorStopsOnLiveLifecycleOrFenceChange(t *testing.T) {
 	data, err := os.ReadFile("smartdns/services/smartdns/run")
 	if err != nil { t.Fatal(err) }
 	script := string(data)
-	guard := strings.Index(script, "/app/s5m-agent --validate-smartdns-upstream-before-service")
-	start := strings.Index(script, "\nstart_smartdns\n")
-	if guard < 0 || start < 0 || guard > start {
-		t.Fatal("SmartDNS supervisor must validate lifecycle before starting the resolver")
+	if strings.Count(script, "--validate-data-plane-before-service") < 3 {
+		t.Fatal("SmartDNS must check lifecycle before startup and continuously while running")
+	}
+	if !strings.Contains(script, "kill -TERM \"$SMARTDNS_PID\"") ||
+		!strings.Contains(script, "wait_for_lifecycle") {
+		t.Fatal("SmartDNS supervisor does not stop and wait through Locked/Fence state")
+	}
+	if strings.Contains(script, "\nexec ") {
+		t.Fatal("SmartDNS run script must remain a supervisor while the service is running")
 	}
 }
