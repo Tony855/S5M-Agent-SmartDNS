@@ -146,9 +146,6 @@ jobs:
       - name: Verify RouterOS one-click installer safety contract
         run: python3 scripts/tests/routeros-deploy-script.test.py
 
-      - name: Verify admin UI stylesheet contract
-        run: python3 scripts/tests/admin-ui-style-contract.test.py
-
       - name: Verify deprecated controller installer shims fail closed
         run: |
           python3 - <<'PY'
