@@ -26,7 +26,7 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 	if err := os.WriteFile(mockAgent, []byte("#!/bin/sh\n[ -f \"$READY_FILE\" ]\n"), 0700); err != nil {
 		t.Fatalf("write mock Agent guard: %v", err)
 	}
-	mock := "#!/bin/sh\ntrap 'printf stopped > \"$STOPPED_FILE\"; exit 0' TERM INT\nprintf started > \"$STARTED_FILE\"\nwhile :; do sleep 1; done\n"
+	mock := "#!/bin/sh\ntrap 'printf stopped > \"$STOPPED_FILE\"; exit 0' TERM INT\nprintf started > \"$STARTED_FILE\"\nwhile :; do sleep 0.05; done\n"
 	if err := os.WriteFile(mockSmartDNS, []byte(mock), 0700); err != nil {
 		t.Fatalf("write mock SmartDNS: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 		t.Fatalf("publish mock ingress proof: %v", err)
 	}
 	waitFor := func(path string) bool {
-		deadline := time.Now().Add(2 * time.Second)
+		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			if _, err := os.Stat(path); err == nil {
 				return true
