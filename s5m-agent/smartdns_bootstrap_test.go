@@ -51,7 +51,8 @@ func TestValidateSmartDNSUpstreamRoute(t *testing.T) {
 			if err != nil { t.Fatalf("unexpected route validation error: %v", err) }
 		})
 	}
-}\n
+}
+
 func TestSmartDNSUpstreamGuardKeepsResolverStoppedWhenAgentLocked(t *testing.T) {
 	t.Setenv("MIHOMO_HOME", t.TempDir())
 	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
