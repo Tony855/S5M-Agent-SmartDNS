@@ -938,7 +938,7 @@ func mergeConfigWithCentralURLLocked(agentYml []byte, centralURL string) (bool, 
 	if strings.TrimSpace(centralURL) != "" {
 		if len(managedCentralCIDRs) > 0 {
 			if err := writeManagedRouteCIDRs(managedCentralCIDRs); err != nil {
-				return false, fmt.Errorf("保存动态主控地址记录失败，候选 Mihomo 配置保留且未恢复旧配置: %w", err)
+				return false, fmt.Errorf("保存动态主控地址记录失败，候选 Mihomo 配置已写入，交由上层事务处理: %w", err)
 			}
 		}
 		// The controller hash is committed only after Mihomo reload succeeds.
