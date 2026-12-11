@@ -13,9 +13,11 @@ protections are not.
    policy generation has been validated, committed, activated, and acknowledged.
 4. Once `policy_activated=true`, no error, restart, missing file, or ordinary
    Master command may transition the Agent back to Bootstrap Direct.
-5. A managed policy failure restores the last known-good Managed generation.
-   If restoration is impossible, managed traffic fails closed; control-plane
-   registration/repair endpoints remain available.
+5. Every managed policy failure is terminal and fail-stop. The Agent must not
+   restore an older configuration, binary, generation, or last-known-good state.
+   It preserves the candidate/partial state and diagnostics, enters Locked, and
+   keeps the control plane available for an explicit higher-generation repair.
+   User traffic must remain fail-closed until that repair is validated and activated.
 6. Unknown, corrupt, missing, or downgraded lifecycle state must never grant
    direct egress. It enters a recovery/locked state until a trusted recovery
    action restores a valid state.
@@ -124,7 +126,7 @@ generation; if proof is missing or mismatched, enter Locked.
 - Bootstrap preserves RouterOS's existing WAN/NAT/DNS forwarding behavior;
   the container's control-plane lifecycle must not disrupt router forwarding.
 - Managed policy is applied only through the existing RouterOS integration
-  points, with explicit client/rule scope and rollback. Forced-proxy traffic
+  points, with explicit client/rule scope and fail-stop semantics. Forced-proxy traffic
   must not escape through the WAN when the proxy is unavailable.
 - AMD64 and ARM64 are separate required CI targets.
 
