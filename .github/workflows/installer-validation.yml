@@ -165,7 +165,6 @@ jobs:
       - name: Verify Compose management Web loopback binding
         run: bash scripts/tests/compose-web-bind.sh
 
-      - name: Verify Compose image reference overrides
 
       - name: Verify manual Agent upgrade fail-stop documentation
         run: bash scripts/tests/agent-upgrade-doc-safety.sh
