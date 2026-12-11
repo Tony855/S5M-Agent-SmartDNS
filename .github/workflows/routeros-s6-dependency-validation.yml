@@ -79,7 +79,7 @@ jobs:
           # This test validates the bound RouterOS runtime and s6 supervision, not the registration state.
           docker run --rm --platform "$PLATFORM" --entrypoint /bin/sh \
             -v "$data_volume:/data" "s5m-agent-routeros-s6:$ARCH" \
-            -ec 'printf "%s\n" "{\"central_url\":\"https://master.invalid\",\"token\":\"ci-test-binding-token\"}" > /data/agent.json; chmod 0600 /data/agent.json'
+            -ec 'printf "%s\n" "{\"central_url\":\"https://master.invalid\",\"token\":\"ci-test-binding-token\"}" > /data/agent.json; printf "%s\n" "{\"schema_version\":2,\"mode\":\"managed\",\"ever_managed\":true,\"policy_activated\":true,\"generation\":1,\"applied_generation\":1,\"acknowledged_generation\":1,\"activated_generation\":1,\"policy_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"last_known_good_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"last_known_good_generation\":1,\"applied_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"capability\":\"routeros\"}" > /data/.s5m-runtime-state.json; chmod 0600 /data/agent.json /data/.s5m-runtime-state.json'
 
           docker run -d --platform "$PLATFORM" --name "$container" --restart no \
             -v "$data_volume:/data" \

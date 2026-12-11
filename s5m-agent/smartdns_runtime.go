@@ -277,12 +277,8 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
  }
  
 func validateSmartDNSUpstreamRouteBeforeServiceStart() error {
-	lifecycle, err := readAgentRuntimeLifecycleState()
-	if err != nil {
-		return fmt.Errorf("读取 Agent 生命周期状态失败，拒绝启动 SmartDNS: %w", err)
-	}
-	if lifecycle.Mode == agentRuntimeLocked {
-		return fmt.Errorf("Agent runtime is Locked; SmartDNS must remain stopped until a higher-generation repair is accepted")
+	if err := validateAgentDataPlaneStart(); err != nil {
+		return fmt.Errorf("SmartDNS lifecycle guard rejected startup: %w", err)
 	}
 	data, err := os.ReadFile(mihomoConfigPath())
 	if err != nil { return fmt.Errorf("读取 Mihomo 配置失败: %w", err) }

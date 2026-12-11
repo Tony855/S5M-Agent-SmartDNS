@@ -307,6 +307,9 @@ func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, sm
 		}
 		return fmt.Errorf("a different Agent policy transaction is already pending")
 	}
+	if state.Mode == agentRuntimeLocked && state.FailedApplyReceiptPending {
+		return fmt.Errorf("terminal failed Apply receipt must be acknowledged by Master before a higher-generation repair")
+	}
 	if generation == 0 || generation <= state.Generation {
 		return fmt.Errorf("policy generation must be strictly greater than the persisted generation")
 	}
@@ -315,6 +318,19 @@ func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, sm
 	}
 	if state.Mode == agentRuntimeBootstrapDirect && state.EverManaged {
 		return fmt.Errorf("Bootstrap Direct is permanently disabled after Managed activation")
+	}
+	if state.Mode == agentRuntimeLocked && state.FailedApplyGeneration > 0 {
+		// The exact terminal receipt has already been acknowledged by Master.
+		// Retire its identity only when a strictly higher repair generation is reserved.
+		state.FailedApplyReceiptPending = false
+		state.FailedApplyGeneration = 0
+		state.FailedApplyRequestID = ""
+		state.FailedApplyPolicySHA256 = ""
+		state.FailedApplySmartDNSSHA256 = ""
+		state.FailedApplyAppliedSHA256 = ""
+		state.FailedApplyAppliedSmartDNSSHA256 = ""
+		state.FailedApplyRollbackState = ""
+		state.FailedApplyMessage = ""
 	}
 	state.PendingFrom = state.Mode
 	state.LockReason = ""
@@ -546,6 +562,22 @@ func finalizeInterruptedAgentManagedPolicyApply(disposition, reason string) erro
 		state.Generation, state.PendingRequestID, state.PendingPolicySHA256,
 		state.PendingSmartDNSSHA256, appliedDigest, smartDNSSHA256, disposition, reason,
 	)
+}
+
+// validateAgentDataPlaneStart permits the supervised proxy process to start only
+// when the durable lifecycle state is in a traffic-authorized mode. Pending and
+// Locked states must never be restarted into an unverified candidate policy.
+func validateAgentDataPlaneStart() error {
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { return fmt.Errorf("cannot verify Agent lifecycle before data-plane startup: %w", err) }
+	switch state.Mode {
+	case agentRuntimeBootstrapDirect, agentRuntimeManaged:
+		return nil
+	case agentRuntimeManagedPending, agentRuntimeLocked:
+		return fmt.Errorf("Agent runtime is %s; data-plane service startup is forbidden until a higher-generation policy is activated", state.Mode)
+	default:
+		return fmt.Errorf("Agent runtime mode %q is not permitted to start the data plane", state.Mode)
+	}
 }
 
 func lockAgentRuntimeLifecycle(reason string) error {

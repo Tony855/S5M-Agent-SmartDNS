@@ -99,7 +99,14 @@ jobs:
           data="$(mktemp -d)"
           printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\noptions timeout:2 attempts:1\n' > "$data/resolv.conf"
           printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data/agent.json"
-          chmod 0600 "$data/agent.json"
+          # This runtime smoke fixture represents an already-activated Managed Agent.
+          # A bound volume without lifecycle state must now remain Locked and must not
+          # start Mihomo merely to satisfy a DNS smoke test.
+          policy_digest="$(printf 'ci-managed-policy' | sha256sum | awk '{print $1}')"
+          cat > "$data/.s5m-runtime-state.json" <<JSON
+          {"schema_version":2,"mode":"managed","ever_managed":true,"policy_activated":true,"generation":1,"applied_generation":1,"acknowledged_generation":1,"activated_generation":1,"policy_sha256":"$policy_digest","last_known_good_sha256":"$policy_digest","last_known_good_generation":1,"applied_sha256":"$policy_digest","capability":"no_smartdns"}
+          JSON
+          chmod 0600 "$data/agent.json" "$data/.s5m-runtime-state.json"
           cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; if [[ -n "${legacy_name:-}" ]]; then docker rm -f "$legacy_name" >/dev/null 2>&1 || true; fi; sudo rm -rf "$data" "${legacy_data:-}"; }
           trap cleanup EXIT
           bash scripts/tests/agent-empty-volume-registration.sh "${{ matrix.tag }}"
@@ -143,7 +150,8 @@ jobs:
           # This is an upgrade/migration fixture, not a first-boot registration test.
           # Preserve a binding token so health validation can proceed to DNS probes.
           cp "$data/agent.json" "$legacy_data/agent.json"
-          chmod 0600 "$legacy_data/agent.json"
+          cp "$data/.s5m-runtime-state.json" "$legacy_data/.s5m-runtime-state.json"
+          chmod 0600 "$legacy_data/agent.json" "$legacy_data/.s5m-runtime-state.json"
           cat > "$legacy_data/config.yaml" <<'YAML'
           secret: keep-existing-agent-secret
           allow-lan: true

@@ -61,7 +61,7 @@ func TestSmartDNSUpstreamGuardKeepsResolverStoppedWhenAgentLocked(t *testing.T) 
 	if err := recordAgentManagedPolicyFailure(1, "locked-smartdns-test", policyDigest, "", "", "", "not_attempted", "forced locked-state test"); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(mihomoConfigPath(), []byte("proxies:\n  - name: node-a\nrules:\n  - PROCESS-NAME,smartdns,node-a\n  - MATCH,REJECT\n"), 0600); err != nil { t.Fatal(err) }
 	err := validateSmartDNSUpstreamRouteBeforeServiceStart()
-	if err == nil || !strings.Contains(err.Error(), "Locked") {
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "locked") {
 		t.Fatalf("SmartDNS startup guard must reject a Locked Agent, got %v", err)
 	}
 }
