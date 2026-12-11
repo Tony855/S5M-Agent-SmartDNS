@@ -374,6 +374,19 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 		fmt.Println("检测到未完成的联合配置事务，已恢复上一次有效配置")
 	}
 
+	// Close an interrupted ManagedPending lifecycle before deleting the journal.
+	// A prepared record means the previous snapshot was successfully restored;
+	// a committed record means the candidate remains live and no rollback ran.
+	disposition := "not_attempted"
+	message := "Agent restarted during a committed Apply; candidate retained and runtime Locked"
+	if record.Phase == "prepared" {
+		disposition = "succeeded"
+		message = "Agent restarted during Apply; prior snapshot recovery completed and runtime Locked"
+	}
+	if err := finalizeInterruptedAgentManagedPolicyApply(disposition, message); err != nil {
+		return fmt.Errorf("persist interrupted Managed Apply terminal receipt: %w", err)
+	}
+
 	// The committed phase is durable before backup cleanup begins. On either
 	// path, only now is it safe to remove sidecars and then the journal.
 	for _, configPath := range []string{smartPath, mihomoPath, managedPath, controllerPath} {

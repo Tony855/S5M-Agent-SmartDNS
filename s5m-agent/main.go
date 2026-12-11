@@ -2693,28 +2693,17 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				_ = lockAgentRuntimeLifecycle("Master failed receipt does not match local pending transaction")
 				return recordAgentConfigSyncFailure(fmt.Errorf("主控端失败结果与本地 Pending 事务不匹配，Agent 已锁定"))
 			}
-			rollbackVerified := configResponse.RollbackState == "succeeded"
-			restoredDigest := ""
-			if rollbackVerified && lifecycleState.PendingFrom == agentRuntimeManaged {
-				currentConfig, readErr := configHashSource()
-				currentSmartDNSHash := ""
-				var smartErr error
-				if lifecycleState.LastKnownGoodSmartDNSSHA256 != "" {
-					var currentSmartDNS []byte
-					currentSmartDNS, smartErr = readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
-					if smartErr == nil { currentSmartDNSHash = controllerConfigHash(currentSmartDNS) }
-				}
-				if readErr != nil || smartErr != nil ||
-					controllerConfigHash(currentConfig) != lifecycleState.LastKnownGoodSHA256 ||
-					currentSmartDNSHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
-					rollbackVerified = false
-				} else {
-					restoredDigest = lifecycleState.LastKnownGoodSHA256
-				}
+			if err := recordAgentManagedPolicyFailure(
+				configResponse.ConfigGeneration, configRequestID, configResponse.SHA256,
+				configResponse.SmartDNSSHA256, configResponse.AppliedSHA256,
+				configResponse.SmartDNSAppliedSHA256, configResponse.RollbackState,
+				configResponse.Message,
+			); err != nil {
+				return recordAgentConfigSyncFailure(fmt.Errorf("持久化主控终态失败 Apply 收据失败，Agent 保持 Pending/Locked: %w", err))
 			}
-			if err := abortAgentManagedPolicyApply(rollbackVerified, restoredDigest); err != nil {
-				_ = lockAgentRuntimeLifecycle("cannot persist recovered failed Apply state")
-				return recordAgentConfigSyncFailure(fmt.Errorf("恢复失败事务状态失败，Agent 已锁定: %w", err))
+			if err := acknowledgeAgentManagedPolicyFailure(configResponse.ConfigGeneration, configRequestID,
+				configResponse.SHA256, configResponse.SmartDNSSHA256); err != nil {
+				return recordAgentConfigSyncFailure(fmt.Errorf("确认主控终态失败 Apply 收据失败，Agent 保持 Locked: %w", err))
 			}
 		case "config.unchanged":
 			if err := validateAgentUnchangedConfigForLifecycle(configResponse.ConfigGeneration, configResponse.SHA256, configResponse.SmartDNSSHA256); err != nil {

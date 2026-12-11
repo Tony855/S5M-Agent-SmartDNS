@@ -921,3 +921,57 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenSmartDNSHealthFail
 		t.Fatalf("SmartDNS snapshot was not restored: %q err=%v", got, readErr)
 	}
 }
+
+
+func TestPreparedRecoveryFinalizesPendingApplyAsRestoredFailureReceipt(t *testing.T) {
+	dir, _ := setupConfigTransactionFixture(t)
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+	digest := testRuntimeDigest('a')
+	if err := beginAgentManagedPolicyApply(3, "prepared-interrupted", digest, ""); err != nil { t.Fatal(err) }
+	record := configTransactionRecoveryRecord{
+		Version: 1, Phase: "prepared",
+		SmartDNS: transactionRecoveryFile{Data: []byte("previous-smartdns"), Existed: true},
+		Mihomo: transactionRecoveryFile{Data: []byte("previous-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{Data: []byte("previous-routes"), Existed: true},
+		Controller: transactionRecoveryFile{Data: []byte("previous-controller"), Existed: true},
+	}
+	writeRecoveryFixtureFile(t, filepath.Join(dir, "config.yaml"), []byte("candidate-mihomo"))
+	writeRecoveryFixtureFile(t, filepath.Join(dir, "smartdns.conf"), []byte("candidate-smartdns"))
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
+	if err := recoverInterruptedConfigTransactionBeforeServices(); err != nil { t.Fatal(err) }
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if state.Mode != agentRuntimeLocked || !state.FailedApplyReceiptPending ||
+		state.FailedApplyRequestID != "prepared-interrupted" || state.FailedApplyRollbackState != "succeeded" ||
+		state.FailedApplyAppliedSHA256 != controllerConfigHash([]byte("previous-controller")) ||
+		state.FailedApplyAppliedSmartDNSSHA256 != controllerConfigHash([]byte("previous-smartdns")) {
+		t.Fatalf("prepared recovery did not persist the exact terminal failure receipt: %+v", state)
+	}
+}
+
+func TestCommittedRecoveryFinalizesPendingApplyWithoutRollback(t *testing.T) {
+	dir, _ := setupConfigTransactionFixture(t)
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+	digest := testRuntimeDigest('b')
+	if err := beginAgentManagedPolicyApply(4, "committed-interrupted", digest, ""); err != nil { t.Fatal(err) }
+	record := configTransactionRecoveryRecord{
+		Version: 1, Phase: "committed",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{Data: []byte("previous-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{Data: []byte("previous-routes"), Existed: true},
+		Controller: transactionRecoveryFile{Data: []byte("previous-controller"), Existed: true},
+	}
+	writeRecoveryFixtureFile(t, filepath.Join(dir, "config.yaml"), []byte("committed-mihomo"))
+	writeRecoveryFixtureFile(t, filepath.Join(dir, "controller-config.yaml"), []byte("committed-controller-payload"))
+	writeRecoveryFixtureFile(t, filepath.Join(dir, "smartdns.conf"), []byte("committed-smartdns"))
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
+	if err := recoverInterruptedConfigTransaction(); err != nil { t.Fatal(err) }
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if state.Mode != agentRuntimeLocked || !state.FailedApplyReceiptPending ||
+		state.FailedApplyRequestID != "committed-interrupted" || state.FailedApplyRollbackState != "not_attempted" ||
+		state.FailedApplyAppliedSHA256 != controllerConfigHash([]byte("committed-controller-payload")) ||
+		state.FailedApplyAppliedSmartDNSSHA256 != controllerConfigHash([]byte("committed-smartdns")) {
+		t.Fatalf("committed recovery must retain candidate and persist a no-rollback receipt: %+v", state)
+	}
+}

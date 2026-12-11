@@ -53,6 +53,7 @@ type agentRuntimeLifecycleState struct {
 	FailedApplyAppliedSmartDNSSHA256 string `json:"failed_apply_applied_smartdns_sha256,omitempty"`
 	FailedApplyRollbackState string `json:"failed_apply_rollback_state,omitempty"`
 	FailedApplyMessage string `json:"failed_apply_message,omitempty"`
+	LockReason string `json:"lock_reason,omitempty"`
 	Capability string `json:"capability"`
 }
 
@@ -102,6 +103,9 @@ func validateAgentRuntimeLifecycleState(s agentRuntimeLifecycleState) error {
 	}
 	if s.ActivationReceiptPending && ((s.Mode != agentRuntimeManaged && s.Mode != agentRuntimeLocked) || s.ActivatedGeneration == 0 || s.LastActivatedRequestID == "" || s.PolicySHA256 == "") {
 		return fmt.Errorf("%w: activation receipt retry state is incomplete", errAgentRuntimeStateCorrupt)
+	}
+	if len(s.LockReason) > 2048 {
+		return fmt.Errorf("%w: lock reason exceeds size limit", errAgentRuntimeStateCorrupt)
 	}
 	if s.FailedApplyReceiptPending || s.FailedApplyGeneration > 0 || s.FailedApplyRequestID != "" {
 		if s.Mode != agentRuntimeLocked || s.FailedApplyGeneration == 0 ||
@@ -185,7 +189,12 @@ func writeAgentRuntimeLifecycleState(state agentRuntimeLifecycleState) error {
 func initializeAgentRuntimeLifecycleState() error {
 	if err := os.MkdirAll(mihomoHome(), 0700); err != nil { return err }
 	state, err := readAgentRuntimeLifecycleState()
-	if err == nil { return nil }
+	if err == nil {
+		if state.Mode == agentRuntimeManagedPending {
+			return finalizeInterruptedAgentManagedPolicyApply("not_attempted", "Agent restarted while a Managed Apply was pending; candidate retained and runtime Locked")
+		}
+		return nil
+	}
 	if !os.IsNotExist(err) { return fmt.Errorf("refusing to replace invalid Agent runtime state: %w", err) }
 	_, bindingErr := readSmartDNSFileNoFollow(filepath.Join(mihomoHome(), "agent.json"), 64<<10)
 	if bindingErr != nil && !os.IsNotExist(bindingErr) {
@@ -308,6 +317,7 @@ func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, sm
 		return fmt.Errorf("Bootstrap Direct is permanently disabled after Managed activation")
 	}
 	state.PendingFrom = state.Mode
+	state.LockReason = ""
 	state.Mode = agentRuntimeManagedPending
 	state.Generation = generation
 	state.PendingRequestID = requestID
@@ -444,6 +454,7 @@ func recordAgentManagedPolicyFailure(generation uint64, requestID, policyDigest,
 	state.FailedApplyAppliedSmartDNSSHA256 = appliedSmartDNSSHA256
 	state.FailedApplyRollbackState = disposition
 	state.FailedApplyMessage = message
+	state.LockReason = message
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
@@ -496,15 +507,64 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 	return writeAgentRuntimeLifecycleState(state)
 }
 
+func currentAgentAppliedDigests() (string, string) {
+	appliedDigest, smartDNSSHA256 := "", ""
+	if currentConfig, err := configHashSource(); err == nil {
+		appliedDigest = controllerConfigHash(currentConfig)
+	}
+	if smartDNSFeatureSupported() {
+		if currentSmartDNS, err := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10); err == nil && len(currentSmartDNS) > 0 {
+			smartDNSSHA256 = controllerConfigHash(currentSmartDNS)
+		}
+	}
+	return appliedDigest, smartDNSSHA256
+}
+
+// finalizeInterruptedAgentManagedPolicyApply closes an abandoned Pending
+// generation with a durable terminal receipt. The disposition describes only
+// whether the existing transaction recovery restored its prior snapshot;
+// this function never changes runtime files or attempts a restore.
+func finalizeInterruptedAgentManagedPolicyApply(disposition, reason string) error {
+	state, err := readAgentRuntimeLifecycleState()
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read lifecycle state for interrupted Apply: %w", err)
+	}
+	if state.Mode == agentRuntimeLocked && state.FailedApplyGeneration > 0 {
+		return nil // The exact terminal receipt is already durable.
+	}
+	if state.Mode != agentRuntimeManagedPending {
+		return nil
+	}
+	appliedDigest, smartDNSSHA256 := currentAgentAppliedDigests()
+	if strings.TrimSpace(reason) == "" {
+		reason = "Agent restarted while a Managed Apply was pending; runtime Locked"
+	}
+	return recordAgentManagedPolicyFailure(
+		state.Generation, state.PendingRequestID, state.PendingPolicySHA256,
+		state.PendingSmartDNSSHA256, appliedDigest, smartDNSSHA256, disposition, reason,
+	)
+}
+
 func lockAgentRuntimeLifecycle(reason string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
+	if strings.TrimSpace(reason) == "" { reason = "unspecified" }
+	if len(reason) > 2048 { reason = reason[:2048] }
+	if state.Mode == agentRuntimeManagedPending {
+		appliedDigest, smartDNSSHA256 := currentAgentAppliedDigests()
+		return recordAgentManagedPolicyFailure(
+			state.Generation, state.PendingRequestID, state.PendingPolicySHA256,
+			state.PendingSmartDNSSHA256, appliedDigest, smartDNSSHA256, "not_attempted", reason,
+		)
+	}
 	state.Mode = agentRuntimeLocked
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
 	state.PendingSmartDNSSHA256 = ""
-	if reason == "" { reason = "unspecified" }
-	_ = reason
+	state.LockReason = reason
 	return writeAgentRuntimeLifecycleState(state)
 }
