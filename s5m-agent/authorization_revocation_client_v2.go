@@ -211,14 +211,11 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 	if cfg.AgentID != "" && cfg.AgentID != identity.AgentID {
 		return errors.New("Master revocation identity conflicts with locally pinned agent_id")
 	}
-	if err := ensureAuthorizationRevocationFenceV2Identity(identity); err != nil {
-		return err
-	}
-	if err := persistAgentAuthorizationRevocationIdentity(cfg, bindingGeneration, identity); err != nil {
-		return err
-	}
 	if response.Type == "authorization_revocation.none" {
-		return nil
+		if err := ensureAuthorizationRevocationFenceV2Identity(identity); err != nil {
+			return err
+		}
+		return persistAgentAuthorizationRevocationIdentity(cfg, bindingGeneration, identity)
 	}
 
 	event := authorizationRevocationV2Event{
@@ -240,6 +237,11 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 	)
 	if err != nil {
 		return fmt.Errorf("apply durable authorization revocation isolation: %w", err)
+	}
+	// The active Fence and process-stop proof are durable before the local
+	// binding is updated; a crash in between therefore remains fail-closed.
+	if err := persistAgentAuthorizationRevocationIdentity(cfg, bindingGeneration, identity); err != nil {
+		return err
 	}
 	ackID := "revoke-ack-" + event.EventID
 	if err := writeAgentWSJSON(conn, map[string]any{
