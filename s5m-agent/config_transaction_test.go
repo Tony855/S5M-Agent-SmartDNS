@@ -800,12 +800,12 @@ func TestSmartDNSDisableTransitionFallbackFailureDoesNotPersistMarkerOrStop(t *t
 }
 
 
-func TestRollbackFailedSmartDNSEnableReportsBothCleanupFailures(t *testing.T) {
+func TestFailClosedFailedSmartDNSEnableReportsBothCleanupFailures(t *testing.T) {
 	startErr := errors.New("simulated start failure")
 	markerErr := errors.New("simulated disabled-marker fsync failure")
 	stopErr := errors.New("simulated s6 stop failure")
 	markerCalls, stopCalls := 0, 0
-	err := rollbackFailedSmartDNSEnable(
+	err := failClosedFailedSmartDNSEnable(
 		startErr,
 		func(disabled bool) error {
 			markerCalls++
@@ -822,10 +822,10 @@ func TestRollbackFailedSmartDNSEnableReportsBothCleanupFailures(t *testing.T) {
 	}
 }
 
-func TestRollbackFailedSmartDNSEnableSurfacesMarkerFailureEvenWhenStopSucceeds(t *testing.T) {
+func TestFailClosedFailedSmartDNSEnableSurfacesMarkerFailureEvenWhenStopSucceeds(t *testing.T) {
 	markerErr := errors.New("simulated marker persistence failure")
 	stopCalls := 0
-	err := rollbackFailedSmartDNSEnable(
+	err := failClosedFailedSmartDNSEnable(
 		errors.New("health check failed"),
 		func(bool) error { return markerErr },
 		func() error { stopCalls++; return nil },
