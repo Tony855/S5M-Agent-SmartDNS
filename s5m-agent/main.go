@@ -968,50 +968,6 @@ func persistControllerConfigAfterReload(config []byte, reload func() error, pers
 	return persist(config)
 }
 
-func rollbackConfigFromPaths(mainPath string) error {
-	oldData, err := os.ReadFile(mainPath + ".previous")
-	if err != nil {
-		return fmt.Errorf("读取旧配置备份失败: %w", err)
-	}
-	if len(oldData) == 0 {
-		return fmt.Errorf("旧配置备份为空，拒绝覆盖当前配置")
-	}
-	return atomicWriteFile(mainPath, oldData, 0600)
-}
-
-func rollbackConfigAfterReloadFailure() error {
-	return rollbackConfigAtPath(mihomoConfigPath(), reloadMihomo)
-}
-
-// rollbackConfigAtPath keeps rollback behavior testable without a live Mihomo API.
-func rollbackConfigAtPath(configPath string, reload func() error) error {
-	return rollbackAndVerifyConfig(configPath, reload, func([]byte) error { return nil })
-}
-
-// rollbackAndVerifyConfig restores the previous file, reloads Mihomo and verifies it.
-func rollbackAndVerifyConfig(mainPath string, reload func() error, verify func([]byte) error) error {
-	if err := rollbackConfigFromPaths(mainPath); err != nil {
-		return fmt.Errorf("旧配置文件恢复失败: %w", err)
-	}
-	oldData, err := os.ReadFile(mainPath)
-	if err != nil {
-		return fmt.Errorf("旧配置文件已恢复但读取失败: %w", err)
-	}
-	if reload == nil {
-		return fmt.Errorf("旧配置文件已恢复但未提供 Mihomo 重载函数")
-	}
-	if err := reload(); err != nil {
-		return fmt.Errorf("旧配置文件已恢复但 Mihomo 重载失败: %w", err)
-	}
-	if verify == nil {
-		return fmt.Errorf("旧配置文件已恢复且已重载，但未提供运行规则验证函数")
-	}
-	if err := verify(oldData); err != nil {
-		return fmt.Errorf("旧配置文件已恢复且已重载，但运行规则验证失败: %w", err)
-	}
-	return nil
-}
-
 type mihomoRuntimeRule struct {
 	Type    string `json:"type"`
 	Payload string `json:"payload"`
