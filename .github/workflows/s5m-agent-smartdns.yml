@@ -794,9 +794,6 @@ jobs:
           install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/smartdns.conf" "$data_dir/smartdns.conf"
           sed -i "s/^log-level info$/log-level debug/" "$data_dir/smartdns.conf"
 
-          # This runtime smoke test models an Agent that has completed Master binding.
-          # The separate empty-volume acceptance test above intentionally does not seed this file.
-          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
           chmod 0600 "$data_dir/agent.json"
 
           # Match production TUN permissions for the default TUN-enabled image.
@@ -818,6 +815,26 @@ jobs:
             -p 127.0.0.1::80/tcp \
             -v "$data_dir:/data" \
             s5m-agent-smartdns:arm64-test >/dev/null
+
+          # Wait for a genuinely unbound first-install volume to persist Bootstrap Direct.
+          # Injecting agent.json before lifecycle initialization is intentionally Locked.
+          lifecycle_ready=0
+          for attempt in $(seq 1 60); do
+            if docker exec "$container" test -s /data/.s5m-runtime-state.json &&
+               docker exec "$container" grep -q bootstrap_direct /data/.s5m-runtime-state.json; then
+              lifecycle_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$lifecycle_ready" != "1" ]]; then
+            echo "Agent did not persist the expected Bootstrap Direct lifecycle state" >&2
+            docker logs "$container" >&2 || true
+            exit 1
+          fi
+          # Model a completed binding only after first-install state is durable.
+          printf '%s\\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
+          chmod 0600 "$data_dir/agent.json"
 
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$container")"
