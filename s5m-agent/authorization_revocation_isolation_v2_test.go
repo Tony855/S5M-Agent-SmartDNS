@@ -31,6 +31,7 @@ func TestApplyAuthorizationRevocationV2StopsServicesAndPersistsProof(t *testing.
 	now:=time.Date(2026,12,11,12,0,0,0,time.UTC)
 	event:=isolationV2TestEvent(now)
 	identity:=isolationV2TestIdentity()
+	if err:=initializeAgentRuntimeLifecycleState();err!=nil{t.Fatal(err)}
 	var stopped []string
 	stop:=func(service string)error{stopped=append(stopped,service);return nil}
 	list:=func()([]string,error){return nil,nil}
@@ -57,6 +58,7 @@ func TestAuthorizationRevocationV2StopFailureLeavesFenceAndNoReceipt(t *testing.
 	now:=time.Now().UTC()
 	event:=isolationV2TestEvent(now)
 	identity:=isolationV2TestIdentity()
+	if err:=initializeAgentRuntimeLifecycleState();err!=nil{t.Fatal(err)}
 	_,err:=applyAuthorizationRevocationV2(event,identity,now,func(string)error{return errors.New("s6-svc failed")},func()([]string,error){return nil,nil},time.Second)
 	if err==nil{t.Fatal("service stop failure accepted")}
 	if err:=checkAuthorizationRevocationFenceV2(identity);!errors.Is(err,errAuthorizationRevocationFenceV2Active){t.Fatalf("failed stop must retain active Fence: %v",err)}
@@ -68,6 +70,7 @@ func TestAuthorizationRevocationV2DoesNotAcknowledgeRunningProcesses(t *testing.
 	now:=time.Now().UTC()
 	event:=isolationV2TestEvent(now)
 	identity:=isolationV2TestIdentity()
+	if err:=initializeAgentRuntimeLifecycleState();err!=nil{t.Fatal(err)}
 	_,err:=applyAuthorizationRevocationV2(event,identity,now,func(string)error{return nil},func()([]string,error){return []string{"mihomo"},nil},time.Second)
 	if err==nil{t.Fatal("running Mihomo process was incorrectly acknowledged as isolated")}
 	if _,err:=readAuthorizationRevocationV2Receipt();!errors.Is(err,os.ErrNotExist){t.Fatalf("running process must not produce receipt: %v",err)}
@@ -103,4 +106,12 @@ func TestReadAuthorizationRevocationV2ReceiptRejectsSymlink(t *testing.T) {
 	if err:=os.WriteFile(target,[]byte("{}"),0600);err!=nil{t.Fatal(err)}
 	if err:=os.Symlink(target,path);err!=nil{t.Fatal(err)}
 	if _,err:=readAuthorizationRevocationV2Receipt();err==nil{t.Fatal("symlink receipt accepted")}
+}
+
+func TestActiveAuthorizationRevocationFenceBlocksEveryDataPlaneStartupGuard(t *testing.T) {
+	t.Setenv("MIHOMO_HOME",t.TempDir())
+	identity:=isolationV2TestIdentity()
+	fence:=authorizationRevocationV2Fence{EventID:"123e4567-e89b-42d3-a456-426614174101",AuthorizationRevision:8,RevokeEpoch:3,RevokedProxyIDs:[]int64{11,22}}
+	if err:=persistAuthorizationRevocationFenceV2(identity,fence);err!=nil{t.Fatal(err)}
+	if err:=validateAuthorizationRevocationFenceV2BeforeDataPlaneStart();!errors.Is(err,errAuthorizationRevocationFenceV2Active){t.Fatalf("active Fence startup guard=%v",err)}
 }
