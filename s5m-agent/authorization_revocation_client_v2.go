@@ -54,9 +54,22 @@ func persistAgentAuthorizationRevocationIdentity(cfg *Config, bindingGeneration 
 		return errors.New("Agent binding changed while persisting revocation identity")
 	}
 	path := filepath.Join(mihomoHome(), "agent.json")
-	data, err := os.ReadFile(path)
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return fmt.Errorf("read local Agent binding: %w", err)
+		return fmt.Errorf("open local Agent binding without following links: %w", err)
+	}
+	file := os.NewFile(uintptr(fd), path)
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("stat local Agent binding: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		return errors.New("local Agent binding file type or permissions are unsafe")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
+	if err != nil || len(data) == 0 || len(data) > 1<<20 {
+		return errors.New("local Agent binding file is unreadable or exceeds size limit")
 	}
 	var current Config
 	if err := jsonUnmarshalStrictAgentConfig(data, &current); err != nil {
