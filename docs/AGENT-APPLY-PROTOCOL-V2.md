@@ -99,9 +99,9 @@ The Agent clears its durable activation-receipt retry latch only after validatin
 - Acknowledged: Master durably recorded the exact Applied result.
 - Activated: Agent persisted the acknowledged generation as the active Managed policy after all capability-specific gates passed.
 - Managed is permitted only when Applied = Acknowledged = Activated for the same generation and the active digest equals the verified last-known-good digest.
-- Failed first activation may return to Bootstrap Direct only if the Agent has never been Managed and rollback is proven.
-- After any prior Managed activation, failed recovery must restore and verify the exact last-known-good snapshot or enter Locked. No implicit unrestricted DIRECT fallback.
-- Rollback is a new, higher generation and a new transaction, never a generation rewind.
+- Every failed Apply, including a first activation, is terminal and enters Locked. It never returns to Bootstrap Direct and never restores a last-known-good configuration or generation.
+- Preserve candidate/partial state and diagnostics; keep the control plane available while user traffic remains fail-closed.
+- Operator correction is a new, higher generation and a new transaction. It is not a rollback or generation rewind.
 
 ## Required integration tests
 
@@ -112,8 +112,8 @@ The Agent clears its durable activation-receipt retry latch only after validatin
 5. Wrong Agent identity, request ID, generation, or digest.
 6. Generation replay and downgrade.
 7. Disconnect before apply, after apply, after ACK send, and after Master persistence.
-8. Restart with a pending journal and restart with corrupt journal.
-9. LKG restored and verified; LKG missing, corrupt, or digest-mismatched.
+8. Restart after process loss at each transaction boundary; verify the exact failed generation is recorded and the candidate is never reapplied.
+9. Candidate/partial state remains diagnosable; no LKG snapshot or older generation is restored.
 10. SmartDNS, No-SmartDNS, RouterOS AMD64 and ARM64 capability-specific gates.
 
 11. Activation receipt lost after local activation; reconnect retries the same request ID, generation and digest pair.
@@ -133,5 +133,5 @@ The Agent must durably record a terminal failed Apply receipt before sending `co
 - A mismatched generation, request ID, digest or disposition is rejected. A different generation cannot be applied while the runtime is `Locked`.
 - Duplicate terminal confirmations are idempotent. The durable failure identity remains available for subsequent reconnects.
 
-The Master protocol accepts `rollback_state=not_attempted` for a failed Apply when no automatic restoration was attempted. Existing terminal records using legacy `succeeded` or `failed` dispositions are replayed exactly as persisted; the Agent must never reinterpret an old receipt or reapply its candidate.
+The Master protocol accepts `rollback_state=not_attempted` for every failed Apply under the fail-stop contract. Existing terminal records using legacy `succeeded` or `failed` dispositions are replayed exactly as persisted; the Agent must never reinterpret an old receipt or reapply its candidate.
 
