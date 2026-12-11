@@ -13,9 +13,11 @@ protections are not.
    policy generation has been validated, committed, activated, and acknowledged.
 4. Once `policy_activated=true`, no error, restart, missing file, or ordinary
    Master command may transition the Agent back to Bootstrap Direct.
-5. A managed policy failure restores the last known-good Managed generation.
-   If restoration is impossible, managed traffic fails closed; control-plane
-   registration/repair endpoints remain available.
+5. Every managed policy failure is terminal and fail-stop. The Agent must not
+   restore an older configuration, binary, generation, or last-known-good state.
+   It preserves the candidate/partial state and diagnostics, enters Locked, and
+   keeps the control plane available for an explicit higher-generation repair.
+   User traffic must remain fail-closed until that repair is validated and activated.
 6. Unknown, corrupt, missing, or downgraded lifecycle state must never grant
    direct egress. It enters a recovery/locked state until a trusted recovery
    action restores a valid state.
@@ -29,8 +31,8 @@ protections are not.
 - `managed_pending`: Agent is bound or has received a policy, but the policy
   is not yet committed and acknowledged. The prior safe mode remains active.
 - `managed`: a validated policy generation is active and acknowledged.
-- `managed_recovery`: a previously managed policy is being restored; managed
-  traffic remains fail-closed until recovery succeeds.
+- `managed_recovery`: reserved for explicit operator-directed recovery workflows;
+  it must never restore a previous configuration automatically.
 - `locked`: state or policy integrity cannot be established; no Bootstrap
   fallback is permitted.
 
@@ -39,10 +41,8 @@ Allowed transitions:
 ```text
 clean install -> bootstrap_direct
 bootstrap_direct -> managed_pending -> managed
-managed -> managed_recovery -> managed
-managed_recovery -> locked
 managed -> locked
-locked -> managed_pending (only after trusted repair with valid monotonic generation)
+locked -> managed_pending (only after trusted repair with a valid higher generation)
 ```
 
 There is deliberately no transition from managed, managed_recovery, or locked
@@ -55,7 +55,7 @@ data directory. The record must include at least:
 
 - schema version and lifecycle state
 - immutable `ever_managed` / `policy_activated` latch
-- monotonically increasing highest-seen policy generation (never decreases, including after failed apply or rollback)
+- monotonically increasing highest-seen policy generation (never decreases, including after failed apply)
 - pending request ID and canonical Mihomo / optional SmartDNS digests
 - separate applied, Master-acknowledged, and activated generations
 - active policy digest and last-known-good policy digest plus LKG generation
@@ -64,9 +64,10 @@ data directory. The record must include at least:
   duplicate JSON keys, and unsupported schema versions
 
 The state must be written atomically with file and directory fsync. A policy
-generation is not active until the policy files, recovery journal, and state
-record are committed as one recoverable transaction. The activation latch must
-not be clearable by an ordinary configuration update.
+generation is not active until the policy files and lifecycle state record are
+durably committed and the required readiness checks pass. A failure never
+restores an older snapshot; it records a terminal failure and enters Locked.
+The activation latch must not be clearable by an ordinary configuration update.
 
 ## Apply transaction and acknowledgement ordering
 
@@ -87,11 +88,11 @@ The Master must persist Applied and Activated as separate states. A successful
 WebSocket write, database save, or Agent-local file commit is not a substitute
 for the corresponding remote acknowledgement.
 
-A failed or rolled-back generation remains consumed. The highest-seen
-generation must never be lowered or reused. Restoring LKG restores the prior
-active policy, not the generation counter. Returning to Managed after rollback
-requires verifying the restored bytes against the recorded LKG SHA-256 and
-generation; if proof is missing or mismatched, enter Locked.
+A failed generation remains consumed. The highest-seen generation must never
+be lowered or reused. LKG digests are diagnostic evidence only and are never
+used to restore old configuration automatically. A correction is a new, higher
+generation; until it is fully validated, acknowledged and activated, the Agent
+remains Locked and user traffic remains fail-closed.
 
 ## Image-specific behavior
 
@@ -124,7 +125,7 @@ generation; if proof is missing or mismatched, enter Locked.
 - Bootstrap preserves RouterOS's existing WAN/NAT/DNS forwarding behavior;
   the container's control-plane lifecycle must not disrupt router forwarding.
 - Managed policy is applied only through the existing RouterOS integration
-  points, with explicit client/rule scope and rollback. Forced-proxy traffic
+  points, with explicit client/rule scope and fail-stop semantics. Forced-proxy traffic
   must not escape through the WAN when the proxy is unavailable.
 - AMD64 and ARM64 are separate required CI targets.
 

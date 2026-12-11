@@ -603,7 +603,7 @@ func applyAgentSmartDNSDisableTransition(
 var smartDNSRuntimeTransitionMu sync.Mutex
 
 // applyAgentSmartDNSEnabled changes Mihomo DNS and the SmartDNS daemon as one
-// recoverable operation. Enabling starts and verifies SmartDNS before Mihomo
+// guarded operation. Enabling starts and verifies SmartDNS before Mihomo
 // begins using it. Disabling commits the fallback Mihomo config before stopping
 // the daemon, and the marker survives container restarts.
 func applyAgentSmartDNSEnabled(enabled bool, mihomoYAML, smartDNSConfig []byte, centralURL string) error {
