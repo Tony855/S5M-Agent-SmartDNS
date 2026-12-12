@@ -199,7 +199,12 @@ jobs:
             docker logs "$runtime_name" >&2 || true
             exit 1
           fi
-          docker exec "$runtime_name" sh -c 'mkdir -p /data && printf "%s\\\\n" "{\\\"central_url\\\":\\\"https://master.invalid\\\",\\\"token\\\":\\\"ci-test-binding-token\\\"}" > /data/agent.json && chmod 0600 /data/agent.json'
+          binding_file="$(mktemp)"
+          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$binding_file"
+          docker exec -i "$runtime_name" sh -c 'cat > /data/agent.json' < "$binding_file"
+          docker exec "$runtime_name" chmod 0600 /data/agent.json
+          rm -f "$binding_file"
+          docker exec "$runtime_name" /app/s5m-agent --validate-data-plane-before-service
           for attempt in $(seq 1 45); do
             state="$(docker inspect --format '{{.State.Status}}' "$runtime_name")"
             health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$runtime_name")"

@@ -35,6 +35,8 @@ import (
 type Config struct {
 	CentralURL string `json:"central_url"`
 	Token      string `json:"token"`
+	AgentID    string `json:"agent_id,omitempty"`
+	MachineCode string `json:"machine_code,omitempty"`
 }
 
 // Mihomo 配置目录统一由 MIHOMO_HOME 控制，默认使用持久化挂载目录 /data。
@@ -3000,6 +3002,12 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			return fmt.Errorf("未知的 WebSocket 命令响应类型: %s", commandEnvelope.Type)
 		}
 
+		// Authorization revocation is polled on this same authenticated,
+		// persistent control channel. A Locked data plane must not disable it.
+		if err := processAgentAuthorizationRevocationV2(conn, &cfg, bindingGeneration); err != nil {
+			return recordAgentConfigSyncFailure(fmt.Errorf("处理授权撤权事件失败: %w", err))
+		}
+
 		// Heartbeats on every cycle keep the socket alive; no HTTP status/config/command fallback.
 		time.Sleep(heartbeatInterval)
 	}
@@ -3541,7 +3549,7 @@ func main() {
 				http.Error(w, "创建 Agent 数据目录失败", http.StatusInternalServerError)
 				return
 			}
-			b, err := json.Marshal(Config{CentralURL: centralURL, Token: result.Token})
+			b, err := json.Marshal(Config{CentralURL: centralURL, Token: result.Token, MachineCode: machineID})
 			if err != nil {
 				http.Error(w, "序列化绑定配置失败", http.StatusInternalServerError)
 				return

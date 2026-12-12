@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -109,9 +111,13 @@ func TestReadAuthorizationRevocationV2ReceiptRejectsSymlink(t *testing.T) {
 }
 
 func TestActiveAuthorizationRevocationFenceBlocksEveryDataPlaneStartupGuard(t *testing.T) {
-	t.Setenv("MIHOMO_HOME",t.TempDir())
-	identity:=isolationV2TestIdentity()
-	fence:=authorizationRevocationV2Fence{EventID:"123e4567-e89b-42d3-a456-426614174101",AuthorizationRevision:8,RevokeEpoch:3,RevokedProxyIDs:[]int64{11,22}}
-	if err:=persistAuthorizationRevocationFenceV2(identity,fence);err!=nil{t.Fatal(err)}
-	if err:=validateAuthorizationRevocationFenceV2BeforeDataPlaneStart();!errors.Is(err,errAuthorizationRevocationFenceV2Active){t.Fatalf("active Fence startup guard=%v",err)}
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	identity := isolationV2TestIdentity()
+	binding, err := json.Marshal(Config{AgentID: identity.AgentID, MachineCode: identity.MachineCode})
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(home, "agent.json"), binding, 0600); err != nil { t.Fatal(err) }
+	fence := authorizationRevocationV2Fence{EventID: "123e4567-e89b-42d3-a456-426614174101", AuthorizationRevision: 8, RevokeEpoch: 3, RevokedProxyIDs: []int64{11, 22}}
+	if err := persistAuthorizationRevocationFenceV2(identity, fence); err != nil { t.Fatal(err) }
+	if err := validateAuthorizationRevocationFenceV2BeforeDataPlaneStart(); !errors.Is(err, errAuthorizationRevocationFenceV2Active) { t.Fatalf("active Fence startup guard=%v", err) }
 }
