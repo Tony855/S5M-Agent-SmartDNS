@@ -373,6 +373,20 @@ func applyAuthorizationRevocationFenceV2Clear(auth authorizationRevocationV2Clea
 	return writeAuthorizationRevocationFenceV2State(state)
 }
 
+// validateAuthorizationRevocationV2ClearApplyBinding requires a durably activated,
+// acknowledged higher-generation policy before a Master clear can remove the Fence.
+func validateAuthorizationRevocationV2ClearApplyBinding(auth authorizationRevocationV2ClearAuthorization, state agentRuntimeLifecycleState) error {
+	if state.Mode != agentRuntimeManaged || !state.PolicyActivated || state.ActivationReceiptPending ||
+		state.Generation != auth.ApplyGeneration || state.AppliedGeneration != auth.ApplyGeneration ||
+		state.AcknowledgedGeneration != auth.ApplyGeneration || state.ActivatedGeneration != auth.ApplyGeneration ||
+		state.LastActivatedRequestID != auth.ApplyTransactionID || state.PolicySHA256 == "" ||
+		state.PolicySHA256 != state.AppliedSHA256 || state.PolicySHA256 != state.LastKnownGoodSHA256 ||
+		state.LastKnownGoodGeneration != auth.ApplyGeneration {
+		return errors.New("authorization revocation v2 clear is not bound to the exact acknowledged and activated Apply generation")
+	}
+	return nil
+}
+
 // canonicalizeAuthorizationRevocationV2ProxyIDs returns a sorted copy and
 // rejects duplicates/non-positive IDs before a caller constructs the Fence.
 func canonicalizeAuthorizationRevocationV2ProxyIDs(ids []int64) ([]int64, error) {
