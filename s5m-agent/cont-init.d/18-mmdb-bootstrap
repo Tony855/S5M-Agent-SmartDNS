@@ -23,7 +23,7 @@ lock_owned=0
 
 lock_debug() {
   [ "${S5M_MMDB_LOCK_DEBUG:-0}" = "1" ] || return 0
-  printf 'GeoIP MMDB lock-debug: pid=%s %s\\n' "$" "$*" >&2
+  printf 'GeoIP MMDB lock-debug: pid=%s %s\n' "$" "$*" >&2
 }
 
 write_status() {
