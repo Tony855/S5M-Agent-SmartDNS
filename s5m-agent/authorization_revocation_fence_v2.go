@@ -65,6 +65,7 @@ type authorizationRevocationV2ClearAuthorization struct {
 	CurrentAuthorizationRevision     uint64 `json:"current_authorization_revision"`
 	GrantSetSHA256                   string `json:"grant_set_sha256"`
 	ApplyTransactionID               string `json:"apply_transaction_id"`
+	ApplyRequestID                   string `json:"apply_request_id"`
 	ApplyGeneration                  uint64 `json:"apply_generation"`
 	IssuedAt                          string `json:"issued_at"`
 	ExpiresAt                         string `json:"expires_at"`
