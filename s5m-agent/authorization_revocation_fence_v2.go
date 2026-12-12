@@ -380,7 +380,7 @@ func validateAuthorizationRevocationV2ClearApplyBinding(auth authorizationRevoca
 	if state.Mode != agentRuntimeManaged || !state.PolicyActivated || state.ActivationReceiptPending ||
 		state.Generation != auth.ApplyGeneration || state.AppliedGeneration != auth.ApplyGeneration ||
 		state.AcknowledgedGeneration != auth.ApplyGeneration || state.ActivatedGeneration != auth.ApplyGeneration ||
-		state.LastActivatedRequestID != auth.ApplyTransactionID || state.PolicySHA256 == "" ||
+		state.LastActivatedRequestID != auth.ApplyRequestID || state.PolicySHA256 == "" ||
 		state.PolicySHA256 != state.AppliedSHA256 || state.PolicySHA256 != state.LastKnownGoodSHA256 ||
 		state.LastKnownGoodGeneration != auth.ApplyGeneration {
 		return errors.New("authorization revocation v2 clear is not bound to the exact acknowledged and activated Apply generation")
