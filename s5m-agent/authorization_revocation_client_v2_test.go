@@ -151,3 +151,25 @@ func TestProcessAgentAuthorizationRevocationV2RejectsUnsupportedWireVersion(t *t
 		t.Fatalf("unsupported version must not create durable identity state: %v", err)
 	}
 }
+
+func TestAuthorizationRevocationV2ClearRequiresExactActivatedApply(t *testing.T) {
+	auth := validAuthorizationRevocationV2Clear()
+	state := agentRuntimeLifecycleState{
+		Mode: agentRuntimeManaged, PolicyActivated: true, EverManaged: true,
+		Generation: auth.ApplyGeneration, AppliedGeneration: auth.ApplyGeneration,
+		AcknowledgedGeneration: auth.ApplyGeneration, ActivatedGeneration: auth.ApplyGeneration,
+		LastKnownGoodGeneration: auth.ApplyGeneration, LastActivatedRequestID: auth.ApplyTransactionID,
+		PolicySHA256: strings.Repeat("a", 64), AppliedSHA256: strings.Repeat("a", 64),
+		LastKnownGoodSHA256: strings.Repeat("a", 64),
+	}
+	if err := validateAuthorizationRevocationV2ClearApplyBinding(auth, state); err != nil { t.Fatalf("valid activated Apply rejected: %v", err) }
+	cases := []struct{name string; mutate func(*agentRuntimeLifecycleState)}{
+		{"wrong generation", func(s *agentRuntimeLifecycleState){s.ActivatedGeneration++}},
+		{"wrong transaction", func(s *agentRuntimeLifecycleState){s.LastActivatedRequestID = "123e4567-e89b-42d3-a456-426614174099"}},
+		{"not managed", func(s *agentRuntimeLifecycleState){s.Mode = agentRuntimeLocked}},
+		{"activation receipt pending", func(s *agentRuntimeLifecycleState){s.ActivationReceiptPending = true}},
+		{"not acknowledged", func(s *agentRuntimeLifecycleState){s.AcknowledgedGeneration = 0}},
+		{"digest mismatch", func(s *agentRuntimeLifecycleState){s.AppliedSHA256 = strings.Repeat("b", 64)}},
+	}
+	for _, tc := range cases { t.Run(tc.name, func(t *testing.T){ got:=state; tc.mutate(&got); if err:=validateAuthorizationRevocationV2ClearApplyBinding(auth,got); err==nil { t.Fatal("invalid Apply binding accepted") } }) }
+}
