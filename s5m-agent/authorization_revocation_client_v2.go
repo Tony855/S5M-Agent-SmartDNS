@@ -182,6 +182,16 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 		RevokedProxyIDs []int64 `json:"revoked_proxy_ids"`
 		LeaseToken string `json:"lease_token"`
 		LeaseExpiresAt string `json:"lease_expires_at"`
+		ClearAuthorizationID string `json:"clear_authorization_id"`
+		SupersedesEventID string `json:"supersedes_event_id"`
+		SupersedesRevokeEpoch uint64 `json:"supersedes_revoke_epoch"`
+		SupersedesAuthorizationRevision uint64 `json:"supersedes_authorization_revision"`
+		CurrentAuthorizationRevision uint64 `json:"current_authorization_revision"`
+		GrantSetSHA256 string `json:"grant_set_sha256"`
+		ApplyTransactionID string `json:"apply_transaction_id"`
+		ApplyGeneration uint64 `json:"apply_generation"`
+		IssuedAt string `json:"issued_at"`
+		ExpiresAt string `json:"expires_at"`
 		Message string `json:"message"`
 	}
 	if err := readAgentWSJSONStrict(conn, &response, 30*time.Second); err != nil {
@@ -196,7 +206,7 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 	if response.Type == "error" {
 		return controllerWebSocketResponseError("authorization revocation poll", response.Message)
 	}
-	if response.Type != "authorization_revocation.none" && response.Type != "authorization_revoked" {
+	if response.Type != "authorization_revocation.none" && response.Type != "authorization_revoked" && response.Type != "authorization_revocation.clear" {
 		return fmt.Errorf("unexpected authorization revocation response type %q", response.Type)
 	}
 	localMachineCode, err := getMachineID()
@@ -221,6 +231,48 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 			return err
 		}
 		return persistAgentAuthorizationRevocationIdentity(cfg, bindingGeneration, identity)
+	}
+	if response.Type == "authorization_revocation.clear" {
+		auth := authorizationRevocationV2ClearAuthorization{
+			ProtocolVersion: response.ProtocolVersion,
+			ClearAuthorizationID: response.ClearAuthorizationID,
+			AgentID: response.AgentID,
+			MachineCode: response.MachineCode,
+			SupersedesEventID: response.SupersedesEventID,
+			SupersedesRevokeEpoch: response.SupersedesRevokeEpoch,
+			SupersedesAuthorizationRevision: response.SupersedesAuthorizationRevision,
+			CurrentAuthorizationRevision: response.CurrentAuthorizationRevision,
+			GrantSetSHA256: response.GrantSetSHA256,
+			ApplyTransactionID: response.ApplyTransactionID,
+			ApplyGeneration: response.ApplyGeneration,
+			IssuedAt: response.IssuedAt,
+			ExpiresAt: response.ExpiresAt,
+		}
+		lifecycle, err := readAgentRuntimeLifecycleState()
+		if err != nil { return fmt.Errorf("read Agent lifecycle before revocation clear: %w", err) }
+		if err := validateAuthorizationRevocationV2ClearApplyBinding(auth, lifecycle); err != nil { return err }
+		appliedDigest, smartDNSSHA256 := currentAgentAppliedDigests()
+		if appliedDigest != lifecycle.PolicySHA256 || smartDNSSHA256 != lifecycle.LastKnownGoodSmartDNSSHA256 {
+			return errors.New("authorization revocation v2 clear rejected: live config digest differs from the activated Apply")
+		}
+		if err := applyAuthorizationRevocationFenceV2Clear(auth, time.Now()); err != nil { return err }
+		ackID := "revoke-clear-ack-" + auth.ClearAuthorizationID
+		if err := writeAgentWSJSON(conn, map[string]any{
+			"type": "authorization_revocation.clear.ack", "protocol_version": 2, "id": ackID,
+			"clear_authorization_id": auth.ClearAuthorizationID,
+			"agent_id": auth.AgentID, "machine_code": auth.MachineCode,
+			"supersedes_event_id": auth.SupersedesEventID,
+			"supersedes_revoke_epoch": auth.SupersedesRevokeEpoch,
+			"supersedes_authorization_revision": auth.SupersedesAuthorizationRevision,
+			"current_authorization_revision": auth.CurrentAuthorizationRevision,
+			"apply_transaction_id": auth.ApplyTransactionID, "apply_generation": auth.ApplyGeneration,
+		}); err != nil { return fmt.Errorf("send revocation clear ACK: %w", err) }
+		var ack struct { ProtocolVersion int `json:"protocol_version"`; Type string `json:"type"`; ID string `json:"id"`; ClearAuthorizationID string `json:"clear_authorization_id"`; OK bool `json:"ok"`; Message string `json:"message"` }
+		if err := readAgentWSJSONStrict(conn, &ack, 30*time.Second); err != nil { return fmt.Errorf("read revocation clear ACK confirmation: %w", err) }
+		if ack.ProtocolVersion != 2 || ack.Type != "authorization_revocation.clear.acknowledged" || ack.ID != ackID || ack.ClearAuthorizationID != auth.ClearAuthorizationID || !ack.OK {
+			return fmt.Errorf("Master revocation clear ACK confirmation invalid: %s", ack.Message)
+		}
+		return nil
 	}
 
 	event := authorizationRevocationV2Event{
