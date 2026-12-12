@@ -162,7 +162,7 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 		return errors.New("Agent revocation WebSocket or config is nil")
 	}
 	requestID := fmt.Sprintf("revoke-poll-%d", time.Now().UnixNano())
-	if err := writeAgentWSJSON(conn, map[string]string{
+	if err := writeAgentWSJSON(conn, map[string]any{
 		"type": "authorization_revocation.poll",
 		"protocol_version": 2,
 		"id": requestID,
