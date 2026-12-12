@@ -20,6 +20,17 @@ LOCK_DIR="${MIHOMO_HOME}/.mmdb-bootstrap.lock"
 tmp=""
 previous_state=not_applicable
 lock_owned=0
+self_pid=""
+# Read the current shell PID from procfs using the shell builtin. This avoids
+# relying on shell-specific $ behavior when this script is launched by wrappers.
+if [ -r /proc/self/stat ]; then
+  IFS=' ' read -r self_pid _ < /proc/self/stat || true
+fi
+
+lock_debug() {
+  [ "${S5M_MMDB_LOCK_DEBUG:-0}" = "1" ] || return 0
+  printf 'GeoIP MMDB lock-debug: pid=%s %s\n' "$self_pid" "$*" >&2
+}
 
 write_status() {
   state="$1"
@@ -56,7 +67,8 @@ cleanup() {
   [ -z "$tmp" ] || rm -f "$tmp"
   if [ "$lock_owned" = "1" ]; then
     lock_pid="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
-    if [ "$lock_pid" = "$$" ]; then
+    lock_debug "cleanup owner=$lock_pid"
+    if [ "$lock_pid" = "$self_pid" ]; then
       rm -f "$LOCK_DIR/pid"
       rmdir "$LOCK_DIR" 2>/dev/null || true
     fi
@@ -69,11 +81,15 @@ trap 'exit 1' HUP INT TERM
 # Serialize startup/config-validation callers using atomic mkdir, available
 # in the minimal container image. A dead owner's lock is safely reclaimed.
 acquire_lock() {
+  case "$self_pid" in
+    ''|*[!0-9]*) printf 'GeoIP MMDB: unable to determine lock owner PID\n' >&2; return 1 ;;
+  esac
   attempt=0
   while [ "$attempt" -lt 120 ]; do
     if mkdir "$LOCK_DIR" 2>/dev/null; then
       lock_owned=1
-      printf '%s\n' "$$" >"$LOCK_DIR/pid" || {
+      lock_debug "acquired lock_dir=$LOCK_DIR"
+      printf '%s\n' "$self_pid" >"$LOCK_DIR/pid" || {
         rmdir "$LOCK_DIR" 2>/dev/null || true
         lock_owned=0
         return 1
@@ -83,10 +99,12 @@ acquire_lock() {
     fi
     if [ -d "$LOCK_DIR" ] && [ ! -L "$LOCK_DIR" ]; then
       lock_pid="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+      lock_debug "contended lock_dir=$LOCK_DIR owner=$lock_pid"
       case "$lock_pid" in
         ''|*[!0-9]*) ;;
         *)
           if ! kill -0 "$lock_pid" 2>/dev/null; then
+            lock_debug "reclaiming stale owner=$lock_pid"
             rm -f "$LOCK_DIR/pid" 2>/dev/null || true
             rmdir "$LOCK_DIR" 2>/dev/null || true
           fi
@@ -98,6 +116,7 @@ acquire_lock() {
     attempt=$((attempt + 1))
     sleep 1
   done
+  lock_debug "timed out waiting for lock_dir=$LOCK_DIR"
   printf 'GeoIP MMDB: timed out waiting for bootstrap lock\n' >&2
   return 1
 }
