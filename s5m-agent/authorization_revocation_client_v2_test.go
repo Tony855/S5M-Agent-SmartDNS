@@ -91,9 +91,9 @@ func TestProcessAgentAuthorizationRevocationV2PinsIdentityFromAuthenticatedPoll(
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil { t.Errorf("upgrade WebSocket: %v", err); return }
 		defer conn.Close()
-		var request struct { Type string `json:"type"`; ID string `json:"id"` }
+		var request struct { Type string `json:"type"`; ProtocolVersion int `json:"protocol_version"`; ID string `json:"id"` }
 		if err := conn.ReadJSON(&request); err != nil { t.Errorf("read poll request: %v", err); return }
-		if request.Type != "authorization_revocation.poll" || request.ID == "" {
+		if request.Type != "authorization_revocation.poll" || request.ProtocolVersion != 2 || request.ID == "" {
 			t.Errorf("unexpected poll request: %+v", request)
 			return
 		}
