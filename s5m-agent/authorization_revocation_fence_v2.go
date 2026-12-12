@@ -55,6 +55,7 @@ type authorizationRevocationFenceV2State struct {
 // by the caller; this function enforces the exact durable tuple and one-use
 // transition. It is deliberately not wired to generic Apply/Activated ACKs.
 type authorizationRevocationV2ClearAuthorization struct {
+	ProtocolVersion                  int    `json:"protocol_version"`
 	ClearAuthorizationID             string `json:"clear_authorization_id"`
 	AgentID                          string `json:"agent_id"`
 	MachineCode                      string `json:"machine_code"`
@@ -336,7 +337,7 @@ func applyAuthorizationRevocationFenceV2Clear(auth authorizationRevocationV2Clea
 		return errors.New("authorization revocation v2 clear rejected: no active Fence")
 	}
 	active := state.ActiveFence
-	if auth.ClearAuthorizationID == "" || !authorizationRevocationV2UUID.MatchString(auth.ClearAuthorizationID) ||
+	if auth.ProtocolVersion != 2 || auth.ClearAuthorizationID == "" || !authorizationRevocationV2UUID.MatchString(auth.ClearAuthorizationID) ||
 		auth.AgentID != state.Identity.AgentID || auth.MachineCode != state.Identity.MachineCode ||
 		auth.SupersedesEventID != active.EventID ||
 		auth.SupersedesRevokeEpoch != active.RevokeEpoch ||
