@@ -200,8 +200,8 @@ jobs:
             exit 1
           fi
           binding_file="$(mktemp)"
-          printf '%s\\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$binding_file"
-          docker cp "$binding_file" "$runtime_name:/data/agent.json"
+          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$binding_file"
+          docker exec -i "$runtime_name" sh -c 'cat > /data/agent.json' < "$binding_file"
           docker exec "$runtime_name" chmod 0600 /data/agent.json
           rm -f "$binding_file"
           docker exec "$runtime_name" /app/s5m-agent --validate-data-plane-before-service
