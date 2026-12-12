@@ -69,6 +69,7 @@ run_bootstrap() {
     MIHOMO_BIN="$tmp/bin/mihomo" \
     MMDB_VERIFY_BIN="$tmp/bin/mmdb-verify" \
     MOCK_MIHOMO_EXIT="$mihomo_exit" \
+    S5M_MMDB_LOCK_DEBUG=1 \
     MOCK_CP_FAIL_STAGING="$cp_fail" \
     MOCK_NEW_SHA="$new_sha" \
     MOCK_MIHOMO_OBSERVED="$observed" \
