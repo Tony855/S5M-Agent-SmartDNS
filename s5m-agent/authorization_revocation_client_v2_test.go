@@ -99,6 +99,7 @@ func TestProcessAgentAuthorizationRevocationV2PinsIdentityFromAuthenticatedPoll(
 		}
 		if err := conn.WriteJSON(map[string]any{
 			"type": "authorization_revocation.none",
+			"protocol_version": 2,
 			"id": request.ID,
 			"agent_id": identity.AgentID,
 			"machine_code": identity.MachineCode,
