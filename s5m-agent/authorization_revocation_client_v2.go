@@ -189,6 +189,7 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 		CurrentAuthorizationRevision uint64 `json:"current_authorization_revision"`
 		GrantSetSHA256 string `json:"grant_set_sha256"`
 		ApplyTransactionID string `json:"apply_transaction_id"`
+		ApplyRequestID string `json:"apply_request_id"`
 		ApplyGeneration uint64 `json:"apply_generation"`
 		IssuedAt string `json:"issued_at"`
 		ExpiresAt string `json:"expires_at"`
@@ -244,6 +245,7 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 			CurrentAuthorizationRevision: response.CurrentAuthorizationRevision,
 			GrantSetSHA256: response.GrantSetSHA256,
 			ApplyTransactionID: response.ApplyTransactionID,
+			ApplyRequestID: response.ApplyRequestID,
 			ApplyGeneration: response.ApplyGeneration,
 			IssuedAt: response.IssuedAt,
 			ExpiresAt: response.ExpiresAt,
@@ -265,7 +267,7 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 			"supersedes_revoke_epoch": auth.SupersedesRevokeEpoch,
 			"supersedes_authorization_revision": auth.SupersedesAuthorizationRevision,
 			"current_authorization_revision": auth.CurrentAuthorizationRevision,
-			"apply_transaction_id": auth.ApplyTransactionID, "apply_generation": auth.ApplyGeneration,
+			"apply_transaction_id": auth.ApplyTransactionID, "apply_request_id": auth.ApplyRequestID, "apply_generation": auth.ApplyGeneration,
 		}); err != nil { return fmt.Errorf("send revocation clear ACK: %w", err) }
 		var ack struct { ProtocolVersion int `json:"protocol_version"`; Type string `json:"type"`; ID string `json:"id"`; ClearAuthorizationID string `json:"clear_authorization_id"`; OK bool `json:"ok"`; Message string `json:"message"` }
 		if err := readAgentWSJSONStrict(conn, &ack, 30*time.Second); err != nil { return fmt.Errorf("read revocation clear ACK confirmation: %w", err) }
