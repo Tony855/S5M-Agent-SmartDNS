@@ -158,7 +158,7 @@ func TestAuthorizationRevocationV2ClearRequiresExactActivatedApply(t *testing.T)
 		Mode: agentRuntimeManaged, PolicyActivated: true, EverManaged: true,
 		Generation: auth.ApplyGeneration, AppliedGeneration: auth.ApplyGeneration,
 		AcknowledgedGeneration: auth.ApplyGeneration, ActivatedGeneration: auth.ApplyGeneration,
-		LastKnownGoodGeneration: auth.ApplyGeneration, LastActivatedRequestID: auth.ApplyTransactionID,
+		LastKnownGoodGeneration: auth.ApplyGeneration, LastActivatedRequestID: auth.ApplyRequestID,
 		PolicySHA256: strings.Repeat("a", 64), AppliedSHA256: strings.Repeat("a", 64),
 		LastKnownGoodSHA256: strings.Repeat("a", 64),
 	}
