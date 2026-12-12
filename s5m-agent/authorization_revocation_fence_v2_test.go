@@ -59,6 +59,7 @@ func validAuthorizationRevocationV2Clear() authorizationRevocationV2ClearAuthori
 		CurrentAuthorizationRevision:8,
 		GrantSetSHA256:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		ApplyTransactionID:"123e4567-e89b-42d3-a456-426614174011",
+		ApplyRequestID:"apply-request-3",
 		ApplyGeneration:3,
 		IssuedAt:"2026-12-10T00:00:00Z",
 		ExpiresAt:"2026-12-10T00:05:00Z",
@@ -76,7 +77,10 @@ func TestAuthorizationRevocationFenceV2ClearIsTupleBoundAndOneTime(t *testing.T)
 	state, err := readAuthorizationRevocationFenceV2State()
 	if err != nil { t.Fatal(err) }
 	if state.ActiveFence != nil || state.ClearWatermark.RevokeEpoch != 2 || state.ClearWatermark.ClearAuthorizationID != auth.ClearAuthorizationID { t.Fatalf("clear watermark not persisted atomically: %+v", state) }
-	if err := applyAuthorizationRevocationFenceV2Clear(auth, now); err == nil { t.Fatal("replayed clear authorization accepted") }
+	if err := applyAuthorizationRevocationFenceV2Clear(auth, now); err != nil { t.Fatalf("exact clear replay after a lost ACK must be idempotent: %v",err) }
+	altered := auth
+	altered.ApplyGeneration++
+	if err := applyAuthorizationRevocationFenceV2Clear(altered, now); err == nil { t.Fatal("altered clear authorization replay accepted") }
 }
 
 func TestAuthorizationRevocationFenceV2ClearRejectsWrongTupleAndExpiredTicket(t *testing.T) {

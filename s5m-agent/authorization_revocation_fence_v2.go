@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -41,6 +42,7 @@ type authorizationRevocationV2ClearWatermark struct {
 	AuthorizationRevision uint64 `json:"authorization_revision,omitempty"`
 	RevokeEpoch           uint64 `json:"revoke_epoch,omitempty"`
 	ClearAuthorizationID  string `json:"clear_authorization_id,omitempty"`
+	AuthorizationSHA256   string `json:"authorization_sha256,omitempty"`
 }
 
 type authorizationRevocationFenceV2State struct {
@@ -65,6 +67,7 @@ type authorizationRevocationV2ClearAuthorization struct {
 	CurrentAuthorizationRevision     uint64 `json:"current_authorization_revision"`
 	GrantSetSHA256                   string `json:"grant_set_sha256"`
 	ApplyTransactionID               string `json:"apply_transaction_id"`
+	ApplyRequestID                   string `json:"apply_request_id"`
 	ApplyGeneration                  uint64 `json:"apply_generation"`
 	IssuedAt                          string `json:"issued_at"`
 	ExpiresAt                         string `json:"expires_at"`
@@ -121,12 +124,12 @@ func validateAuthorizationRevocationFenceV2State(state authorizationRevocationFe
 	}
 	w := state.ClearWatermark
 	if w.RevokeEpoch == 0 {
-		if w.EventID != "" || w.AuthorizationRevision != 0 || w.ClearAuthorizationID != "" {
+		if w.EventID != "" || w.AuthorizationRevision != 0 || w.ClearAuthorizationID != "" || w.AuthorizationSHA256 != "" {
 			return errors.New("authorization revocation v2 clear watermark is incomplete")
 		}
 	} else if !authorizationRevocationV2UUID.MatchString(w.EventID) ||
 		!authorizationRevocationV2UUID.MatchString(w.ClearAuthorizationID) ||
-		w.AuthorizationRevision == 0 {
+		w.AuthorizationRevision == 0 || len(w.AuthorizationSHA256) != 64 {
 		return errors.New("authorization revocation v2 clear watermark is invalid")
 	}
 	if state.ActiveFence != nil && w.RevokeEpoch >= state.ActiveFence.RevokeEpoch {
@@ -322,6 +325,17 @@ func checkAuthorizationRevocationFenceV2(identity authorizationRevocationV2Ident
 	return nil
 }
 
+func authorizationRevocationV2ClearAuthorizationDigest(auth authorizationRevocationV2ClearAuthorization) (string,error) {
+	// Delivery timestamps may be refreshed after reconnect; the authorization
+	// identity, grant snapshot and exact Apply tuple remain immutable.
+	auth.IssuedAt = ""
+	auth.ExpiresAt = ""
+	payload,err:=json.Marshal(auth)
+	if err!=nil{return "",err}
+	digest:=sha256.Sum256(payload)
+	return hex.EncodeToString(digest[:]),nil
+}
+
 // applyAuthorizationRevocationFenceV2Clear must be called only after the
 // caller has authenticated the Master control-channel message. The atomic
 // state-file replacement makes Fence removal and watermark advancement one
@@ -334,7 +348,15 @@ func applyAuthorizationRevocationFenceV2Clear(auth authorizationRevocationV2Clea
 		return fmt.Errorf("read active authorization revocation v2 state: %w", err)
 	}
 	if state.ActiveFence == nil {
-		return errors.New("authorization revocation v2 clear rejected: no active Fence")
+		digest, digestErr := authorizationRevocationV2ClearAuthorizationDigest(auth)
+		if digestErr == nil && state.ClearWatermark.EventID == auth.SupersedesEventID &&
+			state.ClearWatermark.RevokeEpoch == auth.SupersedesRevokeEpoch &&
+			state.ClearWatermark.AuthorizationRevision == auth.SupersedesAuthorizationRevision &&
+			state.ClearWatermark.ClearAuthorizationID == auth.ClearAuthorizationID &&
+			state.ClearWatermark.AuthorizationSHA256 == digest {
+			return nil // Exact clear replay after a lost WebSocket ACK.
+		}
+		return errors.New("authorization revocation v2 clear rejected: no matching active Fence or consumed authorization")
 	}
 	active := state.ActiveFence
 	if auth.ProtocolVersion != 2 || auth.ClearAuthorizationID == "" || !authorizationRevocationV2UUID.MatchString(auth.ClearAuthorizationID) ||
@@ -364,13 +386,30 @@ func applyAuthorizationRevocationFenceV2Clear(auth authorizationRevocationV2Clea
 	if state.ClearWatermark.RevokeEpoch >= active.RevokeEpoch {
 		return errors.New("authorization revocation v2 clear authorization has already been consumed")
 	}
+	clearDigest, err := authorizationRevocationV2ClearAuthorizationDigest(auth)
+	if err != nil { return fmt.Errorf("digest authorization revocation v2 clear: %w",err) }
 	state.ClearWatermark = authorizationRevocationV2ClearWatermark{
 		EventID: active.EventID, RevokeEpoch: active.RevokeEpoch,
 		AuthorizationRevision: active.AuthorizationRevision,
 		ClearAuthorizationID: auth.ClearAuthorizationID,
+		AuthorizationSHA256: clearDigest,
 	}
 	state.ActiveFence = nil
 	return writeAuthorizationRevocationFenceV2State(state)
+}
+
+// validateAuthorizationRevocationV2ClearApplyBinding requires a durably activated,
+// acknowledged higher-generation policy before a Master clear can remove the Fence.
+func validateAuthorizationRevocationV2ClearApplyBinding(auth authorizationRevocationV2ClearAuthorization, state agentRuntimeLifecycleState) error {
+	if state.Mode != agentRuntimeManaged || !state.PolicyActivated || state.ActivationReceiptPending ||
+		state.Generation != auth.ApplyGeneration || state.AppliedGeneration != auth.ApplyGeneration ||
+		state.AcknowledgedGeneration != auth.ApplyGeneration || state.ActivatedGeneration != auth.ApplyGeneration ||
+		state.LastActivatedRequestID != auth.ApplyRequestID || state.PolicySHA256 == "" ||
+		state.PolicySHA256 != state.AppliedSHA256 || state.PolicySHA256 != state.LastKnownGoodSHA256 ||
+		state.LastKnownGoodGeneration != auth.ApplyGeneration {
+		return errors.New("authorization revocation v2 clear is not bound to the exact acknowledged and activated Apply generation")
+	}
+	return nil
 }
 
 // canonicalizeAuthorizationRevocationV2ProxyIDs returns a sorted copy and
