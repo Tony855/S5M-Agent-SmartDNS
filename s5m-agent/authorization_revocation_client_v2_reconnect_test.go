@@ -24,6 +24,7 @@ func TestProcessAgentAuthorizationRevocationV2LostAckReconnectReplaysFence(t *te
 	data, err := json.Marshal(cfg)
 	if err != nil { t.Fatal(err) }
 	if err := os.WriteFile(filepath.Join(home,"agent.json"),data,0600); err != nil { t.Fatal(err) }
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
 
 	previousGeneration := agentBindingGeneration.Load()
 	agentBindingGeneration.Store(109)
