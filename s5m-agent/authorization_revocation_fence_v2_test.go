@@ -49,6 +49,7 @@ func TestAuthorizationRevocationFenceV2MonotonicAndIdempotent(t *testing.T) {
 
 func validAuthorizationRevocationV2Clear() authorizationRevocationV2ClearAuthorization {
 	return authorizationRevocationV2ClearAuthorization{
+		ProtocolVersion: 2,
 		ClearAuthorizationID:"123e4567-e89b-42d3-a456-426614174010",
 		AgentID:testAuthorizationRevocationV2Identity.AgentID,
 		MachineCode:testAuthorizationRevocationV2Identity.MachineCode,

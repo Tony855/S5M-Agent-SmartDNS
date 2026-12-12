@@ -20,6 +20,7 @@ import (
 const authorizationRevocationV2ReceiptFilename = "authorization-revocation-v2.receipt"
 
 type authorizationRevocationV2Event struct {
+	ProtocolVersion       int     `json:"protocol_version"`
 	EventID               string  `json:"event_id"`
 	AgentID               string  `json:"agent_id"`
 	MachineCode           string  `json:"machine_code"`
@@ -27,12 +28,12 @@ type authorizationRevocationV2Event struct {
 	RevokeEpoch           uint64  `json:"revoke_epoch"`
 	AuthorizationRevision uint64  `json:"authorization_revision"`
 	RevokedProxyIDs       []int64 `json:"revoked_proxy_ids"`
-	LeaseToken            string  `json:"revocation_lease_token"`
+	LeaseToken            string  `json:"lease_token"`
 	LeaseExpiresAt        string  `json:"lease_expires_at"`
 }
 
 type authorizationRevocationV2IsolationEvidence struct {
-	Version               int      `json:"version"`
+	Version               int      `json:"protocol_version"`
 	EventID               string   `json:"event_id"`
 	AgentID               string   `json:"agent_id"`
 	MachineCode           string   `json:"machine_code"`
@@ -57,7 +58,7 @@ type authorizationRevocationV2Receipt struct {
 
 func validateAuthorizationRevocationV2Event(event authorizationRevocationV2Event, identity authorizationRevocationV2Identity, now time.Time) error {
 	if err := validateAuthorizationRevocationV2Identity(identity); err != nil { return err }
-	if event.EventType != "authorization_revoked" ||
+	if event.ProtocolVersion != 2 || event.EventType != "authorization_revoked" ||
 		!authorizationRevocationV2UUID.MatchString(event.EventID) ||
 		!authorizationRevocationV2UUID.MatchString(event.LeaseToken) ||
 		event.AgentID != identity.AgentID || event.MachineCode != identity.MachineCode ||

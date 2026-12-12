@@ -16,6 +16,7 @@ func isolationV2TestIdentity() authorizationRevocationV2Identity {
 
 func isolationV2TestEvent(now time.Time) authorizationRevocationV2Event {
 	return authorizationRevocationV2Event{
+		ProtocolVersion: 2,
 		EventID:"123e4567-e89b-42d3-a456-426614174101",
 		AgentID:"123e4567-e89b-42d3-a456-426614174100",
 		MachineCode:"router-001",
@@ -79,13 +80,14 @@ func TestAuthorizationRevocationV2DoesNotAcknowledgeRunningProcesses(t *testing.
 }
 
 func TestAuthorizationRevocationV2RejectsExpiredOrMismatchedEventBeforeFence(t *testing.T) {
-	for _,name:=range []string{"expired","wrong-agent","unsorted-proxy-ids"}{
+	for _,name:=range []string{"expired","wrong-protocol-version","wrong-agent","unsorted-proxy-ids"}{
 		t.Run(name,func(t *testing.T){
 			t.Setenv("MIHOMO_HOME",t.TempDir())
 			now:=time.Now().UTC()
 			event:=isolationV2TestEvent(now)
 			identity:=isolationV2TestIdentity()
 			switch name{
+			case "wrong-protocol-version": event.ProtocolVersion=1
 			case "expired": event.LeaseExpiresAt=now.Add(-time.Second).Format(time.RFC3339Nano)
 			case "wrong-agent": event.AgentID="123e4567-e89b-42d3-a456-426614174199"
 			case "unsorted-proxy-ids": event.RevokedProxyIDs=[]int64{22,11}

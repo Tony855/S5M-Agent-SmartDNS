@@ -91,14 +91,15 @@ func TestProcessAgentAuthorizationRevocationV2PinsIdentityFromAuthenticatedPoll(
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil { t.Errorf("upgrade WebSocket: %v", err); return }
 		defer conn.Close()
-		var request struct { Type string `json:"type"`; ID string `json:"id"` }
+		var request struct { Type string `json:"type"`; ProtocolVersion int `json:"protocol_version"`; ID string `json:"id"` }
 		if err := conn.ReadJSON(&request); err != nil { t.Errorf("read poll request: %v", err); return }
-		if request.Type != "authorization_revocation.poll" || request.ID == "" {
+		if request.Type != "authorization_revocation.poll" || request.ProtocolVersion != 2 || request.ID == "" {
 			t.Errorf("unexpected poll request: %+v", request)
 			return
 		}
 		if err := conn.WriteJSON(map[string]any{
 			"type": "authorization_revocation.none",
+			"protocol_version": 2,
 			"id": request.ID,
 			"agent_id": identity.AgentID,
 			"machine_code": identity.MachineCode,
@@ -117,5 +118,36 @@ func TestProcessAgentAuthorizationRevocationV2PinsIdentityFromAuthenticatedPoll(
 	if err != nil { t.Fatal(err) }
 	if state.Identity != identity || state.ActiveFence != nil {
 		t.Fatalf("unexpected initial revocation state: %+v", state)
+	}
+}
+
+func TestProcessAgentAuthorizationRevocationV2RejectsUnsupportedWireVersion(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	cfg := Config{CentralURL: "https://master.invalid", Token: "signed-token"}
+	previous := agentBindingGeneration.Load()
+	agentBindingGeneration.Store(99)
+	defer agentBindingGeneration.Store(previous)
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil { t.Errorf("upgrade WebSocket: %v", err); return }
+		defer conn.Close()
+		var request struct { ID string `json:"id"` }
+		if err := conn.ReadJSON(&request); err != nil { t.Errorf("read poll request: %v", err); return }
+		if err := conn.WriteJSON(map[string]any{
+			"type": "authorization_revocation.none",
+			"protocol_version": 1,
+			"id": request.ID,
+		}); err != nil { t.Errorf("write unsupported-version response: %v", err) }
+	}))
+	defer server.Close()
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	if err := processAgentAuthorizationRevocationV2(conn, &cfg, 99); err == nil {
+		t.Fatal("unsupported revocation protocol version was accepted")
+	}
+	if _, err := readAuthorizationRevocationFenceV2State(); !os.IsNotExist(err) {
+		t.Fatalf("unsupported version must not create durable identity state: %v", err)
 	}
 }
