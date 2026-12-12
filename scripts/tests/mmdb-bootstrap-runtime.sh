@@ -39,7 +39,9 @@ if [ -n "${MOCK_MIHOMO_OBSERVED:-}" ]; then
   grep '^state=' "$MIHOMO_HOME/mmdb-bootstrap.status" >"$MOCK_MIHOMO_OBSERVED" || true
 fi
 if [ -n "${MOCK_MIHOMO_LOCK:-}" ]; then
+  printf 'mock Mihomo validation entered pid=%s home=%s\\n' "$" "$MIHOMO_HOME" >&2
   if ! mkdir "$MOCK_MIHOMO_LOCK" 2>/dev/null; then
+    printf 'mock Mihomo overlap pid=%s\\n' "$" >&2
     touch "$MOCK_MIHOMO_OVERLAP"
     attempt=0
     while [ -d "$MOCK_MIHOMO_LOCK" ] && [ "$attempt" -lt 100 ]; do
