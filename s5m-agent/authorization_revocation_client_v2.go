@@ -164,11 +164,13 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 	requestID := fmt.Sprintf("revoke-poll-%d", time.Now().UnixNano())
 	if err := writeAgentWSJSON(conn, map[string]string{
 		"type": "authorization_revocation.poll",
+		"protocol_version": 2,
 		"id": requestID,
 	}); err != nil {
 		return fmt.Errorf("send authorization revocation poll: %w", err)
 	}
 	var response struct {
+		ProtocolVersion int `json:"protocol_version"`
 		Type string `json:"type"`
 		ID string `json:"id"`
 		AgentID string `json:"agent_id"`
@@ -178,12 +180,15 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 		RevokeEpoch uint64 `json:"revoke_epoch"`
 		AuthorizationRevision uint64 `json:"authorization_revision"`
 		RevokedProxyIDs []int64 `json:"revoked_proxy_ids"`
-		LeaseToken string `json:"revocation_lease_token"`
+		LeaseToken string `json:"lease_token"`
 		LeaseExpiresAt string `json:"lease_expires_at"`
 		Message string `json:"message"`
 	}
 	if err := readAgentWSJSONStrict(conn, &response, 30*time.Second); err != nil {
 		return fmt.Errorf("read authorization revocation poll response: %w", err)
+	}
+	if response.ProtocolVersion != 2 {
+		return fmt.Errorf("unsupported authorization revocation protocol version %d", response.ProtocolVersion)
 	}
 	if response.ID != requestID {
 		return errors.New("authorization revocation poll response ID mismatch")
@@ -246,18 +251,20 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 	ackID := "revoke-ack-" + event.EventID
 	if err := writeAgentWSJSON(conn, map[string]any{
 		"type": "authorization_revocation.ack",
+		"protocol_version": 2,
 		"id": ackID,
 		"revocation_event_id": receipt.EventID,
 		"revocation_agent_id": receipt.AgentID,
 		"revoke_epoch": receipt.RevokeEpoch,
 		"authorization_revision": receipt.AuthorizationRevision,
-		"revocation_lease_token": receipt.LeaseToken,
+		"lease_token": receipt.LeaseToken,
 		"isolated": receipt.Isolated,
 		"isolation_sha256": receipt.IsolationSHA256,
 	}); err != nil {
 		return fmt.Errorf("send authorization revocation isolation ACK: %w", err)
 	}
 	var ack struct {
+		ProtocolVersion int `json:"protocol_version"`
 		Type string `json:"type"`
 		ID string `json:"id"`
 		EventID string `json:"event_id"`
@@ -268,7 +275,7 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 	if err := readAgentWSJSONStrict(conn, &ack, 30*time.Second); err != nil {
 		return fmt.Errorf("read authorization revocation ACK response: %w", err)
 	}
-	if ack.Type != "authorization_revocation.acknowledged" || ack.ID != ackID ||
+	if ack.ProtocolVersion != 2 || ack.Type != "authorization_revocation.acknowledged" || ack.ID != ackID ||
 		ack.EventID != receipt.EventID || ack.RevokeEpoch != receipt.RevokeEpoch || !ack.OK {
 		return fmt.Errorf("Master authorization revocation ACK confirmation invalid: %s", ack.Message)
 	}
