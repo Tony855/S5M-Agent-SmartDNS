@@ -17,6 +17,7 @@ func isolationV2TestIdentity() authorizationRevocationV2Identity {
 func isolationV2TestEvent(now time.Time) authorizationRevocationV2Event {
 	return authorizationRevocationV2Event{
 		ProtocolVersion: 2,
+		ProtocolVersion:2,
 		EventID:"123e4567-e89b-42d3-a456-426614174101",
 		AgentID:"123e4567-e89b-42d3-a456-426614174100",
 		MachineCode:"router-001",
