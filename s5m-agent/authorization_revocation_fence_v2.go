@@ -386,13 +386,13 @@ func applyAuthorizationRevocationFenceV2Clear(auth authorizationRevocationV2Clea
 	if state.ClearWatermark.RevokeEpoch >= active.RevokeEpoch {
 		return errors.New("authorization revocation v2 clear authorization has already been consumed")
 	}
-	digest, err := authorizationRevocationV2ClearAuthorizationDigest(auth)
+	clearDigest, err := authorizationRevocationV2ClearAuthorizationDigest(auth)
 	if err != nil { return fmt.Errorf("digest authorization revocation v2 clear: %w",err) }
 	state.ClearWatermark = authorizationRevocationV2ClearWatermark{
 		EventID: active.EventID, RevokeEpoch: active.RevokeEpoch,
 		AuthorizationRevision: active.AuthorizationRevision,
 		ClearAuthorizationID: auth.ClearAuthorizationID,
-		AuthorizationSHA256: digest,
+		AuthorizationSHA256: clearDigest,
 	}
 	state.ActiveFence = nil
 	return writeAuthorizationRevocationFenceV2State(state)
