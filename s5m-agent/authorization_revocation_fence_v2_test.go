@@ -59,6 +59,7 @@ func validAuthorizationRevocationV2Clear() authorizationRevocationV2ClearAuthori
 		CurrentAuthorizationRevision:8,
 		GrantSetSHA256:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		ApplyTransactionID:"123e4567-e89b-42d3-a456-426614174011",
+		ApplyRequestID:"apply-request-3",
 		ApplyGeneration:3,
 		IssuedAt:"2026-12-10T00:00:00Z",
 		ExpiresAt:"2026-12-10T00:05:00Z",
