@@ -69,3 +69,43 @@ func TestInspectAuthorizationRevocationV2NetworkConfigFailsClosed(t *testing.T) 
 		})
 	}
 }
+
+
+func TestInspectAuthorizationRevocationV2ConfiguredListenersAbsent(t *testing.T) {
+	config := []byte("external-controller: 127.0.0.1:8088\ndns:\n  enable: true\n  listen: 127.0.0.1:5353\ntun:\n  enable: false\n")
+	ssCalls := 0
+	evidence, err := inspectAuthorizationRevocationV2NetworkConfigWithSockets(config, []byte("# local SmartDNS\nbind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6054\n"), func(...string) ([]byte,error) {
+		t.Fatal("disabled TUN must not invoke ip")
+		return nil,nil
+	}, func(args ...string) ([]byte,error) {
+		ssCalls++
+		if strings.Join(args," ") != "-H -lntu" { t.Fatalf("unexpected ss args: %v",args) }
+		return []byte(""),nil
+	})
+	if err != nil { t.Fatal(err) }
+	want := []uint16{5353,6053,6054,8088}
+	if ssCalls != 1 || !evidence.ListenersAbsent || len(evidence.ListenerPorts)!=len(want) {
+		t.Fatalf("unexpected listener evidence: %+v calls=%d",evidence,ssCalls)
+	}
+	for i,p := range want { if evidence.ListenerPorts[i]!=p { t.Fatalf("listener ports=%v want %v",evidence.ListenerPorts,want) } }
+}
+
+func TestInspectAuthorizationRevocationV2RejectsResidualConfiguredListener(t *testing.T) {
+	config := []byte("external-controller: 127.0.0.1:8088\ntun:\n  enable: false\n")
+	_,err := inspectAuthorizationRevocationV2NetworkConfigWithSockets(config,nil,func(...string)([]byte,error){return nil,nil},
+		func(...string)([]byte,error){return []byte("tcp LISTEN 0 128 127.0.0.1:8088 0.0.0.0:*\n"),nil})
+	if err == nil || !strings.Contains(err.Error(),"8088") { t.Fatalf("residual configured listener was not rejected: %v",err) }
+}
+
+func TestInspectAuthorizationRevocationV2ListenerProbeFailsClosed(t *testing.T) {
+	config := []byte("port: 7890\ntun:\n  enable: false\n")
+	_,err := inspectAuthorizationRevocationV2NetworkConfigWithSockets(config,nil,func(...string)([]byte,error){return nil,nil},
+		func(...string)([]byte,error){return nil,errors.New("ss unavailable")})
+	if err == nil { t.Fatal("missing socket inspection must fail closed") }
+}
+
+func TestParseAuthorizationRevocationV2ListeningPorts(t *testing.T) {
+	got,err:=parseAuthorizationRevocationV2ListeningPorts([]byte("tcp LISTEN 0 128 127.0.0.1:8088 0.0.0.0:*\nudp UNCONN 0 0 [::1]:5353 *:*\n"))
+	if err!=nil { t.Fatal(err) }
+	if !got[8088] || !got[5353] { t.Fatalf("unexpected parsed listener ports: %v",got) }
+}
