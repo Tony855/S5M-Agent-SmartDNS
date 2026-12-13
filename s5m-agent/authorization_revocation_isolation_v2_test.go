@@ -35,7 +35,7 @@ func TestApplyAuthorizationRevocationV2StopsServicesAndPersistsProof(t *testing.
 	event:=isolationV2TestEvent(now)
 	identity:=isolationV2TestIdentity()
 	if err:=initializeAgentRuntimeLifecycleState();err!=nil{t.Fatal(err)}
-	if err:=os.WriteFile(mihomoConfigPath(),[]byte("tun:\\n  enable: false\\n"),0600);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(mihomoConfigPath(),[]byte("tun:\n  enable: false\n"),0600);err!=nil{t.Fatal(err)}
 	var stopped []string
 	stop:=func(service string)error{stopped=append(stopped,service);return nil}
 	list:=func()([]string,error){return nil,nil}
@@ -63,7 +63,7 @@ func TestAuthorizationRevocationV2UnverifiableTUNDoesNotPersistReceipt(t *testin
 	event:=isolationV2TestEvent(now)
 	identity:=isolationV2TestIdentity()
 	if err:=initializeAgentRuntimeLifecycleState();err!=nil{t.Fatal(err)}
-	if err:=os.WriteFile(mihomoConfigPath(),[]byte("tun:\\n  enable: true\\n  auto-redirect: true\\n"),0600);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(mihomoConfigPath(),[]byte("tun:\n  enable: true\n  auto-redirect: true\n"),0600);err!=nil{t.Fatal(err)}
 	_,err:=applyAuthorizationRevocationV2(event,identity,now,func(string)error{return nil},func()([]string,error){return nil,nil},time.Second)
 	if err==nil{t.Fatal("unverifiable auto-redirect firewall state was acknowledged")}
 	if fenceErr:=checkAuthorizationRevocationFenceV2(identity);!errors.Is(fenceErr,errAuthorizationRevocationFenceV2Active){t.Fatalf("failed network proof must retain Fence: %v",fenceErr)}
