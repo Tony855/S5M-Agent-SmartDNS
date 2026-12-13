@@ -150,9 +150,15 @@ func validateAuthorizationRevocationV2ReceiptEvidence(receipt authorizationRevoc
 	}
 	if evidence.Network.Scope != "agent-container-network-namespace" ||
 		!evidence.Network.TunInterfaceAbsent || !evidence.Network.TunIPv4RoutesAbsent || !evidence.Network.TunIPv6RoutesAbsent ||
+		!evidence.Network.ListenersAbsent || evidence.Network.ListenerPorts == nil ||
 		(evidence.Network.TunEnabled && evidence.Network.TunDevice == "") ||
 		(!evidence.Network.TunEnabled && evidence.Network.TunDevice != "") {
 		return errors.New("authorization revocation v2 network evidence is incomplete")
+	}
+	for i, port := range evidence.Network.ListenerPorts {
+		if port == 0 || (i > 0 && evidence.Network.ListenerPorts[i-1] >= port) {
+			return errors.New("authorization revocation v2 listener port evidence is invalid")
+		}
 	}
 	if len(receipt.StoppedServices) == 0 || receipt.StoppedServices[0] != "mihomo" || len(receipt.StoppedServices) > 2 ||
 		(len(receipt.StoppedServices) == 2 && receipt.StoppedServices[1] != "smartdns") {
