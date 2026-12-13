@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -136,7 +137,7 @@ func validateAuthorizationRevocationV2ReceiptEvidence(receipt authorizationRevoc
 	if evidence.Version != 2 || evidence.EventID != receipt.EventID || evidence.AgentID != receipt.AgentID ||
 		evidence.MachineCode != receipt.MachineCode || evidence.RevokeEpoch != receipt.RevokeEpoch ||
 		evidence.AuthorizationRevision != receipt.AuthorizationRevision ||
-		evidence.Network != receipt.Network || len(evidence.StoppedServices) != len(receipt.StoppedServices) {
+		evidence.Network.Scope != receipt.Network.Scope || evidence.Network.TunEnabled != receipt.Network.TunEnabled || evidence.Network.TunDevice != receipt.Network.TunDevice || evidence.Network.TunInterfaceAbsent != receipt.Network.TunInterfaceAbsent || evidence.Network.TunIPv4RoutesAbsent != receipt.Network.TunIPv4RoutesAbsent || evidence.Network.TunIPv6RoutesAbsent != receipt.Network.TunIPv6RoutesAbsent || evidence.Network.ListenersAbsent != receipt.Network.ListenersAbsent || !slices.Equal(evidence.Network.ListenerPorts, receipt.Network.ListenerPorts) || len(evidence.StoppedServices) != len(receipt.StoppedServices) {
 		return errors.New("authorization revocation v2 receipt evidence identity or shape mismatch")
 	}
 	for i := range evidence.StoppedServices {
