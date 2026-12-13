@@ -24,6 +24,7 @@ func TestProcessAgentAuthorizationRevocationV2LostAckReconnectReplaysFence(t *te
 	data, err := json.Marshal(cfg)
 	if err != nil { t.Fatal(err) }
 	if err := os.WriteFile(filepath.Join(home,"agent.json"),data,0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(mihomoConfigPath(), []byte("tun:\n  enable: false\n"), 0600); err != nil { t.Fatal(err) }
 	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
 
 	previousGeneration := agentBindingGeneration.Load()
@@ -61,6 +62,14 @@ func TestProcessAgentAuthorizationRevocationV2LostAckReconnectReplaysFence(t *te
 			if ack["type"]!="authorization_revocation.ack"||ack["lease_token"]!=lease||ack["revocation_event_id"]!=eventID {
 				t.Errorf("unexpected replay ACK: %#v",ack);return
 			}
+			evidence,ok:=ack["isolation_evidence"].(map[string]any)
+			if !ok||evidence["protocol_version"]!=float64(2) {
+				t.Errorf("revoke ACK omitted versioned isolation evidence: %#v",ack);return
+			}
+			network,ok:=evidence["network"].(map[string]any)
+			if !ok||network["scope"]!="agent-container-network-namespace"||network["tun_interface_absent"]!=true {
+				t.Errorf("revoke ACK network evidence is incomplete: %#v",evidence);return
+			}
 			if err:=conn.WriteJSON(map[string]any{
 				"type":"authorization_revocation.acknowledged","protocol_version":2,
 				"id":"revoke-ack-"+eventID,"event_id":eventID,"revoke_epoch":float64(3),"ok":true,
@@ -78,6 +87,9 @@ func TestProcessAgentAuthorizationRevocationV2LostAckReconnectReplaysFence(t *te
 	firstReceipt,err:=readAuthorizationRevocationV2Receipt()
 	if err!=nil{t.Fatalf("lost-ACK connection must persist its isolation receipt: %v",err)}
 	if firstReceipt.LeaseToken!=firstLease||firstReceipt.EventID!=eventID||!firstReceipt.Isolated { t.Fatalf("unexpected first receipt: %+v",firstReceipt) }
+	if firstReceipt.Evidence.Version!=2||firstReceipt.Evidence.EventID!=eventID||firstReceipt.Evidence.Network.Scope!="agent-container-network-namespace" {
+		t.Fatalf("lost-ACK receipt omitted canonical isolation evidence: %+v",firstReceipt.Evidence)
+	}
 	firstFence,err:=readAuthorizationRevocationFenceV2State()
 	if err!=nil||firstFence.ActiveFence==nil||firstFence.ActiveFence.EventID!=eventID { t.Fatalf("lost-ACK connection did not retain Fence: %+v %v",firstFence,err) }
 

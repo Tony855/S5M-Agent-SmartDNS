@@ -41,6 +41,7 @@ type authorizationRevocationV2IsolationEvidence struct {
 	AuthorizationRevision uint64   `json:"authorization_revision"`
 	FenceSHA256           string   `json:"fence_sha256"`
 	StoppedServices       []string `json:"stopped_services"`
+	Network               authorizationRevocationV2NetworkEvidence `json:"network"`
 }
 
 type authorizationRevocationV2Receipt struct {
@@ -53,6 +54,8 @@ type authorizationRevocationV2Receipt struct {
 	LeaseToken            string   `json:"lease_token"`
 	Isolated              bool     `json:"isolated"`
 	StoppedServices       []string `json:"stopped_services"`
+	Network               authorizationRevocationV2NetworkEvidence `json:"network"`
+	Evidence              authorizationRevocationV2IsolationEvidence `json:"isolation_evidence"`
 	IsolationSHA256       string   `json:"isolation_sha256"`
 }
 
@@ -128,17 +131,56 @@ func authorizationRevocationV2ReceiptPath() string {
 	return filepath.Join(mihomoHome(),authorizationRevocationV2ReceiptFilename)
 }
 
+func validateAuthorizationRevocationV2ReceiptEvidence(receipt authorizationRevocationV2Receipt) error {
+	evidence := receipt.Evidence
+	if evidence.Version != 2 || evidence.EventID != receipt.EventID || evidence.AgentID != receipt.AgentID ||
+		evidence.MachineCode != receipt.MachineCode || evidence.RevokeEpoch != receipt.RevokeEpoch ||
+		evidence.AuthorizationRevision != receipt.AuthorizationRevision ||
+		evidence.Network != receipt.Network || len(evidence.StoppedServices) != len(receipt.StoppedServices) {
+		return errors.New("authorization revocation v2 receipt evidence identity or shape mismatch")
+	}
+	for i := range evidence.StoppedServices {
+		if evidence.StoppedServices[i] != receipt.StoppedServices[i] {
+			return errors.New("authorization revocation v2 receipt service evidence mismatch")
+		}
+	}
+	fenceDigest, err := hex.DecodeString(evidence.FenceSHA256)
+	if err != nil || len(fenceDigest) != sha256.Size {
+		return errors.New("authorization revocation v2 evidence Fence digest is invalid")
+	}
+	if evidence.Network.Scope != "agent-container-network-namespace" ||
+		!evidence.Network.TunInterfaceAbsent || !evidence.Network.TunIPv4RoutesAbsent || !evidence.Network.TunIPv6RoutesAbsent ||
+		(evidence.Network.TunEnabled && evidence.Network.TunDevice == "") ||
+		(!evidence.Network.TunEnabled && evidence.Network.TunDevice != "") {
+		return errors.New("authorization revocation v2 network evidence is incomplete")
+	}
+	if len(receipt.StoppedServices) == 0 || receipt.StoppedServices[0] != "mihomo" || len(receipt.StoppedServices) > 2 ||
+		(len(receipt.StoppedServices) == 2 && receipt.StoppedServices[1] != "smartdns") {
+		return errors.New("authorization revocation v2 stopped-service evidence is invalid")
+	}
+	canonical, err := json.Marshal(evidence)
+	if err != nil { return err }
+	digest := sha256.Sum256(canonical)
+	if hex.EncodeToString(digest[:]) != receipt.IsolationSHA256 {
+		return errors.New("authorization revocation v2 isolation evidence digest mismatch")
+	}
+	return nil
+}
+
 func persistAuthorizationRevocationV2Receipt(receipt authorizationRevocationV2Receipt) error {
 	if receipt.Version != 2 || !receipt.Isolated ||
 		!authorizationRevocationV2UUID.MatchString(receipt.EventID) ||
 		!authorizationRevocationV2UUID.MatchString(receipt.AgentID) ||
 		!authorizationRevocationV2UUID.MatchString(receipt.LeaseToken) ||
 		receipt.MachineCode == "" || receipt.RevokeEpoch == 0 || receipt.AuthorizationRevision == 0 ||
-		len(receipt.StoppedServices) == 0 {
+		len(receipt.StoppedServices) == 0 ||
+		receipt.Network.Scope != "agent-container-network-namespace" ||
+		!receipt.Network.TunInterfaceAbsent || !receipt.Network.TunIPv4RoutesAbsent || !receipt.Network.TunIPv6RoutesAbsent {
 		return errors.New("authorization revocation v2 isolation receipt is invalid")
 	}
 	digest, err := hex.DecodeString(receipt.IsolationSHA256)
 	if err != nil || len(digest) != sha256.Size { return errors.New("authorization revocation v2 isolation proof digest is invalid") }
+	if err := validateAuthorizationRevocationV2ReceiptEvidence(receipt); err != nil { return err }
 	data, err := json.Marshal(receipt)
 	if err != nil { return err }
 	return atomicWriteFile(authorizationRevocationV2ReceiptPath(),data,0600)
@@ -164,11 +206,13 @@ func readAuthorizationRevocationV2Receipt() (authorizationRevocationV2Receipt,er
 	if err:=decoder.Decode(new(any));err!=io.EOF{return receipt,errors.New("authorization revocation v2 receipt contains trailing JSON")}
 	if receipt.Version!=2||!receipt.Isolated||!authorizationRevocationV2UUID.MatchString(receipt.EventID)||
 		!authorizationRevocationV2UUID.MatchString(receipt.AgentID)||!authorizationRevocationV2UUID.MatchString(receipt.LeaseToken)||
-		receipt.MachineCode==""||receipt.RevokeEpoch==0||receipt.AuthorizationRevision==0||len(receipt.StoppedServices)==0{
+		receipt.MachineCode==""||receipt.RevokeEpoch==0||receipt.AuthorizationRevision==0||len(receipt.StoppedServices)==0||
+		receipt.Network.Scope!="agent-container-network-namespace"||!receipt.Network.TunInterfaceAbsent||!receipt.Network.TunIPv4RoutesAbsent||!receipt.Network.TunIPv6RoutesAbsent{
 		return receipt,errors.New("authorization revocation v2 receipt identity or isolation state is invalid")
 	}
 	digest,err:=hex.DecodeString(receipt.IsolationSHA256)
 	if err!=nil||len(digest)!=sha256.Size{return receipt,errors.New("authorization revocation v2 receipt digest is invalid")}
+	if err:=validateAuthorizationRevocationV2ReceiptEvidence(receipt);err!=nil{return receipt,err}
 	return receipt,nil
 }
 
@@ -186,6 +230,8 @@ func applyAuthorizationRevocationV2(event authorizationRevocationV2Event, identi
 	stopped, err := waitAuthorizationRevocationV2ProcessesStopped(timeout,list)
 	if err != nil { return receipt,err }
 	if lifecycleErr != nil { return receipt,fmt.Errorf("data plane was stopped but durable Agent lifecycle lock failed: %w",lifecycleErr) }
+	networkEvidence, err := collectAuthorizationRevocationV2NetworkEvidence()
+	if err != nil { return receipt,fmt.Errorf("Agent network namespace is not proven isolated: %w",err) }
 	state, err := readAuthorizationRevocationFenceV2State()
 	if err != nil { return receipt,fmt.Errorf("re-read durable revocation Fence after isolation: %w",err) }
 	if state.Identity != identity || state.ActiveFence == nil ||
@@ -196,11 +242,12 @@ func applyAuthorizationRevocationV2(event authorizationRevocationV2Event, identi
 	fenceBytes, err := os.ReadFile(authorizationRevocationFenceV2Path())
 	if err != nil { return receipt,fmt.Errorf("read durable Fence for isolation evidence: %w",err) }
 	fenceHash := sha256.Sum256(fenceBytes)
-	evidence := authorizationRevocationV2IsolationEvidence{Version:2,EventID:event.EventID,AgentID:event.AgentID,MachineCode:event.MachineCode,RevokeEpoch:event.RevokeEpoch,AuthorizationRevision:event.AuthorizationRevision,FenceSHA256:hex.EncodeToString(fenceHash[:]),StoppedServices:stopped}
+	evidence := authorizationRevocationV2IsolationEvidence{Version:2,EventID:event.EventID,AgentID:event.AgentID,MachineCode:event.MachineCode,RevokeEpoch:event.RevokeEpoch,AuthorizationRevision:event.AuthorizationRevision,FenceSHA256:hex.EncodeToString(fenceHash[:]),StoppedServices:stopped,Network:networkEvidence}
 	evidenceBytes, err := json.Marshal(evidence)
 	if err != nil { return receipt,err }
 	proof := sha256.Sum256(evidenceBytes)
-	receipt = authorizationRevocationV2Receipt{Version:2,EventID:event.EventID,AgentID:event.AgentID,MachineCode:event.MachineCode,RevokeEpoch:event.RevokeEpoch,AuthorizationRevision:event.AuthorizationRevision,LeaseToken:event.LeaseToken,Isolated:true,StoppedServices:stopped,IsolationSHA256:hex.EncodeToString(proof[:])}
+	receipt = authorizationRevocationV2Receipt{Version:2,EventID:event.EventID,AgentID:event.AgentID,MachineCode:event.MachineCode,RevokeEpoch:event.RevokeEpoch,AuthorizationRevision:event.AuthorizationRevision,LeaseToken:event.LeaseToken,Isolated:true,StoppedServices:stopped,Network:networkEvidence,IsolationSHA256:hex.EncodeToString(proof[:])}
+	receipt.Evidence = evidence
 	if err := persistAuthorizationRevocationV2Receipt(receipt); err != nil { return authorizationRevocationV2Receipt{},fmt.Errorf("persist durable isolation receipt: %w",err) }
 	return receipt,nil
 }
