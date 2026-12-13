@@ -106,7 +106,7 @@ RUN set -eux; \
 
 FROM ${ALPINE_IMAGE} AS runtime
 LABEL org.opencontainers.image.source="https://github.com/Tony855/S5M-Agent-SmartDNS"
-RUN apk add --no-cache ca-certificates tzdata bind-tools \
+RUN apk add --no-cache ca-certificates tzdata bind-tools iproute2 \
     && addgroup -S s5m && adduser -S -D -H -G s5m s5m \
     && mkdir -p /data /app
 COPY --from=s6-overlay-fetch /out/ /
