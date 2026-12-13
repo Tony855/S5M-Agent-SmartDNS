@@ -315,6 +315,7 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 		"lease_token": receipt.LeaseToken,
 		"isolated": receipt.Isolated,
 		"isolation_sha256": receipt.IsolationSHA256,
+		"isolation_evidence": receipt.Evidence,
 	}); err != nil {
 		return fmt.Errorf("send authorization revocation isolation ACK: %w", err)
 	}
