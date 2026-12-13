@@ -55,6 +55,7 @@ type authorizationRevocationV2Receipt struct {
 	Isolated              bool     `json:"isolated"`
 	StoppedServices       []string `json:"stopped_services"`
 	Network               authorizationRevocationV2NetworkEvidence `json:"network"`
+	Evidence              authorizationRevocationV2IsolationEvidence `json:"isolation_evidence"`
 	IsolationSHA256       string   `json:"isolation_sha256"`
 }
 
@@ -208,6 +209,7 @@ func applyAuthorizationRevocationV2(event authorizationRevocationV2Event, identi
 	if err != nil { return receipt,err }
 	proof := sha256.Sum256(evidenceBytes)
 	receipt = authorizationRevocationV2Receipt{Version:2,EventID:event.EventID,AgentID:event.AgentID,MachineCode:event.MachineCode,RevokeEpoch:event.RevokeEpoch,AuthorizationRevision:event.AuthorizationRevision,LeaseToken:event.LeaseToken,Isolated:true,StoppedServices:stopped,Network:networkEvidence,IsolationSHA256:hex.EncodeToString(proof[:])}
+	receipt.Evidence = evidence
 	if err := persistAuthorizationRevocationV2Receipt(receipt); err != nil { return authorizationRevocationV2Receipt{},fmt.Errorf("persist durable isolation receipt: %w",err) }
 	return receipt,nil
 }
