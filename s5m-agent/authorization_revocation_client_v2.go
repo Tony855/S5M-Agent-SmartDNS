@@ -278,6 +278,7 @@ func processAgentAuthorizationRevocationV2(conn *websocket.Conn, cfg *Config, bi
 	}
 
 	event := authorizationRevocationV2Event{
+		ProtocolVersion: response.ProtocolVersion,
 		EventID: response.EventID,
 		AgentID: response.AgentID,
 		MachineCode: response.MachineCode,
