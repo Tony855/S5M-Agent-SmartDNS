@@ -155,10 +155,20 @@ if [[ "${IMAGE}" =~ ^ghcr\.io/tony855/s5m-agent:([A-Za-z0-9_][A-Za-z0-9_.-]{0,12
 fi
 
 # Enforce canonical GHCR package and OCI source/revision before deployment.
-# shellcheck disable=SC1091
-# Shared OCI identity checks for both supported Agent deployment entry points.
-# This intentionally accepts only the two canonical GHCR packages from this repo.
-S5M_OFFICIAL_IMAGE_SOURCE="https://github.com/Tony855/S5M-Agent-SmartDNS"
+# S5M-Server is an authorized publisher of these same Agent packages. Keep both
+# known source repositories trusted while rejecting every other OCI source.
+S5M_OFFICIAL_IMAGE_SOURCES=(
+  "https://github.com/Tony855/S5M-Agent-SmartDNS"
+  "https://github.com/Tony855/S5M-Server"
+)
+
+s5m_is_official_image_source() {
+  local candidate
+  for candidate in "${S5M_OFFICIAL_IMAGE_SOURCES[@]}"; do
+    [[ "$1" == "$candidate" ]] && return 0
+  done
+  return 1
+}
 
 s5m_validate_image_identity() {
   local image_ref="${1:-}" variant="${2:-any}" metadata source revision repository
@@ -184,7 +194,7 @@ s5m_validate_image_identity() {
   }
   source="${metadata%%|*}"
   revision="${metadata#*|}"
-  if [[ "$source" != "$S5M_OFFICIAL_IMAGE_SOURCE" ]]; then
+  if ! s5m_is_official_image_source "$source"; then
     printf '[S5M-Agent][ERROR] 镜像来源不匹配：%s（source=%s）\n' "$image_ref" "$source" >&2
     return 1
   fi
