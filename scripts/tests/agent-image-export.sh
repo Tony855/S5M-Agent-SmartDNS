@@ -33,7 +33,7 @@ docker() {
     "container inspect")
       if [[ "${3:-}" == "--format" ]]; then
         [[ "${5:-}" == "s5m-agent" && "$MOCK_CONTAINER_PRESENT" == "1" ]] || return 1
-        printf '%s\\n' "$MOCK_IMAGE_ID"
+        printf '%s\n' "$MOCK_IMAGE_ID"
       else
         [[ "${3:-}" != "missing" && "$MOCK_CONTAINER_PRESENT" == "1" ]]
       fi
@@ -42,10 +42,10 @@ docker() {
       case "${3:-}" in
         --format)
           case "$4" in
-            *Architecture*) printf '%s|linux|%s\\n' "$MOCK_ARCH" "$MOCK_SIZE" ;;
-            *RepoTags*) printf '%s\\n' "$MOCK_TAG" ;;
-            *Config.Labels*) printf '%s|%s\\n' "$MOCK_SOURCE" "0123456789abcdef0123456789abcdef01234567" ;;
-            *'{{.Id}}'*) printf '%s\\n' "$MOCK_IMAGE_ID" ;;
+            *Architecture*) printf '%s|linux|%s\n' "$MOCK_ARCH" "$MOCK_SIZE" ;;
+            *RepoTags*) printf '%s\n' "$MOCK_TAG" ;;
+            *Config.Labels*) printf '%s|%s\n' "$MOCK_SOURCE" "0123456789abcdef0123456789abcdef01234567" ;;
+            *'{{.Id}}'*) printf '%s\n' "$MOCK_IMAGE_ID" ;;
             *) return 2 ;;
           esac
           ;;
@@ -54,16 +54,16 @@ docker() {
       ;;
     "image save")
       [[ "$MOCK_SAVE_FAIL" == "0" && "$3" == --output && "$5" == "$MOCK_IMAGE_ID" ]] || return 3
-      printf 'mock image payload\\n' > "$4"
+      printf 'mock image payload\n' > "$4"
       tar -cf "$4" -C "$tmp" --files-from /dev/null
-      printf 'manifest.json\\n' > "$tmp/manifest.json"
+      printf 'manifest.json\n' > "$tmp/manifest.json"
       tar -rf "$4" -C "$tmp" manifest.json
       ;;
-    *) printf 'unexpected docker call: %s\\n' "$*" >&2; return 90 ;;
+    *) printf 'unexpected docker call: %s\n' "$*" >&2; return 90 ;;
   esac
 }
 
-df() { printf 'Filesystem 1B-blocks Used Available Use%% Mounted on\\nmock 1000000000 1 %s 1%% %s\\n' "$MOCK_DISK_AVAILABLE" "$1"; }
+df() { printf 'Filesystem 1B-blocks Used Available Use%% Mounted on\nmock 1000000000 1 %s 1%% %s\n' "$MOCK_DISK_AVAILABLE" "$1"; }
 
 export_dir="$tmp/export"
 mkdir -p "$export_dir"
