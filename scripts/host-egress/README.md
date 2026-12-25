@@ -176,27 +176,28 @@ configuration should omit it and use the default `s5m_agent_dns_egress` table.
 The controller rejects arbitrary table names and permits only the production
 name or the dedicated `s5m_agent_dns_egress_lab_*` test namespace.
 
-## Typed DNS extractor CLI
+## Typed DNS extractor status
 
-The Go Mihomo DNS extractor can emit the exact JSON array consumed by
-`generate_plan.py --dns-extractor-json`. Run it against the fully merged,
-active Mihomo config (not a template or source fragment):
+The Go inventory parser currently emits the legacy `MihomoEgressCandidate`
+inventory. It does **not** implement the typed DNS extractor contract consumed
+by `preflight_plan_v2.py`: endpoint role, DNS application protocol, routing
+intent, exact proxy-group identity and stable source path are not yet emitted
+end-to-end.
+
+The historical command below is **not available in this repository** and must
+not be used:
 
 ```sh
-(cd server && go run ./cmd/dns-plan-extractor \\
-  --config-file /run/s5m-agent/active-merged-config.yaml) \\
-  > /run/s5m-agent/dns-extractor.json
+(cd server && go run ./cmd/dns-plan-extractor ...)
 ```
 
-The command writes only the typed JSON array to stdout and diagnostics to
-stderr. It opens the config without following symlinks, requires a regular
-file, enforces a 16 MiB bound, and when run as root requires a root-owned file
-that is not group/world-writable. The output preserves DNS endpoint role,
-protocol, routing intent, proxy-group identity and stable source path. The
-extractor does not resolve DNS or sign evidence; provide the separate
-root-owned source-path-to-evidence map to the Python generator. Its output
-must be stored as a protected root-owned regular file before being passed to
-`generate_plan.py`.
+The Go module is under `s5m-agent/`; do not substitute a guessed command or
+treat externally supplied extractor JSON as proof that the active Mihomo
+configuration was parsed. Until the typed extractor and golden interoperability
+fixtures exist, Plan v2 preflight is a read-only consumer-side validation step
+only. It does not authorize firewall mutation, establish runtime provenance,
+or produce readiness attestation.
+
 
 ## Commands
 
