@@ -178,11 +178,12 @@ name or the dedicated `s5m_agent_dns_egress_lab_*` test namespace.
 
 ## Typed DNS extractor status
 
-The Go inventory parser currently emits the legacy `MihomoEgressCandidate`
-inventory. It does **not** implement the typed DNS extractor contract consumed
-by `preflight_plan_v2.py`: endpoint role, DNS application protocol, routing
-intent, exact proxy-group identity and stable source path are not yet emitted
-end-to-end.
+The current `s5m-agent/` Go module does not contain a discoverable DNS
+extractor command or a typed DNS candidate producer. In particular, no
+repository-owned producer currently emits the endpoint role, DNS application
+protocol, routing intent, exact proxy-group identity and stable source path
+required by `preflight_plan_v2.py`. Do not describe the legacy inventory
+parser as available until its source and executable tests are present.
 
 The historical command below is **not available in this repository** and must
 not be used:
@@ -252,13 +253,15 @@ exact one-to-one match between the Go extractor's typed DNS endpoints and the
 Plan v2 `dns_upstreams` entries, including source path, host, port, endpoint
 role, protocol, routing intent and proxy-group identity.
 
-Generate the typed extractor output from the same active config bytes:
+A repository-owned typed extractor command is not implemented yet, so this
+repository cannot generate `dns-extractor.json` from the active config. The
+preflight below is only usable when an independently produced extractor
+document is supplied; that input does not establish provenance by itself.
+Do not invent a Go invocation or use externally supplied JSON as runtime proof.
 
-```sh
-(cd server && go run ./cmd/dns-plan-extractor \
-  --config-file /run/s5m-agent/active-merged-config.yaml) \
-  > /run/s5m-agent/dns-extractor.json
-```
+When the typed producer and its golden/interoperability tests are added, this
+section must be updated with the verified command and exact input/output
+contract.
 
 Then run the read-only preflight:
 
