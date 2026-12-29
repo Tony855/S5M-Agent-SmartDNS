@@ -33,9 +33,21 @@ s5m_export_agent_image() {
   metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image_id")" || return 1
   source="${metadata%%|*}"
   revision="${metadata#*|}"
-  expected_source="${S5M_OFFICIAL_IMAGE_SOURCE:-https://github.com/Tony855/S5M-Master}"
-  [[ "$source" == "$expected_source" && "$revision" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || {
-    printf '[S5M-Agent][ERROR] 当前镜像 OCI 来源或 revision 校验失败，拒绝导出（期望来源：%s）\n' "$expected_source" >&2
+  local source_trusted=false
+  if declare -p S5M_OFFICIAL_IMAGE_SOURCES >/dev/null 2>&1; then
+    local expected_source
+    for expected_source in "${S5M_OFFICIAL_IMAGE_SOURCES[@]}"; do
+      [[ "$source" == "$expected_source" ]] && source_trusted=true
+    done
+  else
+    case "$source" in
+      https://github.com/Tony855/S5M-Agent-SmartDNS|https://github.com/Tony855/S5M-Server)
+        source_trusted=true
+        ;;
+    esac
+  fi
+  [[ "$source_trusted" == true && "$revision" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || {
+    printf '[S5M-Agent][ERROR] 当前镜像 OCI 来源或 revision 校验失败，拒绝导出（source=%s）\n' "$source" >&2
     return 1
   }
 
